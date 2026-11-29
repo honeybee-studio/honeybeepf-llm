@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use aya::{
     Ebpf,
     maps::{HashMap as BpfHashMap, MapData, PerCpuArray},
@@ -34,10 +34,12 @@ use crate::probes::{
     DynamicProbe, IdentityResolver, Probe, ProcessInfo, TracepointConfig, attach_kprobe,
     attach_tracepoint, attach_uprobe, detach_uprobe,
     discovery::{
-        FileId, exe_link_target, exported_function_offsets, file_identity, find_libraries_all,
+        FileId, exe_link_target, exported_function_offsets, find_libraries_all,
         find_process_executables,
     },
-    load_uprobe, spawn_ringbuf_handler_var,
+    load_uprobe,
+    pinned::Pinned,
+    spawn_ringbuf_handler_var,
 };
 // Re-export exec watch types and functions for lib.rs
 pub use crate::probes::{
@@ -266,21 +268,24 @@ fn attach_go_tls(bpf: &mut Ebpf, path: &str) -> Result<Option<(String, usize)>> 
     Ok(Some((targets.version, targets.read_returns.len())))
 }
 
-/// One path per distinct file not in `known`, preferring host paths over `/proc/<pid>/root`.
+/// One opened file per distinct file not in `known`, preferring host paths over `/proc/<pid>/root`; a
+/// path that does not open, as when its process is gone, gives way to the next path to the same file.
 fn unique_new_files<'a>(
     paths: impl IntoIterator<Item = &'a String>,
     known: &HashSet<FileId>,
-) -> Vec<(&'a str, FileId)> {
-    // A /proc/<pid>/root path disappears when that process exits before the attach.
+) -> Vec<(&'a str, Pinned, FileId)> {
     let mut paths: Vec<&String> = paths.into_iter().collect();
     paths.sort_by_key(|p| p.starts_with("/proc/"));
-    let mut out: Vec<(&str, FileId)> = Vec::new();
+    let mut out: Vec<(&str, Pinned, FileId)> = Vec::new();
     for path in paths {
-        let Some(id) = file_identity(path) else {
+        let Ok(file) = Pinned::open(path) else {
             continue;
         };
-        if !known.contains(&id) && !out.iter().any(|(_, seen)| *seen == id) {
-            out.push((path, id));
+        let Some(id) = file.id() else {
+            continue;
+        };
+        if !known.contains(&id) && !out.iter().any(|(_, _, seen)| *seen == id) {
+            out.push((path, file, id));
         }
     }
     out
@@ -388,7 +393,7 @@ impl LlmProbe {
     /// `limit` processes wait.
     fn queue_aead_scan(&self, bpf: &mut Ebpf, pid: u32, path: &str, limit: usize) {
         let Some(scans) = &self.aead else { return };
-        let Some(id) = file_identity(path) else {
+        let Some(id) = Pinned::open(path).ok().and_then(|file| file.id()) else {
             return;
         };
         let probed = self
@@ -426,7 +431,7 @@ impl LlmProbe {
     where
         I: IntoIterator<Item = &'a String> + Clone,
     {
-        let results = attach_new_files(&self.known_targets, paths, |path| {
+        let results = attach_new_files(&self.known_targets, paths, |path, _| {
             attach_probes_to_path(bpf, path)
         });
         let mut attached = self
@@ -461,14 +466,14 @@ impl LlmProbe {
         I: IntoIterator<Item = &'a String> + Clone,
     {
         let mut go = HashMap::new();
-        let results = attach_new_files(&self.known_targets, paths, |path| {
+        let results = attach_new_files(&self.known_targets, paths, |path, id| {
             if attach_probes_to_path(bpf, path)? {
                 return Ok(true);
             }
             let found = attach_go_tls(bpf, path)?;
             let attached = found.is_some();
             if let Some(info) = found {
-                go.insert(path.to_owned(), info);
+                go.insert(id, info);
             }
             Ok(attached)
         });
@@ -482,7 +487,7 @@ impl LlmProbe {
                 let result = result.map(|ok| {
                     ok.then(|| {
                         attached.insert(id);
-                        go.remove(path)
+                        go.remove(&id)
                             .map_or(ExeTls::OpenSsl, |(v, n)| ExeTls::Go(v, n))
                     })
                 });
@@ -492,43 +497,30 @@ impl LlmProbe {
     }
 }
 
-/// Rounds of picking another path to a file whose chosen path vanished during the attach.
-const ATTACH_ROUNDS: usize = 3;
-
-/// Try each file not tried before, holding the lock only to pick candidates and record them.
+/// Try each file not tried before, holding the lock only to pick candidates and record them. `attach` gets
+/// the path of the file as opened here, so the file it reads is the file its probes go on.
 fn attach_new_files<'a, I>(
     known: &Mutex<HashSet<FileId>>,
     paths: I,
-    mut attach: impl FnMut(&str) -> Result<bool>,
+    mut attach: impl FnMut(&str, FileId) -> Result<bool>,
 ) -> Vec<(&'a str, FileId, Result<bool>)>
 where
     I: IntoIterator<Item = &'a String> + Clone,
 {
+    let candidates = {
+        let known = known
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        unique_new_files(paths, &known)
+    };
     let mut out = Vec::new();
-    for _ in 0..ATTACH_ROUNDS {
-        let candidates = {
-            let known = known
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            unique_new_files(paths.clone(), &known)
-        };
-        let mut vanished = false;
-        for (path, id) in candidates {
-            let result = attach(path);
-            // A /proc/<pid>/root path dies with its process; recording the file would skip it for good.
-            if result.is_err() && !std::path::Path::new(path).exists() {
-                vanished = true;
-                continue;
-            }
-            known
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(id);
-            out.push((path, id, result));
-        }
-        if !vanished {
-            break;
-        }
+    for (path, file, id) in candidates {
+        let result = attach(&file.path(), id);
+        known
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id);
+        out.push((path, id, result));
     }
     out
 }
@@ -683,6 +675,11 @@ impl AeadScans {
         if self.socket_probes != Some(true) {
             return Ok(0);
         }
+        // Checked and attached through one open file: the process cannot swap its executable in between.
+        let exe = Pinned::open(&format!("/proc/{}/exe", p.pid))?;
+        if exe.id() != Some(p.id) || !table.starts_functions(exe.file()) {
+            bail!("PID {}'s executable changed since its scan", p.pid);
+        }
         let [init, cleanup, seal, open_enter, open_exit] = AEAD_PROGRAMS;
         // Seal and open come first: they work without the other two.
         let sites = [
@@ -696,7 +693,7 @@ impl AeadScans {
         let mut attached = 0;
         for (prog, func, offset) in sites {
             if offset != 0 && self.attached.insert((p.id, prog, offset)) {
-                attach_uprobe(bpf, prog, func, &p.path, offset)?;
+                attach_uprobe(bpf, prog, func, &exe.path(), offset)?;
                 attached += 1;
             }
         }
@@ -1131,7 +1128,9 @@ mod tests {
     #[test]
     fn test_aead_scan_reads_only_processes_in_the_namespace_scope() -> anyhow::Result<()> {
         let me = std::process::id();
-        let id = file_identity("/proc/self/exe").context("no identity for this test binary")?;
+        let id = Pinned::open("/proc/self/exe")?
+            .id()
+            .context("no identity for this test binary")?;
         let pending = |pid, waited: u64| AeadPending {
             pid,
             path: String::new(),
@@ -1163,7 +1162,10 @@ mod tests {
         let mut scans = AeadScans::default();
         // Not this test binary: it holds the library names as constants.
         let path = "/bin/sh";
-        let id = file_identity(path).expect("file identity");
+        let id = Pinned::open(path)
+            .ok()
+            .and_then(|file| file.id())
+            .expect("file identity");
         assert!(!scans.should_scan(id, path));
         assert_eq!(scans.files.get(&id), Some(&FileScan::Skip));
         scans.files.insert(id, FileScan::Scan);
@@ -1310,12 +1312,15 @@ mod tests {
             .collect();
 
         let new = unique_new_files(&paths, &HashSet::new());
-        assert_eq!(new.len(), 2, "same inode attached twice: {new:?}");
-        assert_eq!(new[0].0, paths[0]);
-        assert_eq!(new[1].0, paths[2]);
+        let chosen: Vec<&str> = new.iter().map(|(path, ..)| *path).collect();
+        assert_eq!(
+            chosen,
+            [paths[0].as_str(), paths[2].as_str()],
+            "same inode attached twice"
+        );
 
         // Re-discovery for a new process skips files already attached.
-        let known: HashSet<FileId> = new.iter().map(|(_, id)| *id).collect();
+        let known: HashSet<FileId> = new.iter().map(|(.., id)| *id).collect();
         assert!(unique_new_files(&paths, &known).is_empty());
 
         std::fs::remove_dir_all(&dir)
@@ -1340,41 +1345,41 @@ mod tests {
         std::fs::remove_dir_all(&dir)
     }
 
-    /// When the chosen path's process exits mid-attach, another path to the same file is tried.
+    /// The attach gets the file as it was opened: a path swapped to another file meanwhile does not matter.
+    /// A path that no longer opens gives way to another path to the same file.
     #[test]
-    fn test_attach_new_files_retries_vanished_path() -> std::io::Result<()> {
-        let dir = std::env::temp_dir().join(format!("hb-llm-vanish-{}", std::process::id()));
+    fn test_attach_new_files_attaches_the_file_it_opened() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("hb-llm-pinned-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
-        let first = dir.join("a-node");
-        let second = dir.join("b-node");
+        let gone = dir.join("a-gone");
+        let first = dir.join("b-node");
+        let second = dir.join("c-node");
         std::fs::write(&first, b"elf")?;
         let _ = std::fs::remove_file(&second);
         std::fs::hard_link(&first, &second)?;
-        let paths: Vec<String> = [&first, &second]
+        let paths: Vec<String> = [&gone, &first, &second]
             .iter()
             .map(|p| p.to_string_lossy().to_string())
             .collect();
 
         let known = Mutex::new(HashSet::new());
-        let mut tried = Vec::new();
-        let out = attach_new_files(&known, &paths, |path| {
-            tried.push(path.to_string());
-            if path == paths[0] {
-                std::fs::remove_file(path)?;
-                anyhow::bail!("No such file or directory");
-            }
+        let mut read = Vec::new();
+        let out = attach_new_files(&known, &paths, |path, _| {
+            std::fs::remove_file(&first)?;
+            std::fs::write(&first, b"swapped")?;
+            read.push(std::fs::read(path)?);
             Ok(true)
         });
 
-        assert_eq!(tried, paths);
+        assert_eq!(read, [b"elf".to_vec()]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].0, paths[1]);
         assert!(matches!(out[0].2, Ok(true)));
         assert_eq!(known.lock().map_or(0, |k| k.len()), 1);
 
-        // A failure on a path that still exists is recorded, so the file is not retried.
+        // A failed attach is recorded, so the file is not retried.
         let known = Mutex::new(HashSet::new());
-        let out = attach_new_files(&known, &paths[1..], |_| anyhow::bail!("verifier"));
+        let out = attach_new_files(&known, &paths[2..], |_, _| anyhow::bail!("verifier"));
         assert_eq!(out.len(), 1);
         assert_eq!(known.lock().map_or(0, |k| k.len()), 1);
 

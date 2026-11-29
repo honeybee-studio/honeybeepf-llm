@@ -37,6 +37,7 @@ pub fn request_shutdown() {
 pub mod builtin;
 pub mod custom;
 pub mod discovery;
+pub mod pinned;
 
 /// Process identity resolver. Wraps optional K8s PodResolver.
 ///

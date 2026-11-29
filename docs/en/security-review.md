@@ -117,6 +117,7 @@ No write verbs and no Secrets. The role is cluster-wide: the agent watches only 
 | Bounds | 16 KB per read, 4 KB per write and 64 KB per plaintext receive in the kernel; 8 MB of request and 16 MB of response per connection in user space |
 | Exported | OTLP metrics only: request, token, latency and cost series ([labels](metrics.md)), a provider-config info series and the price table version |
 | Logged | per call: model, pid, pod, latency and token counts (the request path without the query string at `debug`). Never a body or header; the model and an OpenAI background call's id are the only values taken from a body |
+| Target files | a library or executable path is resolved inside its process's root, symlinks included, so it cannot lead to a file outside it; only a regular file is opened, and its offsets are read from and its uprobes attached to that one open file |
 | Network | no listening port. Outbound: the OTLP collector, the Kubernetes API, and DNS for plaintext hosts outside the cluster |
 | Disk | read-only root filesystem and host mounts; the only file written is the heartbeat in a 1 MiB in-memory `emptyDir` |
 | Process memory | the agent marks itself non-dumpable at start (`PR_SET_DUMPABLE` 0): no core dump of the plaintext it holds, and no ptrace or `/proc/<pid>/mem` read by a non-root user |
@@ -129,7 +130,7 @@ No write verbs and no Secrets. The role is cluster-wide: the agent watches only 
 | Which processes | only those whose executable file has `BoringSSL` or `AWS-LC` in its `.rodata`, checked once per file by reading the file; with `BUILTIN_PROBES__LLM_AEAD_EXECUTABLES` (e.g. `claude,codex`), only executables of those names; with `builtinProbes.llm.namespaces`, only processes in the containers of those namespaces' pods (a new pod's process waits up to 30 s for the pod watcher, then is not read) |
 | Which memory | the executable's own mappings and the one zero-filled mapping right after them, read-only through `/proc/<pid>/mem`. Never the heap, stacks, libraries or other mappings. Rescans read only the pages of those mappings the process wrote (`/proc/<pid>/pagemap`) |
 | How long | until a table filled at run time is found, once per executable file; its later processes are not read. Otherwise up to 20 scans per process over about 30 minutes |
-| Where probes go | only at a table's functions, and only if each starts, in the executable file (which a process cannot change), with `endbr64` or `push rbp; mov rbp, rsp` on x86-64, or on the 4-byte grid on arm64. So a forged or chance table cannot put a probe inside an instruction, which would break every process of that file |
+| Where probes go | only at a table's functions, and only if each starts, in the executable file, checked and attached through one open copy of `/proc/<pid>/exe` (so a process cannot swap the file in between), with `endbr64` or `push rbp; mov rbp, rsp` on x86-64, or on the 4-byte grid on arm64. So a forged or chance table cannot put a probe inside an instruction, which would break every process of that file |
 | Kept | the file offsets of the table's functions, logged. The bytes read are dropped |
 
 **Which TLS traffic reaches the agent.** The uprobes fire for every TLS connection in a probed process, not only LLM calls. The kernel drops a connection's bytes once it knows its class:

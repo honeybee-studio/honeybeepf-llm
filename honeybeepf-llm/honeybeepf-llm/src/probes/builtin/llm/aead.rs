@@ -210,10 +210,10 @@ fn written_runs(pagemap: Option<&File>, (start, end): (u64, u64)) -> Vec<(u64, u
 /// Whether the executable at `path` has a BoringSSL or aws-lc built in, by its version text in
 /// `.rodata`; read from the file, not from any process.
 pub fn has_library(path: &str) -> bool {
-    let Ok(file) = File::open(path) else {
+    let Ok(file) = crate::probes::pinned::Pinned::open(path) else {
         return false;
     };
-    let cache = ReadCache::new(file);
+    let cache = ReadCache::new(file.file());
     let Ok(obj) = object::File::parse(&cache) else {
         return false;
     };
