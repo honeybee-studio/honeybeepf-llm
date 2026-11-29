@@ -9,8 +9,7 @@ Cada chamada registrada recebe um custo estimado em USD: a contagem de tokens de
 
 ## De onde vêm os preços { #where-prices-come-from }
 
-- Uma **tabela de preços embutida** e datada, consultada pelo nome do modelo na resposta. Um nome datado como
-  `claude-sonnet-4-5@20250929` corresponde ao seu modelo.
+- Uma **tabela de preços embutida** e datada, consultada pelo nome do modelo na resposta. Um nome datado como `claude-sonnet-4-5@20250929` corresponde ao seu modelo.
 - **[Seus próprios preços](guides/prices.md)** por cima: modelos que faltam na tabela ou um desconto de contrato.
 - Um modelo sem preço **nunca é registrado como $0**: os tokens dele vão para `llm_unpriced_tokens_total`.
 
@@ -25,8 +24,7 @@ Cada chamada registrada recebe um custo estimado em USD: a contagem de tokens de
 Compare o custo com `llm_unpriced_tokens_total` antes de confiar em um total.
 
 !!! note
-    As métricas de custo só aparecem quando há uma tabela de preços carregada. Uma tabela embutida rejeitada só gera
-    um aviso no log, e o agente passa a rodar sem elas.
+    As métricas de custo só aparecem quando há uma tabela de preços carregada. Uma tabela embutida rejeitada só gera um aviso no log, e o agente passa a rodar sem elas.
 
 ## Gasto por carga de trabalho { #spend-per-workload }
 
@@ -38,18 +36,14 @@ USD por minuto, por namespace e carga de trabalho.
 
 ## Chamadas que passam por um gateway { #calls-through-a-gateway }
 
-Uma chamada que passa por um gateway dentro do cluster (LiteLLM, um proxy da empresa) é feita duas vezes: pela
-aplicação até o gateway e pelo gateway até o provedor. Quando o agente registra as duas, cadastre o gateway como um
-[provedor](guides/custom-providers.md) com `gateway: true`, para distinguir os dois registros:
+Uma chamada que passa por um gateway dentro do cluster (LiteLLM, um proxy da empresa) é feita duas vezes: pela aplicação até o gateway e pelo gateway até o provedor. Quando o agente registra as duas, cadastre o gateway como um [provedor](guides/custom-providers.md) com `gateway: true`, para distinguir os dois registros:
 
 | Registro | Rótulos | Use para |
 |---|---|---|
 | aplicação → gateway | o Pod da aplicação, `hop="gateway"` | gasto por equipe ou carga de trabalho |
 | gateway → provedor | o Pod do gateway, sem `hop` | gasto total: o modelo e o uso informados pelo próprio provedor |
 
-As séries de cada carga de trabalho são as próprias chamadas dela, então o gasto por namespace ou carga de trabalho não
-precisa de filtro, e o gateway aparece como mais uma carga de trabalho. Somando todas as cargas de trabalho sem o salto do gateway,
-cada chamada é contada uma vez só:
+As séries de cada carga de trabalho são as próprias chamadas dela, então o gasto por namespace ou carga de trabalho não precisa de filtro, e o gateway aparece como mais uma carga de trabalho. Somando todas as cargas de trabalho sem o salto do gateway, cada chamada é contada uma vez só:
 
 ```promql
 sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
@@ -58,9 +52,7 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 O dashboard de custos incluído faz isso nos totais e nos painéis por modelo, por modalidade e por operação.
 
 !!! warning
-    Defina `gateway: true` apenas para um gateway cujas chamadas aos provedores este agente registra: um que rode nos
-    nós do cluster e chame os provedores via TLS ou por uma entrada `plaintext`. Para um gateway fora do cluster, o
-    registro dele é o único, e o filtro acima o descartaria.
+    Defina `gateway: true` apenas para um gateway cujas chamadas aos provedores este agente registra: um que rode nos nós do cluster e chame os provedores via TLS ou por uma entrada `plaintext`. Para um gateway fora do cluster, o registro dele é o único, e o filtro acima o descartaria.
 
 ## As métricas de custo { #the-cost-metrics }
 
@@ -70,9 +62,7 @@ O dashboard de custos incluído faz isso nos totais e nos painéis por modelo, p
 | `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | quanto, no máximo, o cache de prompt poderia ter economizado | `cache_price`, `price_table_version` |
 | `honeybeepf_llm_llm_unpriced_tokens_total` | tokens de chamadas que não puderam ser precificadas | `reason`, `price_table_version` |
 
-As três têm os rótulos por chamada (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`,
-`target_workload_kind`, `target_workload_name`), mas não `transport` nem `operation`. Os contadores em USD não têm
-unidade, então o exportador não acrescenta uma ao nome.
+As três têm os rótulos por chamada (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), mas não `transport` nem `operation`. Os contadores em USD não têm unidade, então o exportador não acrescenta uma ao nome.
 
 ### `cost_type`: como o custo é dividido { #cost_type-how-the-cost-is-split }
 
@@ -96,14 +86,11 @@ Chamadas registradas como erro não geram custo.
 
 ### `price_table_version` { #price_table_version }
 
-A `version` da tabela embutida, com `+custom-<hash>` acrescentado quando seus preços são mesclados sobre ela. Uma
-mudança de preço aparece como uma nova série.
+A `version` da tabela embutida, com `+custom-<hash>` acrescentado quando seus preços são mesclados sobre ela. Uma mudança de preço aparece como uma nova série.
 
 ### Teto de economia com cache { #cache-savings-ceiling }
 
-Os tokens de entrada não cacheados da chamada, calculados pelo preço de leitura de cache do modelo em vez do preço de
-entrada: um limite superior do que o cache de prompt poderia economizar. Emitido apenas para chamadas precificadas que
-não sejam de embeddings, e apenas quando maior que zero.
+Os tokens de entrada não cacheados da chamada, calculados pelo preço de leitura de cache do modelo em vez do preço de entrada: um limite superior do que o cache de prompt poderia economizar. Emitido apenas para chamadas precificadas que não sejam de embeddings, e apenas quando maior que zero.
 
 | `cache_price` | Significado |
 |---|---|

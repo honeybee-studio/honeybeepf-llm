@@ -16,8 +16,7 @@ hide:
 <p class="hb-sub">Seu provedor manda só o valor total. O honeybeepf-llm mostra qual namespace, Pod e modelo gastou esse
 valor, sem mexer nas suas aplicações.</p>
 
-[Início rápido :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
-[GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
+[Início rápido :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
 
 <p class="hb-meta">Código aberto, Apache-2.0 · DaemonSet eBPF para Kubernetes · Métricas OpenTelemetry</p>
 
@@ -97,13 +96,11 @@ Tokens e dólares por namespace, Pod e modelo no Prometheus, com um [dashboard d
     kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
     ```
 
-    Para o dashboard de custos do Grafana, adicione o Prometheus e o OpenTelemetry Collector incluídos: veja
-    [Instalação](install.md).
+    Para o dashboard de custos do Grafana, adicione o Prometheus e o OpenTelemetry Collector incluídos: veja [Instalação](install.md).
 
 === "Demo, sem chaves de API"
 
-    Executa um provedor simulado, clientes de LLM em três namespaces de equipe e o Grafana em qualquer cluster (kind,
-    k3d, minikube).
+    Executa um provedor simulado, clientes de LLM em três namespaces de equipe e o Grafana em qualquer cluster (kind, k3d, minikube).
 
     ```bash
     git clone https://github.com/honeybee-studio/honeybeepf-llm.git && cd honeybeepf-llm
@@ -130,11 +127,9 @@ Tokens e dólares por namespace, Pod e modelo no Prometheus, com um [dashboard d
 
 ![uprobes em SSL_write/SSL_read copiam o texto em claro para um ring buffer; o agente interpreta o HTTP, identifica o provedor, associa o cgroup a um Pod e exporta métricas OTLP](../images/how-it-works.svg)
 
-1. O agente anexa uprobes a `SSL_write` e `SSL_read` em cada `libssl` que um processo mapeia, e a `crypto/tls` em
-   executáveis Go.
+1. O agente anexa uprobes a `SSL_write` e `SSL_read` em cada `libssl` que um processo mapeia, e a `crypto/tls` em executáveis Go.
 2. As uprobes copiam o buffer com o texto em claro, o pid e o id do cgroup para um ring buffer BPF.
-3. No espaço de usuário, o parser de HTTP/1.1, HTTP/2 e SSE remonta cada chamada, identifica o provedor pelo host e
-   pelo caminho e lê os campos de uso da resposta.
+3. No espaço de usuário, o parser de HTTP/1.1, HTTP/2 e SSE remonta cada chamada, identifica o provedor pelo host e pelo caminho e lê os campos de uso da resposta.
 4. O cgroup associa o processo ao seu Pod, e o resultado é exportado como métricas OpenTelemetry.
 
 ## Leia a seguir { #read-next }

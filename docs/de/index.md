@@ -17,8 +17,7 @@ hide:
 <p class="hb-sub">Ihr Anbieter schickt eine einzige Gesamtsumme. honeybeepf-llm zeigt, welcher Namespace, welcher Pod und
 welches Modell sie verursacht hat, ohne Ihre Apps anzufassen.</p>
 
-[Schnellstart :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
-[GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
+[Schnellstart :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
 
 <p class="hb-meta">Open Source, Apache-2.0 · eBPF-DaemonSet für Kubernetes · OpenTelemetry-Metriken</p>
 
@@ -98,13 +97,11 @@ Token und Dollar pro Namespace, Pod und Modell in Prometheus, samt [Grafana-Dash
     kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
     ```
 
-    Für das Grafana-Kosten-Dashboard zusätzlich das mitgelieferte Prometheus und den OpenTelemetry Collector
-    installieren: siehe [Installation](install.md).
+    Für das Grafana-Kosten-Dashboard zusätzlich das mitgelieferte Prometheus und den OpenTelemetry Collector installieren: siehe [Installation](install.md).
 
 === "Demo, ohne API-Schlüssel"
 
-    Startet einen Mock-Anbieter, LLM-Clients in drei Team-Namespaces und Grafana in einem beliebigen Cluster (kind, k3d,
-    minikube).
+    Startet einen Mock-Anbieter, LLM-Clients in drei Team-Namespaces und Grafana in einem beliebigen Cluster (kind, k3d, minikube).
 
     ```bash
     git clone https://github.com/honeybee-studio/honeybeepf-llm.git && cd honeybeepf-llm
@@ -131,11 +128,9 @@ Token und Dollar pro Namespace, Pod und Modell in Prometheus, samt [Grafana-Dash
 
 ![uprobes auf SSL_write/SSL_read kopieren den Klartext in einen Ringpuffer; der Agent parst HTTP, ordnet den Anbieter zu, bildet die cgroup auf einen Pod ab und exportiert OTLP-Metriken](../images/how-it-works.svg)
 
-1. Der Agent hängt uprobes an `SSL_write` und `SSL_read` in jeder `libssl`, die ein Prozess lädt, und an `crypto/tls`
-   in Go-Programmen.
+1. Der Agent hängt uprobes an `SSL_write` und `SSL_read` in jeder `libssl`, die ein Prozess lädt, und an `crypto/tls` in Go-Programmen.
 2. Die uprobes kopieren den Klartext-Puffer, die PID und die cgroup-ID in einen BPF-Ringpuffer.
-3. Im User Space setzt der Parser für HTTP/1.1, HTTP/2 und SSE jeden Aufruf wieder zusammen, bestimmt den Anbieter
-   anhand von Host und Pfad und liest die Usage-Felder aus der Antwort.
+3. Im User Space setzt der Parser für HTTP/1.1, HTTP/2 und SSE jeden Aufruf wieder zusammen, bestimmt den Anbieter anhand von Host und Pfad und liest die Usage-Felder aus der Antwort.
 4. Über die cgroup wird der Prozess seinem Pod zugeordnet, und das Ergebnis wird als OpenTelemetry-Metriken exportiert.
 
 ## Weiterlesen { #read-next }

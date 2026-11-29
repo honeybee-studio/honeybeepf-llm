@@ -16,8 +16,7 @@ hide:
 <p class="hb-sub">Su proveedor envía un único total. honeybeepf-llm muestra qué espacio de nombres, Pod y modelo lo
 gastaron, sin tocar sus aplicaciones.</p>
 
-[Inicio rápido :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
-[GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
+[Inicio rápido :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
 
 <p class="hb-meta">Código abierto, Apache-2.0 · DaemonSet de eBPF para Kubernetes · Métricas de OpenTelemetry</p>
 
@@ -128,11 +127,9 @@ Tokens y dólares por espacio de nombres, Pod y modelo en Prometheus, con un [da
 
 ![Las uprobes en SSL_write/SSL_read copian el texto plano a un búfer circular; el agente analiza HTTP, identifica el proveedor, asocia el cgroup a un Pod y exporta métricas OTLP](../images/how-it-works.svg)
 
-1. El agente conecta uprobes a `SSL_write` y `SSL_read` en cada `libssl` que mapea un proceso, y a `crypto/tls` en
-   los ejecutables de Go.
+1. El agente conecta uprobes a `SSL_write` y `SSL_read` en cada `libssl` que mapea un proceso, y a `crypto/tls` en los ejecutables de Go.
 2. Las uprobes copian el búfer de texto plano, el pid y el id del cgroup a un búfer circular de BPF.
-3. En el espacio de usuario, el analizador de HTTP/1.1, HTTP/2 y SSE reensambla cada llamada, determina el proveedor a partir
-   del host y la ruta, y lee los campos de uso de la respuesta.
+3. En el espacio de usuario, el analizador de HTTP/1.1, HTTP/2 y SSE reensambla cada llamada, determina el proveedor a partir del host y la ruta, y lee los campos de uso de la respuesta.
 4. El cgroup asocia el proceso a su Pod, y el resultado se exporta como métricas de OpenTelemetry.
 
 ## Para seguir leyendo { #read-next }
