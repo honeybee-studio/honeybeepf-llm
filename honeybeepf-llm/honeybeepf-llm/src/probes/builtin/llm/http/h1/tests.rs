@@ -533,3 +533,42 @@ fn response_status_is_the_final_head_past_any_1xx() {
     assert_eq!(Http11Parser::response_status(b"HTTP/1.1 4"), None);
     assert_eq!(Http11Parser::response_status(b"data: {}\n\n"), None);
 }
+
+/// A chunked SSE body whose framing broke is read again whole on each read ending in the terminator; a
+/// response spends at most its budget on that, while a body whose framing ends is still read.
+#[test]
+fn rescans_of_a_body_with_no_framed_end_are_budgeted() {
+    let head =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let mut buf = format!("{head}5\r\ndata:\r\nzz\r\n").into_bytes();
+    let mut progress = ResponseProgress::default();
+    let piece = format!("data: {}\n0\r\n\r\n", "x".repeat(64 * 1024));
+    let mut reads = 0;
+    while buf.len() < 4 * MAX_RESPONSE_BUFFER_SIZE / 16 {
+        buf.extend_from_slice(piece.as_bytes());
+        let _ = Http11Parser.parse_response_from(&buf, &mut progress);
+        reads += 1;
+    }
+    assert!(reads > 50, "{reads}");
+    let body = buf.len() - head.len();
+    // Without the budget this is about reads * body / 2; with it, the budget plus one body.
+    assert!(
+        progress.rescanned <= RESCAN_BUDGET + 2 * body,
+        "{}",
+        progress.rescanned
+    );
+
+    // Past the budget, a body whose framing ended is still parsed.
+    for body in [
+        "Content-Length: 64\r\n\r\n{\"model\":\"m\",\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":4}}",
+        "Transfer-Encoding: chunked\r\n\r\n40\r\n{\"model\":\"m\",\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":4}}\r\n0\r\n\r\n",
+    ] {
+        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{body}");
+        let mut progress = ResponseProgress {
+            rescanned: RESCAN_BUDGET + 1,
+            ..ResponseProgress::default()
+        };
+        let info = Http11Parser.parse_response_from(resp.as_bytes(), &mut progress);
+        assert_eq!(tokens(info), Some((11, 4)), "{body}");
+    }
+}
