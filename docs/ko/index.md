@@ -16,8 +16,7 @@ hide:
 <p class="hb-sub">프로바이더는 합계 하나만 보냅니다. honeybeepf-llm은 앱을 건드리지 않고, 어느 네임스페이스와 파드, 모델이
 그 비용을 썼는지 보여 줍니다.</p>
 
-[빠른 시작 :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
-[GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
+[빠른 시작 :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
 
 <p class="hb-meta">오픈 소스, Apache-2.0 · Kubernetes용 eBPF 데몬셋 · OpenTelemetry 메트릭</p>
 
@@ -128,11 +127,9 @@ hide:
 
 ![SSL_write/SSL_read의 uprobe가 평문을 링 버퍼에 복사하고, 에이전트가 HTTP를 파싱해 프로바이더를 찾고 cgroup을 파드에 매핑한 뒤 OTLP 메트릭을 내보냄](../images/how-it-works.svg)
 
-1. 에이전트는 프로세스가 매핑한 모든 `libssl`의 `SSL_write`와 `SSL_read`에, 그리고 Go 실행 파일의 `crypto/tls`에
-   uprobe를 붙입니다.
+1. 에이전트는 프로세스가 매핑한 모든 `libssl`의 `SSL_write`와 `SSL_read`에, 그리고 Go 실행 파일의 `crypto/tls`에 uprobe를 붙입니다.
 2. uprobe는 평문 버퍼, pid, cgroup id를 BPF 링 버퍼에 복사합니다.
-3. 사용자 공간에서는 HTTP/1.1, HTTP/2, SSE 파서가 각 호출을 다시 조립하고, 호스트와 경로로 프로바이더를 고르고,
-   응답에서 usage 필드를 읽습니다.
+3. 사용자 공간에서는 HTTP/1.1, HTTP/2, SSE 파서가 각 호출을 다시 조립하고, 호스트와 경로로 프로바이더를 고르고, 응답에서 usage 필드를 읽습니다.
 4. cgroup으로 프로세스를 해당 파드에 매핑하고, 결과를 OpenTelemetry 메트릭으로 내보냅니다.
 
 ## 다음 읽을거리 { #read-next }
