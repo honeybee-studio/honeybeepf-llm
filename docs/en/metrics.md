@@ -30,7 +30,7 @@ prefix. Cost metrics are on [Cost and prices](cost.md).
 
 | Label | Value |
 |---|---|
-| `model` | the model the response names; if none (Gemini Decisions, Bedrock Converse), the request's top-level `model` or the model ID in a Bedrock `/model/{id}/...` path (an inference profile ARN is left out); with neither, `unknown` |
+| `model` | the model the response names; if none (Gemini Decisions, Bedrock Converse), the request's top-level `model` or the model ID in a Bedrock `/model/{id}/...` path (an inference profile ARN is left out); with neither, `unknown`. A value is taken only if it is 1 to 128 printable ASCII characters (no spaces) |
 | `transport` | `tls`, or `plain` for a call captured at the socket ([plain HTTP](guides/plaintext.md)); on requests, tokens and latency only |
 | `operation` | `chat` or `embeddings`; on requests, tokens and latency |
 | `modality` | `text`, `image`, `audio` or `video`, on tokens; text is what remains after the others |

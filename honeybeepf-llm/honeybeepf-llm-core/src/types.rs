@@ -25,6 +25,18 @@ impl Operation {
     }
 }
 
+/// Longest model name kept; a longer value is not a model name and would bloat the `model` label.
+pub const MAX_MODEL_LEN: usize = 128;
+
+/// A model name fit for the `model` label: 1 to 128 printable ASCII characters. Any other value, from a
+/// response or a request, reads as no model.
+pub fn model_name(model: String) -> Option<String> {
+    (!model.is_empty()
+        && model.len() <= MAX_MODEL_LEN
+        && model.bytes().all(|b| b.is_ascii_graphic()))
+    .then_some(model)
+}
+
 /// Non-text modality token counts for one direction; text is the remainder of the direction's total.
 #[derive(Debug, Default, PartialEq, Clone, Copy)]
 pub struct ModalityTokens {
