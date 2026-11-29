@@ -1,14 +1,12 @@
 # Quickstart
 
-See the LLM calls of every pod on your cluster in a few minutes. This installs the agent only and reads the calls from
-its log; [Install](install.md) adds Prometheus, an OpenTelemetry Collector and the Grafana cost dashboard.
+See the LLM calls of every pod on your cluster in a few minutes. This installs the agent only and reads the calls from its log; [Install](install.md) adds Prometheus, an OpenTelemetry Collector and the Grafana cost dashboard.
 
 ## Before you start
 
 - A Kubernetes cluster whose nodes run Linux 5.10 or later, or a RHEL 8.10, 9.6 or 9.7 kernel.
 - `kubectl` and Helm 3.
-- Pods that call an LLM provider over HTTPS from Python, Node.js, Go, curl or anything else that uses OpenSSL. No LLM
-  traffic yet? Run the [demo](demo.md) instead.
+- Pods that call an LLM provider over HTTPS from Python, Node.js, Go, curl or anything else that uses OpenSSL. No LLM traffic yet? Run the [demo](demo.md) instead.
 
 ## 1. Install the agent
 
@@ -31,8 +29,7 @@ Each LLM call is one line, with the model, the token counts and the pod that mad
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` follows one agent pod. On a cluster with several nodes, each node's calls are in that node's
-agent pod: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` follows them all.
+`ds/honeybeepf-llm` follows one agent pod. On a cluster with several nodes, each node's calls are in that node's agent pod: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` follows them all.
 
 No lines? See [Troubleshooting](troubleshooting.md).
 

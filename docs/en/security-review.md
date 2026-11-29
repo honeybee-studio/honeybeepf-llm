@@ -1,9 +1,6 @@
 # Security review
 
-For the security and platform teams who approve the agent before it runs. Every statement comes from the chart, the
-code or the CI workflows and describes the chart's defaults unless an option is named; what has not been tested says so.
-[Known gaps](#8-known-gaps) collects the open issues. To report a vulnerability, follow
-[`SECURITY.md`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/SECURITY.md).
+For the security and platform teams who approve the agent before it runs. Every statement comes from the chart, the code or the CI workflows and describes the chart's defaults unless an option is named; what has not been tested says so. [Known gaps](#8-known-gaps) collects the open issues. To report a vulnerability, follow [`SECURITY.md`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/SECURITY.md).
 
 ## At a glance
 
@@ -33,9 +30,7 @@ Every program only reads or observes: none changes a syscall result, drops or re
 | LLM, discovery | `probe_exec`, `probe_ssl_task_exit`, `probe_lib_open_fentry` (kprobe fallback without BTF) | `sched_process_exec`, `sched_process_exit`, `do_sys_openat2` | pid, `comm`, thread id, opened path | yes |
 | Plaintext | `plaintext_connect4`, `plaintext_sockops`, `plaintext_skmsg`, `plaintext_skskb` | the host's cgroup v2 root and a sockhash | up to 4 KB of a send and 64 KB of a receive on watched sockets | only when a provider sets `plaintext` |
 
-- **Plaintext programs** act only on sockets to the configured endpoints. `plaintext_connect4` always allows the
-  connect and the data programs always return `SK_PASS`; `sk_msg` may linearize a message before copying it, and the
-  bytes delivered are unchanged. They need cgroup v2 and Linux 5.10+, else they stay off with a log line.
+- **Plaintext programs** act only on sockets to the configured endpoints. `plaintext_connect4` always allows the connect and the data programs always return `SK_PASS`; `sk_msg` may linearize a message before copying it, and the bytes delivered are unchanged. They need cgroup v2 and Linux 5.10+, else they stay off with a log line.
 
 <details markdown>
 <summary>Every program, one by one</summary>
@@ -61,10 +56,7 @@ Every program only reads or observes: none changes a syscall result, drops or re
 | `plaintext_skmsg` | sk_msg | the plaintext sockhash | copy each send | up to 4 KB |
 | `plaintext_skskb` | sk_skb `stream_verdict` | the plaintext sockhash | copy each receive | up to 64 KB |
 
-Where in the code: the uprobe table in `honeybeepf-llm/honeybeepf-llm/src/probes/builtin/llm/mod.rs` and `gotls.rs`,
-the exec and libssl-open attach points in `src/probes/mod.rs`, the eBPF programs under
-`honeybeepf-llm/honeybeepf-llm-ebpf/src/probes/builtin/`, plaintext in `src/plaintext.rs`. If `/host/sys/fs/cgroup` is not a cgroup2 mount, the plaintext programs fall back
-to the agent's own `/sys/fs/cgroup` and see only the agent pod; the log names the path.
+Where in the code: the uprobe table in `honeybeepf-llm/honeybeepf-llm/src/probes/builtin/llm/mod.rs` and `gotls.rs`, the exec and libssl-open attach points in `src/probes/mod.rs`, the eBPF programs under `honeybeepf-llm/honeybeepf-llm-ebpf/src/probes/builtin/`, plaintext in `src/plaintext.rs`. If `/host/sys/fs/cgroup` is not a cgroup2 mount, the plaintext programs fall back to the agent's own `/sys/fs/cgroup` and see only the agent pod; the log names the path.
 
 </details>
 
@@ -112,15 +104,10 @@ No host path is mounted writable.
 | `services` | get, list, watch | resolve plaintext providers' hosts | only with a `plaintext` provider |
 | `discovery.k8s.io/endpointslices` | get, list, watch | resolve those Services to pod IPs | only with a `plaintext` provider |
 
-No write verbs and no Secrets. The role is cluster-wide: the agent watches only its own node's pods, but the token can
-read every pod spec in the cluster, including literal environment values. `watch` on services and endpointslices is
-granted but unused.
+No write verbs and no Secrets. The role is cluster-wide: the agent watches only its own node's pods, but the token can read every pod spec in the cluster, including literal environment values. `watch` on services and endpointslices is granted but unused.
 
 !!! danger "If the agent is compromised"
-    These capabilities with uid 0 and `hostPID` amount to root on the node. `SYS_ADMIN` allows BPF programs that read
-    or write any process's memory, and `SYS_PTRACE` with `hostPID` reaches every process's `/proc/<pid>/root`,
-    including the host's own and filesystems that are not read-only. The agent's programs only read, but the boundary is
-    the agent binary and image, not the kernel.
+    These capabilities with uid 0 and `hostPID` amount to root on the node. `SYS_ADMIN` allows BPF programs that read or write any process's memory, and `SYS_PTRACE` with `hostPID` reaches every process's `/proc/<pid>/root`, including the host's own and filesystems that are not read-only. The agent's programs only read, but the boundary is the agent binary and image, not the kernel.
 
 ## 3. Data handling
 
@@ -134,8 +121,7 @@ granted but unused.
 | Disk | read-only root filesystem and host mounts; the only file written is the heartbeat in a 1 MiB in-memory `emptyDir` |
 | Scope | every pod and host process by default; with `builtinProbes.llm.namespaces`, TLS data is copied only from the containers of pods in those namespaces, checked in the kernel by cgroup before any byte is read ([guide](guides/namespace-scope.md)) |
 
-**Process memory read by the AEAD table scan.** Experimental and off by default (`BUILTIN_PROBES__LLM_AEAD`). It
-finds the cipher table of a BoringSSL or aws-lc built into a program such as Claude Code, which exports no TLS function.
+**Process memory read by the AEAD table scan.** Experimental and off by default (`BUILTIN_PROBES__LLM_AEAD`). It finds the cipher table of a BoringSSL or aws-lc built into a program such as Claude Code, which exports no TLS function.
 
 | | |
 |---|---|
@@ -145,8 +131,7 @@ finds the cipher table of a BoringSSL or aws-lc built into a program such as Cla
 | Where probes go | only at a table's functions, and only if each starts, in the executable file (which a process cannot change), with `endbr64` or `push rbp; mov rbp, rsp` on x86-64, or on the 4-byte grid on arm64. So a forged or chance table cannot put a probe inside an instruction, which would break every process of that file |
 | Kept | the file offsets of the table's functions, logged. The bytes read are dropped |
 
-**Which TLS traffic reaches the agent.** The uprobes fire for every TLS connection in a probed process, not only LLM
-calls. The kernel drops a connection's bytes once it knows its class:
+**Which TLS traffic reaches the agent.** The uprobes fire for every TLS connection in a probed process, not only LLM calls. The kernel drops a connection's bytes once it knows its class:
 
 | Connection | Filtered in the kernel |
 |---|---|
@@ -154,32 +139,22 @@ calls. The kernel drops a connection's bytes once it knows its class:
 | other HTTP/1.1 | requests until the next POST, a GET of a stored Responses object, or a GET to a Realtime, Responses or Gemini Live WebSocket path |
 | HTTP/2, and TLS that is not HTTP | not filtered: copied to the agent, which drops what matches no provider |
 
-- **Labels an app controls.** The `model` label comes from the application's JSON; the agent rebuilds its metrics at
-  1,500 series per instrument, at most every 10 minutes, keeping series written in the last 15 minutes; past the
-  OpenTelemetry SDK's 2,000-series limit, new series fold into `otel.metric.overflow`.
-- **Keys stay out of logs.** A test feeds fake keys in each provider's form (`Authorization: Bearer`, Gemini `?key=` and
-  `x-goog-api-key`, Bedrock SigV4 presigned queries) and checks the logs never contain them; it covers HTTP/1.1.
-- **OTLP transport.** Plaintext gRPC to a `host:port` or `http://` endpoint, the in-cluster default; TLS to `https://`,
-  verified against `output.otlp.caSecret` or the system roots. `output.otlp.headersSecret` passes a token from a Secret.
-  With no endpoint, nothing is exported.
+- **Labels an app controls.** The `model` label comes from the application's JSON; the agent rebuilds its metrics at 1,500 series per instrument, at most every 10 minutes, keeping series written in the last 15 minutes; past the OpenTelemetry SDK's 2,000-series limit, new series fold into `otel.metric.overflow`.
+- **Keys stay out of logs.** A test feeds fake keys in each provider's form (`Authorization: Bearer`, Gemini `?key=` and `x-goog-api-key`, Bedrock SigV4 presigned queries) and checks the logs never contain them; it covers HTTP/1.1.
+- **OTLP transport.** Plaintext gRPC to a `host:port` or `http://` endpoint, the in-cluster default; TLS to `https://`, verified against `output.otlp.caSecret` or the system roots. `output.otlp.headersSecret` passes a token from a Secret. With no endpoint, nothing is exported.
 
-The agent reads TLS plaintext on its node by design; keeping it inside the agent is the security boundary, as
-`SECURITY.md` states.
+The agent reads TLS plaintext on its node by design; keeping it inside the agent is the security boundary, as `SECURITY.md` states.
 
 <details markdown>
 <summary>Where in the code</summary>
 
-Kernel-side classification in `ssl_class.rs` and `conn_filter.rs`; exported series in
-`honeybeepf-llm/honeybeepf-llm/src/telemetry.rs` (OTLP TLS in `otlp_tls`); the key test is
-`test_credentials_stay_out_of_logs` in `src/probes/builtin/llm/processor/tests.rs`. Libssl discovery is in
-`src/probes/discovery.rs` and pod attribution in `src/k8s.rs`.
+Kernel-side classification in `ssl_class.rs` and `conn_filter.rs`; exported series in `honeybeepf-llm/honeybeepf-llm/src/telemetry.rs` (OTLP TLS in `otlp_tls`); the key test is `test_credentials_stay_out_of_logs` in `src/probes/builtin/llm/processor/tests.rs`. Libssl discovery is in `src/probes/discovery.rs` and pod attribution in `src/k8s.rs`.
 
 </details>
 
 ## 4. Resource use per node
 
-From the [benchmark](benchmark.md)'s v0.3.2 run: a 4-vCPU VM on kernel 7.0, Python clients against a local mock,
-plaintext capture off, no OTLP export.
+From the [benchmark](benchmark.md)'s v0.3.2 run: a 4-vCPU VM on kernel 7.0, Python clients against a local mock, plaintext capture off, no OTLP export.
 
 | Measure | Value |
 |---|---|
@@ -189,28 +164,19 @@ plaintext capture off, no OTLP export.
 | Application | −6.6% throughput at the saturating rate; p99 +0.1 to +0.4 ms at 200 requests/s |
 | Chart | requests 50m CPU and 128Mi, limits 1 CPU and 1Gi |
 
-- **Kernel memory is fixed by the map sizes**: ring buffers of 8 MB for TLS, 4 MB for plaintext when on (4 KB off),
-  64 KB each for exec and libssl opens, plus hash maps of up to 65,536 entries.
-  The extra memory with plaintext on has not been measured.
-- **User-space memory is bounded per connection, not per node.** Each open connection can hold 8 MB of request and 16 MB
-  of response (32 MB for HTTP/2), freed after 5 minutes idle (an idle WebSocket after an hour). Many concurrent large calls can reach the 1Gi limit and
-  get the agent OOM-killed; applications are unaffected. Only speculative HTTP/2 buffering has a node-wide cap, 64 MB.
+- **Kernel memory is fixed by the map sizes**: ring buffers of 8 MB for TLS, 4 MB for plaintext when on (4 KB off), 64 KB each for exec and libssl opens, plus hash maps of up to 65,536 entries. The extra memory with plaintext on has not been measured.
+- **User-space memory is bounded per connection, not per node.** Each open connection can hold 8 MB of request and 16 MB of response (32 MB for HTTP/2), freed after 5 minutes idle (an idle WebSocket after an hour). Many concurrent large calls can reach the 1Gi limit and get the agent OOM-killed; applications are unaffected. Only speculative HTTP/2 buffering has a node-wide cap, 64 MB.
 
 <details markdown>
 <summary>Map sizes</summary>
 
-The per-thread maps of in-flight SSL calls hold 10,240 entries, the connection-class map 32,768 (LRU), the process
-start-time and name maps 10,240 each, and the libssl-open map 4,096. With plaintext capture on, the socket, connection
-and connect-handoff maps hold 65,536 entries each and the endpoint map 8,192; with it off, one entry each. Sizes are in
-`honeybeepf-llm/honeybeepf-llm-ebpf/src/probes/builtin/` and `honeybeepf-llm/honeybeepf-llm-common/src/lib.rs`.
+The per-thread maps of in-flight SSL calls hold 10,240 entries, the connection-class map 32,768 (LRU), the process start-time and name maps 10,240 each, and the libssl-open map 4,096. With plaintext capture on, the socket, connection and connect-handoff maps hold 65,536 entries each and the endpoint map 8,192; with it off, one entry each. Sizes are in `honeybeepf-llm/honeybeepf-llm-ebpf/src/probes/builtin/` and `honeybeepf-llm/honeybeepf-llm-common/src/lib.rs`.
 
 </details>
 
 ## 5. Failure behaviour
 
-The agent is not a proxy, so a slow, crashed or detached agent never blocks a call. The uprobes still run in the
-calling thread on every `SSL_read`/`SSL_write`, so they cost CPU and latency whatever state the agent is in. If the
-agent falls behind, the kernel drops events at the ring buffer (`reserve_fail`) rather than slowing the application.
+The agent is not a proxy, so a slow, crashed or detached agent never blocks a call. The uprobes still run in the calling thread on every `SSL_read`/`SSL_write`, so they cost CPU and latency whatever state the agent is in. If the agent falls behind, the kernel drops events at the ring buffer (`reserve_fail`) rather than slowing the application.
 
 | Event | What happens |
 |---|---|
@@ -220,13 +186,9 @@ agent falls behind, the kernel drops events at the ring buffer (`reserve_fail`) 
 | An error after programs attach | a shutdown flag stops the reader threads and the process exits with an error line |
 | The agent hangs | `/run/honeybeepf/heartbeat` is rewritten every 10 s only while every reader loop made progress in 30 s; the probes run `honeybeepf-llm --check-heartbeat`, which fails when it is 60 s old, and the kubelet restarts the agent. A reader takes at most 1,024 records a pass and beats each pass, so a busy agent keeps beating. A startup probe allows 5 minutes for the BPF load and attach |
 
-- **Plaintext capture**, when on, also runs `connect4` on every IPv4 connect and `sock_ops` on every TCP setup on the
-  node. On kernel 7.0 that measured about 60 ns per run, 0.6 µs per loopback connection, and no change in connection
-  throughput.
-- **Lost calls are counted**: in `llm_responses_unparsed_total` by reason, and kernel-side losses in `llm_events_total`
-  ([metrics](metrics.md)), when an OTLP endpoint is set.
-- Where in the code: the shutdown flag is `ShutdownOnDrop` in `HoneyBeeEngine::run`
-  (`honeybeepf-llm/honeybeepf-llm/src/lib.rs`); the heartbeat is `src/health.rs`.
+- **Plaintext capture**, when on, also runs `connect4` on every IPv4 connect and `sock_ops` on every TCP setup on the node. On kernel 7.0 that measured about 60 ns per run, 0.6 µs per loopback connection, and no change in connection throughput.
+- **Lost calls are counted**: in `llm_responses_unparsed_total` by reason, and kernel-side losses in `llm_events_total` ([metrics](metrics.md)), when an OTLP endpoint is set.
+- Where in the code: the shutdown flag is `ShutdownOnDrop` in `HoneyBeeEngine::run` (`honeybeepf-llm/honeybeepf-llm/src/lib.rs`); the heartbeat is `src/health.rs`.
 
 ## 6. Coexistence with other eBPF tools
 
@@ -254,12 +216,7 @@ agent falls behind, the kernel drops events at the ring buffer (`reserve_fail`) 
 <details markdown>
 <summary>Workflow token details</summary>
 
-The image-publish job in `docker-publish.yml` and the image and chart jobs in `release.yml` raise the token to
-`packages: write`, and the GitHub release job in `release.yml` to `contents: write`; only these jobs get
-`id-token: write` for signing. `build.yml` declares a `contents: write` release job that never runs today. Fork pull
-requests get a read-only token and cannot push images; pull requests from branches in the repository push a
-`pr-<number>` image and run with `packages: write`, so anyone who can push a branch could change the build cache, which
-the workflow writes only from `main`.
+The image-publish job in `docker-publish.yml` and the image and chart jobs in `release.yml` raise the token to `packages: write`, and the GitHub release job in `release.yml` to `contents: write`; only these jobs get `id-token: write` for signing. `build.yml` declares a `contents: write` release job that never runs today. Fork pull requests get a read-only token and cannot push images; pull requests from branches in the repository push a `pr-<number>` image and run with `packages: write`, so anyone who can push a branch could change the build cache, which the workflow writes only from `main`.
 
 </details>
 

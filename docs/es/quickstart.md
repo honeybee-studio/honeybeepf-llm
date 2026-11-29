@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 39a92ae8a6a4 -->
+<!-- translated from docs/en/quickstart.md, git blob bcf07eb29270 -->
 
 # Inicio rápido { #quickstart }
 

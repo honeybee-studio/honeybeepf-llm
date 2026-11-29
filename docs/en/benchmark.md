@@ -1,15 +1,10 @@
 # Overhead benchmark
 
-What the agent costs on a node, measured by a script anyone can rerun:
-[`tests/benchmark/overhead/overhead.py`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/tests/benchmark/overhead/overhead.py).
-Results from each release are added below and old ones are kept, so changes over time stay visible.
+What the agent costs on a node, measured by a script anyone can rerun: [`tests/benchmark/overhead/overhead.py`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/tests/benchmark/overhead/overhead.py). Results from each release are added below and old ones are kept, so changes over time stay visible.
 
 ## Method
 
-The script runs on one Linux host or VM as root and needs only `python3` and the `openssl` CLI (no Docker, no
-cluster). It starts a local HTTPS mock of the OpenAI Chat Completions API, then runs every case twice per round,
-once without the agent and once with a freshly started agent, alternating which goes first, after one discarded
-5 s pass. Each cell is the median of three rounds; token accuracy is summed over them.
+The script runs on one Linux host or VM as root and needs only `python3` and the `openssl` CLI (no Docker, no cluster). It starts a local HTTPS mock of the OpenAI Chat Completions API, then runs every case twice per round, once without the agent and once with a freshly started agent, alternating which goes first, after one discarded 5 s pass. Each cell is the median of three rounds; token accuracy is summed over them.
 
 | Metric | How it is measured |
 |---|---|
@@ -28,59 +23,35 @@ Cases (4 client processes, each with one keep-alive connection per host):
 | `non-llm` | fixed rate, 200 requests/s for 30 s | 95% non-LLM, 5% LLM |
 | `max` | as fast as the clients can go for 30 s | all LLM calls |
 
-Every LLM call asks for a random `max_tokens` (1–512) from a seeded generator; the mock returns exactly that many
-completion tokens and 13 prompt tokens, a fresh response id, and the response headers api.openai.com sends
-(`openai-version`, `openai-organization`, `openai-processing-ms`, `x-request-id`). The tokens a tool should record are
-the ones in the responses the clients received. The seed, rate, duration, rounds, process count and a delay before
-the clients start (`--client-delay`, 0 by default) are flags; the defaults are the numbers above.
+Every LLM call asks for a random `max_tokens` (1–512) from a seeded generator; the mock returns exactly that many completion tokens and 13 prompt tokens, a fresh response id, and the response headers api.openai.com sends (`openai-version`, `openai-organization`, `openai-processing-ms`, `x-request-id`). The tokens a tool should record are the ones in the responses the clients received. The seed, rate, duration, rounds, process count and a delay before the clients start (`--client-delay`, 0 by default) are flags; the defaults are the numbers above.
 
-The agent runs as the Helm chart runs it: `BUILTIN_PROBES__LLM=true`, `RUST_LOG=info`. No OTLP endpoint is set, so
-export cost is not included.
+The agent runs as the Helm chart runs it: `BUILTIN_PROBES__LLM=true`, `RUST_LOG=info`. No OTLP endpoint is set, so export cost is not included.
 
 Things this does not show:
 
-- Agent CPU has a fixed part that does not grow with the request count: periodic timers and the ring-buffer
-  readers' per-wake cost. The readers drain in batches (drain, then sleep 10 ms, so one wake covers more events
-  as the rate rises) and otherwise block on the ring fd, so per request the CPU is lower at higher rates; compare
-  `llm` with `max`.
-- The mock answers at once, so the latency columns show the agent's added cost per call in the worst case. Real
-  provider calls take seconds, which hides it. A fixed-rate client counts latency from each request's scheduled
-  start, so a stall is not hidden; its own wake-up delay is included on both sides.
-- Client, mock and agent share the host's CPUs. The mock also uses OpenSSL, so its SSL calls pay the uprobe cost
-  too (the kernel filter only keeps them from the agent): `max` loses more throughput than a client of a remote API.
-- In `non-llm` each client keeps one connection per host, which the kernel filter drops as a whole after its first
-  request. Non-LLM traffic that opens a new TLS connection per request is not measured.
+- Agent CPU has a fixed part that does not grow with the request count: periodic timers and the ring-buffer readers' per-wake cost. The readers drain in batches (drain, then sleep 10 ms, so one wake covers more events as the rate rises) and otherwise block on the ring fd, so per request the CPU is lower at higher rates; compare `llm` with `max`.
+- The mock answers at once, so the latency columns show the agent's added cost per call in the worst case. Real provider calls take seconds, which hides it. A fixed-rate client counts latency from each request's scheduled start, so a stall is not hidden; its own wake-up delay is included on both sides.
+- Client, mock and agent share the host's CPUs. The mock also uses OpenSSL, so its SSL calls pay the uprobe cost too (the kernel filter only keeps them from the agent): `max` loses more throughput than a client of a remote API.
+- In `non-llm` each client keeps one connection per host, which the kernel filter drops as a whole after its first request. Non-LLM traffic that opens a new TLS connection per request is not measured.
 - The clients are CPython (`http.client`, shared `libssl`). Other runtimes and HTTP/2 are not covered.
 
 ## Running it
 
-Build the agent (see the README), then on the node to measure:
-`sudo python3 tests/benchmark/overhead/overhead.py --agent ./honeybeepf-llm --out results.md`
+Build the agent (see the README), then on the node to measure: `sudo python3 tests/benchmark/overhead/overhead.py --agent ./honeybeepf-llm --out results.md`
 
-It takes about 10 minutes with the defaults. Use an otherwise idle host: the agent counts every LLM call on it, and
-on a VM a busy host shows as CPU steal in the report. Without `--agent` only the baseline runs, which checks the
-harness without root. `--cases` runs a subset; `--help` lists the flags.
+It takes about 10 minutes with the defaults. Use an otherwise idle host: the agent counts every LLM call on it, and on a VM a busy host shows as CPU steal in the report. Without `--agent` only the baseline runs, which checks the harness without root. `--cases` runs a subset; `--help` lists the flags.
 
 The comparisons below use the same mock, clients and load:
 
 - `overhead.py --agent ./obi --obi` and `--agent ./agentsight --agentsight` measure the other eBPF agents the same way.
-- `gateway.py --gateway litellm|bifrost|envoy-ai-gateway --binary <path>` sends the calls through a gateway (as root:
-  a CA made for the run joins the system certificate store while it lasts, so each gateway verifies the mock).
-- `sdk.py --python <env> --instrument otel|openllmetry|openlit` makes the calls with the official `openai` SDK, with
-  and without an instrumentation library turned on in the same environment.
+- `gateway.py --gateway litellm|bifrost|envoy-ai-gateway --binary <path>` sends the calls through a gateway (as root: a CA made for the run joins the system certificate store while it lasts, so each gateway verifies the mock).
+- `sdk.py --python <env> --instrument otel|openllmetry|openlit` makes the calls with the official `openai` SDK, with and without an instrumentation library turned on in the same environment.
 
 ## Compared with other tools
 
-Measured on the same VM as the v0.5.0 results on 2026-11-28, with the same load and five rounds per cell;
-honeybeepf-llm was measured again with the others (0.055 s per 1,000 `llm` calls, within the noise of the 0.052 below). Each tool
-runs as its docs say to run it, with the least it needs to count tokens; every setting is in the scripts. If one is
-not how a tool should be run, please [open an issue](https://github.com/honeybee-studio/honeybeepf-llm/issues): it
-will be measured again.
+Measured on the same VM as the v0.5.0 results on 2026-11-28, with the same load and five rounds per cell; honeybeepf-llm was measured again with the others (0.055 s per 1,000 `llm` calls, within the noise of the 0.052 below). Each tool runs as its docs say to run it, with the least it needs to count tokens; every setting is in the scripts. If one is not how a tool should be run, please [open an issue](https://github.com/honeybee-studio/honeybeepf-llm/issues): it will be measured again.
 
-The tools count tokens in three ways, which cost in different places: an **agent** on the node (its own process), a
-**gateway** every call passes through (its own processes, and a hop on every call), or a **library** in the app (CPU
-in the app's own processes). The table puts the cost each way adds side by side; the sections below give the
-settings and the full numbers.
+The tools count tokens in three ways, which cost in different places: an **agent** on the node (its own process), a **gateway** every call passes through (its own processes, and a hop on every call), or a **library** in the app (CPU in the app's own processes). The table puts the cost each way adds side by side; the sections below give the settings and the full numbers.
 
 | `llm` case, 200 calls/s | Way | Added CPU s / 1,000 calls | Added memory | App p99 ms, without → with | Tokens recorded (`llm` · `max`) |
 |---|---|---|---|---|---|
@@ -94,14 +65,9 @@ settings and the full numbers.
 | OpenLIT 1.45.0 | library | 0.993 | 56 MB per app process | 11.99 → 10.60 | 100% · 100% |
 | OpenLLMetry 0.63.0 | library | 1.445 | 28 MB per app process | 9.25 → 11.26 | 100% · 100% |
 
-- Every row is what counting adds, and nothing the app spends anyway: for an agent or a gateway, its own processes
-  (CPU, and PSS of all of them); for a library, the app's CPU and each app process's maximum RSS with the library on,
-  minus the same with it off. With many app processes on a node, a library's memory adds up per process.
-- The library rows on their own: the app's CPU with the `openai` SDK alone was 2.67, 2.80 and 2.68 s per 1,000 calls
-  (openai-v2, OpenLIT, OpenLLMetry), and 2.91, 3.80 and 4.13 s with the library on; max RSS per app process went
-  from 83, 101 and 83 MB to 93, 156 and 111 MB. Their p99 moves more between runs than the library adds.
-- A gateway does more than count: keys, routing, retries, budgets and caching. A library also builds traces. The
-  agents only record.
+- Every row is what counting adds, and nothing the app spends anyway: for an agent or a gateway, its own processes (CPU, and PSS of all of them); for a library, the app's CPU and each app process's maximum RSS with the library on, minus the same with it off. With many app processes on a node, a library's memory adds up per process.
+- The library rows on their own: the app's CPU with the `openai` SDK alone was 2.67, 2.80 and 2.68 s per 1,000 calls (openai-v2, OpenLIT, OpenLLMetry), and 2.91, 3.80 and 4.13 s with the library on; max RSS per app process went from 83, 101 and 83 MB to 93, 156 and 111 MB. Their p99 moves more between runs than the library adds.
+- A gateway does more than count: keys, routing, retries, budgets and caching. A library also builds traces. The agents only record.
 
 ### Agents on the node
 
@@ -116,25 +82,13 @@ All three read TLS with eBPF uprobes on the shared `libssl`; the agent runs as a
 | Tokens recorded: `llm` · `non-llm` · `max` | 100% · 100% · 100% | 99.3% · 98.3% · 99.98% | 100% · 100% · 0.02% |
 | Start, 1,000 idle processes | 0.13 s | 3.39 s | 0.32 s |
 
-- **OBI** instruments the `python3` processes with its OpenAI GenAI capture, a 64 KB HTTP buffer (as in OBI's own
-  GenAI tests) and only its `genai` metrics, kept for Prometheus and not scraped during a run; tokens come from its
-  `gen_ai_client_token_usage` sums. It tells an OpenAI call over HTTP/1.1 by the response headers the mock sends, and
-  instruments a process only once it has found it, so the clients of all three agents start 5 s after the agent.
-  OBI keeps no count of the calls it could not read. It builds an HTTP span for every request it sees: the table is
-  what counting LLM tokens with it costs, not a measure of OBI as a whole.
-- **AgentSight** runs `record -c python3 --no-server`; tokens come from `report token`, and CPU and memory include
-  the two loaders it starts (`sslsniff`, `process`). The mock runs under another name so AgentSight does not trace
-  it, which spares it the mock's half of the work that the other two agents do. At `max` it recorded 0.02% of the
-  tokens: its `capture_loss` counter showed 1.9 to 3.3 million events dropped per run (0 in the other cases), as each
-  SSL call reserves a 256 KB slot in a 16 MB ring buffer, so 64 calls in flight fill it. Its lower CPU at `max`
-  reflects the calls it dropped.
+- **OBI** instruments the `python3` processes with its OpenAI GenAI capture, a 64 KB HTTP buffer (as in OBI's own GenAI tests) and only its `genai` metrics, kept for Prometheus and not scraped during a run; tokens come from its `gen_ai_client_token_usage` sums. It tells an OpenAI call over HTTP/1.1 by the response headers the mock sends, and instruments a process only once it has found it, so the clients of all three agents start 5 s after the agent. OBI keeps no count of the calls it could not read. It builds an HTTP span for every request it sees: the table is what counting LLM tokens with it costs, not a measure of OBI as a whole.
+- **AgentSight** runs `record -c python3 --no-server`; tokens come from `report token`, and CPU and memory include the two loaders it starts (`sslsniff`, `process`). The mock runs under another name so AgentSight does not trace it, which spares it the mock's half of the work that the other two agents do. At `max` it recorded 0.02% of the tokens: its `capture_loss` counter showed 1.9 to 3.3 million events dropped per run (0 in the other cases), as each SSL call reserves a 256 KB slot in a 16 MB ring buffer, so 64 calls in flight fill it. Its lower CPU at `max` reflects the calls it dropped.
 - honeybeepf-llm keeps every call it cannot read in `llm_responses_unparsed_total` with a reason; none were lost.
 
 ### Gateways
 
-`gateway.py` runs the `llm` and `max` cases straight to the mock and through the gateway, which the clients call
-over plain HTTP on the node, as an in-cluster app would. Each gateway verifies the mock's certificate and starts
-after 5 s of warm-up calls from 8 threads, so its workers have loaded their code.
+`gateway.py` runs the `llm` and `max` cases straight to the mock and through the gateway, which the clients call over plain HTTP on the node, as an in-cluster app would. Each gateway verifies the mock's certificate and starts after 5 s of warm-up calls from 8 threads, so its workers have loaded their code.
 
 | | LiteLLM 1.110.0 | Bifrost v2.5.1 | Envoy AI Gateway v1.2.1 |
 |---|---|---|---|
@@ -146,20 +100,13 @@ after 5 s of warm-up calls from 8 threads, so its workers have loaded their code
 | Tokens counted by its metrics | not exported | 100% | 100% |
 | Start to its health check | 5.8 s | 0.4 s | 2.0 s |
 
-- `max` through a gateway is bound by its CPU and by the clients, each with one call in flight. The clients, the
-  mock and the gateway share 4 vCPU.
-- LiteLLM needs about 2.5 cores for 200 calls/s here, which leaves it at the edge of this VM: in this run it fell
-  behind (186 calls/s, p99 4 s); in an earlier run on the same VM, with certificate verification off, it kept up
-  (200 calls/s, p99 22 ms). Bifrost's profile preallocates 15,000 objects (`initial_pool_size`), which its docs
-  describe as more memory for more speed.
+- `max` through a gateway is bound by its CPU and by the clients, each with one call in flight. The clients, the mock and the gateway share 4 vCPU.
+- LiteLLM needs about 2.5 cores for 200 calls/s here, which leaves it at the edge of this VM: in this run it fell behind (186 calls/s, p99 4 s); in an earlier run on the same VM, with certificate verification off, it kept up (200 calls/s, p99 22 ms). Bifrost's profile preallocates 15,000 objects (`initial_pool_size`), which its docs describe as more memory for more speed.
 - A real provider call takes seconds, which hides the milliseconds a gateway adds.
 
 ### Libraries in the app
 
-`sdk.py` makes the same calls with the official `openai` SDK (sync client, JSON and `stream=True` with usage) and
-compares the app's CPU, memory and latency with the library off and on in the same Python 3.14 environment. Each
-library runs with its defaults, its data kept in memory (an OpenTelemetry in-memory span exporter and metric reader),
-so nothing is exported; tokens come from the `gen_ai.usage.*` attributes on its spans.
+`sdk.py` makes the same calls with the official `openai` SDK (sync client, JSON and `stream=True` with usage) and compares the app's CPU, memory and latency with the library off and on in the same Python 3.14 environment. Each library runs with its defaults, its data kept in memory (an OpenTelemetry in-memory span exporter and metric reader), so nothing is exported; tokens come from the `gen_ai.usage.*` attributes on its spans.
 
 | | OpenTelemetry openai-v2 2.4b0 | OpenLLMetry 0.63.0 | OpenLIT 1.45.0 |
 |---|---|---|---|
@@ -169,10 +116,7 @@ so nothing is exported; tokens come from the `gen_ai.usage.*` attributes on its 
 | `max` calls/s, off → on | 1,832 → 1,645 (−10.2%) | 1,839 → 1,274 (−30.7%) | 1,874 → 1,424 (−24.0%) |
 | Tokens recorded: `llm` · `max` | 100% · 100% | 100% · 100% | 100% · 100% |
 
-- openai-v2 is installed with `opentelemetry-util-genai==0.4b0`: later releases of that package rename the module
-  2.4b0 imports. By its code, it records the tokens of a streamed call on its span only, not in its token metric. OpenLLMetry's tests cover Python up to 3.13; it ran on 3.14 here. OpenLIT
-  1.45.0 requires `openai` below 3, so its environment has `openai` 2.54.0 (3.51.0 in the others), and it also
-  instruments `httpx` by default; it is given a local copy of its price file, which it downloads at start otherwise.
+- openai-v2 is installed with `opentelemetry-util-genai==0.4b0`: later releases of that package rename the module 2.4b0 imports. By its code, it records the tokens of a streamed call on its span only, not in its token metric. OpenLLMetry's tests cover Python up to 3.13; it ran on 3.14 here. OpenLIT 1.45.0 requires `openai` below 3, so its environment has `openai` 2.54.0 (3.51.0 in the others), and it also instruments `httpx` by default; it is given a local copy of its price file, which it downloads at start otherwise.
 
 ### Not compared
 
@@ -194,9 +138,7 @@ The newest release comes first; earlier runs are folded below it.
 
 ### v0.5.0 (cf4b737), measured 2026-11-28
 
-- Kernel 7.0.0-44-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory;
-  CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of tag v0.5.0, defaults as above except 5 rounds and
-  `--client-delay 5` (as in the comparison with OBI)
+- Kernel 7.0.0-44-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory; CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of tag v0.5.0, defaults as above except 5 rounds and `--client-delay 5` (as in the comparison with OBI)
 
 | Case | req/s off | req/s on | p50 ms off | p50 ms on | p99 ms off | p99 ms on |
 |---|---|---|---|---|---|---|
@@ -210,17 +152,14 @@ The newest release comes first; earlier runs are folded below it.
 | `non-llm` | 0.022 | 4.3 | 25.3 | 19.1 | 22.5 | 100% |
 | `max` | 0.006 | 4.3 | 25.2 | 19.0 | 22.5 | 100% |
 
-Startup with 1,000 idle processes took 0.14 s. Against v0.3.2, CPU and the `max` throughput loss are the same within
-the noise (0.052 vs 0.055 s per 1,000 `llm` calls, −6.4% vs −6.6%); the BPF maps grew from 18.8 to 22.5 MB with the
-maps added since for Go `crypto/tls` reads, namespace scope and the AEAD probes. Every token was recorded in all runs.
+Startup with 1,000 idle processes took 0.14 s. Against v0.3.2, CPU and the `max` throughput loss are the same within the noise (0.052 vs 0.055 s per 1,000 `llm` calls, −6.4% vs −6.6%); the BPF maps grew from 18.8 to 22.5 MB with the maps added since for Go `crypto/tls` reads, namespace scope and the AEAD probes. Every token was recorded in all runs.
 
 ### Earlier releases
 
 <details markdown>
 <summary>v0.3.2 (65d194e), measured 2026-11-17</summary>
 
-- Kernel 7.0.0-43-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory;
-  CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of tag v0.3.2, defaults as above except 5 rounds
+- Kernel 7.0.0-43-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory; CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of tag v0.3.2, defaults as above except 5 rounds
 
 | Case | req/s off | req/s on | p50 ms off | p50 ms on | p99 ms off | p99 ms on |
 |---|---|---|---|---|---|---|
@@ -234,18 +173,14 @@ maps added since for Go `crypto/tls` reads, namespace scope and the AEAD probes.
 | `non-llm` | 0.020 | 4.4 | 27.3 | 21.3 | 18.8 | 100% |
 | `max` | 0.006 | 4.4 | 27.3 | 21.3 | 18.8 | 100% |
 
-Startup with 1,000 idle processes took 0.14 s. v0.3.1 and v0.3.2 change no code on the measured path (release
-signing, more OpenAI-compatible hosts, chart defaults), and the numbers match v0.3.0 within the noise: 0.055 vs 0.053
-s per 1,000 `llm` calls, the same memory, and −6.6% vs −6.7% at `max`. Every token was recorded in all five runs.
+Startup with 1,000 idle processes took 0.14 s. v0.3.1 and v0.3.2 change no code on the measured path (release signing, more OpenAI-compatible hosts, chart defaults), and the numbers match v0.3.0 within the noise: 0.055 vs 0.053 s per 1,000 `llm` calls, the same memory, and −6.6% vs −6.7% at `max`. Every token was recorded in all five runs.
 
 </details>
 
 <details markdown>
 <summary>v0.3.0 (9018cd7), measured 2026-11-14</summary>
 
-- Kernel 7.0.0-43-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory;
-  CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of `main` at 9018cd7 with the version set to 0.3.0,
-  defaults as above except 5 rounds
+- Kernel 7.0.0-43-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory; CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of `main` at 9018cd7 with the version set to 0.3.0, defaults as above except 5 rounds
 
 | Case | req/s off | req/s on | p50 ms off | p50 ms on | p99 ms off | p99 ms on |
 |---|---|---|---|---|---|---|
@@ -259,17 +194,14 @@ s per 1,000 `llm` calls, the same memory, and −6.6% vs −6.7% at `max`. Every
 | `non-llm` | 0.020 | 4.4 | 27.3 | 21.3 | 18.8 | 100% |
 | `max` | 0.006 | 4.4 | 27.2 | 21.2 | 18.8 | 100% |
 
-Startup with 1,000 idle processes took 0.16 s. Against v0.2.0, CPU per call is lower (0.053 vs 0.067 s per 1,000
-`llm` calls), memory is 0.2 MB higher, and the `max` throughput cost is about the same (−6.7% vs −6.5%). Every token
-was recorded in all five runs.
+Startup with 1,000 idle processes took 0.16 s. Against v0.2.0, CPU per call is lower (0.053 vs 0.067 s per 1,000 `llm` calls), memory is 0.2 MB higher, and the `max` throughput cost is about the same (−6.7% vs −6.5%). Every token was recorded in all five runs.
 
 </details>
 
 <details markdown>
 <summary>v0.2.0 (f8970f3), measured 2026-10-30</summary>
 
-- Kernel 7.0.0-38-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory;
-  CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of tag v0.2.0, defaults as above except 5 rounds
+- Kernel 7.0.0-38-generic (Ubuntu 26.04.1 LTS), multipass VM: 4 vCPU of an Intel Core Ultra 5 225H, 7.7 GiB memory; CPU steal 0.0%; Python 3.14.4, OpenSSL 3.5.5; release build of tag v0.2.0, defaults as above except 5 rounds
 
 | Case | req/s off | req/s on | p50 ms off | p50 ms on | p99 ms off | p99 ms on |
 |---|---|---|---|---|---|---|
@@ -283,8 +215,6 @@ was recorded in all five runs.
 | `non-llm` | 0.048 | 4.2 | 26.7 | 20.6 | 18.8 | 100% |
 | `max` | 0.008 | 4.2 | 26.7 | 20.5 | 18.8 | 100% |
 
-Startup with 1,000 idle processes took 0.12 s. At 200 requests/s the latency differences are a few tenths of a
-millisecond and go both ways (the run with the agent is sometimes faster), so they are noise at this resolution. In
-`max` (about 10,900 LLM calls/s) every token was recorded in all five runs.
+Startup with 1,000 idle processes took 0.12 s. At 200 requests/s the latency differences are a few tenths of a millisecond and go both ways (the run with the agent is sometimes faster), so they are noise at this resolution. In `max` (about 10,900 LLM calls/s) every token was recorded in all five runs.
 
 </details>

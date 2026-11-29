@@ -1,19 +1,11 @@
 # Programs with built-in TLS
 
 !!! warning "Experimental"
-    Off by default and may change. Tested against a mock server with Claude Code (Bun) on a VM, with AES-128-GCM,
-    AES-256-GCM and ChaCha20-Poly1305, and in k3s pods. Not yet tested on arm64. See
-    [experimental features](../experimental.md).
+    Off by default and may change. Tested against a mock server with Claude Code (Bun) on a VM, with AES-128-GCM, AES-256-GCM and ChaCha20-Poly1305, and in k3s pods. Not yet tested on arm64. See [experimental features](../experimental.md).
 
-Some programs carry their own TLS library and export no TLS function, so the usual probes see none of their calls:
-Bun builds such as Claude Code and OpenCode (BoringSSL), and Rust programs on rustls with aws-lc such as Codex and
-Goose. With this setting the agent also probes the cipher those libraries encrypt each TLS record with.
+Some programs carry their own TLS library and export no TLS function, so the usual probes see none of their calls: Bun builds such as Claude Code and OpenCode (BoringSSL), and Rust programs on rustls with aws-lc such as Codex and Goose. With this setting the agent also probes the cipher those libraries encrypt each TLS record with.
 
-Claude Code is recorded. Codex is recorded, over its WebSocket and its HTTP fallback, when it runs on rustls, as
-with `SSL_CERT_FILE` set; otherwise it uses a static OpenSSL that is not probed yet
-([#323](https://github.com/honeybee-studio/honeybeepf-llm/issues/323)).
-If Claude Code is all you need to cost, its own OpenTelemetry export (`CLAUDE_CODE_ENABLE_TELEMETRY=1`) reports its
-tokens and cost without this setting.
+Claude Code is recorded. Codex is recorded, over its WebSocket and its HTTP fallback, when it runs on rustls, as with `SSL_CERT_FILE` set; otherwise it uses a static OpenSSL that is not probed yet ([#323](https://github.com/honeybee-studio/honeybeepf-llm/issues/323)). If Claude Code is all you need to cost, its own OpenTelemetry export (`CLAUDE_CODE_ENABLE_TELEMETRY=1`) reports its tokens and cost without this setting.
 
 ```yaml
 builtinProbes:
@@ -34,27 +26,15 @@ builtinProbes:
 
 Outside Kubernetes: `BUILTIN_PROBES__LLM_AEAD_EXECUTABLES=claude,codex`.
 
-A name is compared with the file the process runs (the target of `/proc/<pid>/exe`), not with a symlink to it or the
-command typed, so a program installed under another name is left out. An empty list finds it by the library alone.
+A name is compared with the file the process runs (the target of `/proc/<pid>/exe`), not with a symlink to it or the command typed, so a program installed under another name is left out. An empty list finds it by the library alone.
 
 ## How it works
 
-1. The agent first reads the executable file of each new process, and of each running one when it starts. Only a
-   file with BoringSSL or aws-lc in its read-only data (and, if set, one of the listed names) goes on. For those it
-   reads the memory of the program's own data, not its heap, for the library's table of cipher functions; with
-   [`namespaces`](namespace-scope.md), only of processes in those pods. A table
-   is found by its sizes (key, nonce, tag) followed by pointers into the program's code, so no symbols are needed.
-2. It attaches uprobes to the table's encrypt (`seal`) and decrypt (`open`) functions. Other processes of the same
-   program use the same probes. A table comes from process memory, so each function must also start where the file
-   shows one (`endbr64` or `push rbp; mov rbp, rsp` on x86-64); otherwise the table is skipped.
-3. Kprobes on `tcp_sendmsg` and `tcp_recvmsg` tie each record to its TCP connection, so the call gets the same
-   connection and pod as any other.
+1. The agent first reads the executable file of each new process, and of each running one when it starts. Only a file with BoringSSL or aws-lc in its read-only data (and, if set, one of the listed names) goes on. For those it reads the memory of the program's own data, not its heap, for the library's table of cipher functions; with [`namespaces`](namespace-scope.md), only of processes in those pods. A table is found by its sizes (key, nonce, tag) followed by pointers into the program's code, so no symbols are needed.
+2. It attaches uprobes to the table's encrypt (`seal`) and decrypt (`open`) functions. Other processes of the same program use the same probes. A table comes from process memory, so each function must also start where the file shows one (`endbr64` or `push rbp; mov rbp, rsp` on x86-64); otherwise the table is skipped.
+3. Kprobes on `tcp_sendmsg` and `tcp_recvmsg` tie each record to its TCP connection, so the call gets the same connection and pod as any other.
 
-Some tables are filled when the first connection uses their cipher, so a process is scanned again until one shows,
-for at most about half an hour; after that, later processes of the same program are not read at all. The first scan
-of a program reads its data, about 60 ms for a 240 MB binary; later scans read only the pages the process wrote, a
-few milliseconds each. What is read, and for how long, is in the
-[security review](../security-review.md#3-data-handling).
+Some tables are filled when the first connection uses their cipher, so a process is scanned again until one shows, for at most about half an hour; after that, later processes of the same program are not read at all. The first scan of a program reads its data, about 60 ms for a 240 MB binary; later scans read only the pages the process wrote, a few milliseconds each. What is read, and for how long, is in the [security review](../security-review.md#3-data-handling).
 
 ## Limits
 
