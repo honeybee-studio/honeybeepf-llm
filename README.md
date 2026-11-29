@@ -12,6 +12,8 @@
 **[Documentation](https://honeybee-studio.github.io/honeybeepf-llm/)** · [Quickstart](https://honeybee-studio.github.io/honeybeepf-llm/quickstart/) · [How it works](https://honeybee-studio.github.io/honeybeepf-llm/how-it-works/) ·
 [What is supported](https://honeybee-studio.github.io/honeybeepf-llm/providers/) · [FAQ](https://honeybee-studio.github.io/honeybeepf-llm/faq/)
 
+Docs in: [English](https://honeybee-studio.github.io/honeybeepf-llm/) · [한국어](https://honeybee-studio.github.io/honeybeepf-llm/ko/) · [简体中文](https://honeybee-studio.github.io/honeybeepf-llm/zh/) · [日本語](https://honeybee-studio.github.io/honeybeepf-llm/ja/) · [Español](https://honeybee-studio.github.io/honeybeepf-llm/es/) · [Português (Brasil)](https://honeybee-studio.github.io/honeybeepf-llm/pt-BR/) · [Deutsch](https://honeybee-studio.github.io/honeybeepf-llm/de/)
+
 ![honeybeepf-llm: your LLM bill, split by team. A receipt of LLM calls with a subtotal per team: team-b $1.96, team-a $0.85, team-c $0.17, total $2.98](docs/assets/og.png)
 
 - **No app code changed.** SDKs keep calling the real provider; nothing to import, wrap or redeploy.
