@@ -503,6 +503,18 @@ fn nested(dev: u64, ino: u64) -> Option<(u64, u64)> {
     (ino != INIT_PIDNS_INO).then_some((dev, ino))
 }
 
+/// Keep the agent out of core dumps and from ptrace by non-root users: its memory holds captured
+/// requests and responses, keys included.
+pub fn deny_dumps() {
+    // SAFETY: PR_SET_DUMPABLE takes plain integers and reads or writes none of our memory.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        warn!(
+            "Failed to mark the agent non-dumpable: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+}
+
 fn bump_memlock_rlimit() -> Result<()> {
     let rlim = libc::rlimit {
         rlim_cur: libc::RLIM_INFINITY,
@@ -535,6 +547,31 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+
+    /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
+    /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
+    #[test]
+    fn deny_dumps_makes_the_process_non_dumpable() -> std::io::Result<()> {
+        const CHILD: &str = "HB_TEST_DENY_DUMPS_CHILD";
+        // SAFETY: PR_GET_DUMPABLE takes no pointers.
+        let dumpable = || unsafe { libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) };
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(dumpable(), 1);
+            deny_dumps();
+            assert_eq!(dumpable(), 0);
+            return Ok(());
+        }
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "tests::deny_dumps_makes_the_process_non_dumpable",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .status()?;
+        assert!(status.success());
+        Ok(())
+    }
     use crate::{probes::POLL_INTERVAL_MS, settings::BuiltinProbes};
 
     #[test]

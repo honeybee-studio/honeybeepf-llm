@@ -26,6 +26,7 @@ async fn main() -> Result<()> {
 
     // RUST_LOG picks the levels (else info with --verbose, warn without) and LOG_FORMAT text or json.
     honeybeepf_llm::logging::init(opt.verbose);
+    honeybeepf_llm::deny_dumps();
     honeybeepf_llm::audit::startup(env!("CARGO_PKG_VERSION"));
 
     // Load agent settings from environment variables or a .env file.
