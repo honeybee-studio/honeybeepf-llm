@@ -278,8 +278,9 @@ fn go_version(elf: &Elf) -> Result<Option<String>> {
     }
     let rest = &data[32..];
     let (len, n) = uvarint(rest).context("bad build info length")?;
-    let version = rest
-        .get(n..n + len as usize)
+    let end = usize::try_from(len).ok().and_then(|len| n.checked_add(len));
+    let version = end
+        .and_then(|end| rest.get(n..end))
         .context("truncated build info")?;
     Ok(Some(String::from_utf8_lossy(version).into_owned()))
 }
