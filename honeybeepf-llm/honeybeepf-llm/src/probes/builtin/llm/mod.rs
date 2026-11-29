@@ -24,7 +24,7 @@ use conn_filter::ConnFilter;
 use honeybeepf_llm_common::{LlmEventHeader, LlmStat};
 use honeybeepf_llm_core::types::LlmDirection;
 use log::{debug, info, warn};
-use processor::{CallContext, Outcome, StreamProcessor};
+use processor::{CallContext, Outcome, StreamProcessor, UnparsedReason};
 
 use crate::audit;
 use crate::telemetry::Transport;
@@ -787,15 +787,25 @@ fn route_event(
         pod_info: pod_info(),
         matched: MatchedBy::Host,
     };
-    let outcome = stream.handle_fragment(
-        LlmDirection::from(header.rw),
-        data,
-        header.offset,
-        header.len,
-        header.truncated != 0,
-        background,
-        &ctx,
-    );
+    // A parser bug must not stop the reader for the whole node: drop this one connection instead.
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        stream.handle_fragment(
+            LlmDirection::from(header.rw),
+            data,
+            header.offset,
+            header.len,
+            header.truncated != 0,
+            background,
+            &ctx,
+        )
+    }));
+    let Ok(outcome) = outcome else {
+        streams.remove(&key);
+        if let Some(filter) = filter {
+            filter.skip_connection(header);
+        }
+        return StreamProcessor::count_unparsed(UnparsedReason::ParserFailed, &ctx);
+    };
     if stream.take_skip() {
         streams.remove(&key);
         if let Some(filter) = filter {
@@ -1026,7 +1036,6 @@ mod tests {
     use super::*;
     use conn_filter::opens_foreign_request;
     use honeybeepf_llm_common::{EventMetadata, LlmEvent, MAX_SSL_BUF_SIZE};
-    use processor::UnparsedReason;
 
     const OPENAI_REQUEST: &[u8] = b"POST /v1/chat/completions HTTP/1.1\r\nHost: api.openai.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"gpt-4o\",\"stream\":true,\"messages\":[]}";
     const ANTHROPIC_REQUEST: &[u8] = b"POST /v1/messages HTTP/1.1\r\nHost: api.anthropic.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"claude-test\",\"stream\":true,\"messages\":[]}";

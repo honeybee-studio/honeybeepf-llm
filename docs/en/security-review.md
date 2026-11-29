@@ -120,6 +120,7 @@ No write verbs and no Secrets. The role is cluster-wide: the agent watches only 
 | Network | no listening port. Outbound: the OTLP collector, the Kubernetes API, and DNS for plaintext hosts outside the cluster |
 | Disk | read-only root filesystem and host mounts; the only file written is the heartbeat in a 1 MiB in-memory `emptyDir` |
 | Process memory | the agent marks itself non-dumpable at start (`PR_SET_DUMPABLE` 0): no core dump of the plaintext it holds, and no ptrace or `/proc/<pid>/mem` read by a non-root user |
+| Parser failures | a panic while parsing one connection's data drops that connection (`llm_responses_unparsed_total{reason="parser_failed"}`); the reader goes on with the rest of the node |
 | Scope | every pod and host process by default; with `builtinProbes.llm.namespaces`, TLS data is copied only from the containers of pods in those namespaces, checked in the kernel by cgroup before any byte is read ([guide](guides/namespace-scope.md)) |
 
 **Process memory read by the AEAD table scan.** Experimental and off by default (`BUILTIN_PROBES__LLM_AEAD`). It finds the cipher table of a BoringSSL or aws-lc built into a program such as Claude Code, which exports no TLS function.
