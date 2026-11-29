@@ -5,7 +5,7 @@ use super::config::{
 };
 use super::request::{RequestExtractor, get_extractor};
 use crate::byte_utils::get_nested_value;
-use crate::types::{ModalityTokens, UsageInfo};
+use crate::types::{ModalityTokens, UsageInfo, model_name};
 
 /// A provider instance created from configuration
 pub struct ConfigurableProvider {
@@ -74,7 +74,7 @@ impl ConfigurableProvider {
         {
             // A mid-output streaming fallback names the requested (declined) model at the top level,
             // so take the served model from the fallback_message entry.
-            if let Some(model) = text(served, &response.identity.model_path) {
+            if let Some(model) = text(served, &response.identity.model_path).and_then(model_name) {
                 info.model = Some(model);
             }
             // The earlier entries are the declined attempts, each billed under its own model. The
@@ -141,7 +141,7 @@ impl ConfigurableProvider {
             cache_read_tokens: cache.read,
             cache_write_tokens: cache.write,
             cache_write_long_ttl_tokens: cache.write_long_ttl,
-            model: text(root, &response.identity.model_path),
+            model: text(root, &response.identity.model_path).and_then(model_name),
             operation: self.config.operation,
             service_tier: optional_text(root, &pricing.service_tier_path),
             speed: optional_text(usage, &pricing.speed),

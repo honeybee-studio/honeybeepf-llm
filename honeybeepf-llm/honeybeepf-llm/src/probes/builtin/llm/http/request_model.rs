@@ -1,9 +1,8 @@
 //! The model a request names, for responses that carry none (Gemini Decisions, Bedrock Converse).
 
+use honeybeepf_llm_core::types::model_name;
 use serde::Deserialize;
 
-/// Longest model name taken from a request; a longer value is not a model name and would bloat the label.
-const MAX_MODEL_LEN: usize = 128;
 /// Bedrock runtime operations whose path names the model: `/model/{modelId}/{operation}`.
 const BEDROCK_OPERATIONS: [&str; 4] = [
     "converse",
@@ -61,7 +60,7 @@ pub(crate) fn from_path(path: &str) -> Option<String> {
     if id.starts_with("arn:") {
         return None;
     }
-    checked(id)
+    model_name(id)
 }
 
 /// The top-level `model` string of a JSON request body.
@@ -69,19 +68,12 @@ pub(crate) fn from_body(body: &[u8]) -> Option<String> {
     serde_json::from_slice::<Named>(body)
         .ok()?
         .model
-        .and_then(checked)
+        .and_then(model_name)
 }
 
 /// A model named by a URL query value (`?model=`, Azure `?deployment=`).
 pub(crate) fn from_query(value: &str) -> Option<String> {
-    percent_decode(value).and_then(checked)
-}
-
-fn checked(model: String) -> Option<String> {
-    (!model.is_empty()
-        && model.len() <= MAX_MODEL_LEN
-        && model.bytes().all(|b| b.is_ascii_graphic()))
-    .then_some(model)
+    percent_decode(value).and_then(model_name)
 }
 
 fn percent_decode(s: &str) -> Option<String> {
@@ -145,7 +137,10 @@ mod tests {
 
     #[test]
     fn odd_model_values_are_dropped() {
-        let long = format!(r#"{{"model":"{}"}}"#, "m".repeat(MAX_MODEL_LEN + 1));
+        let long = format!(
+            r#"{{"model":"{}"}}"#,
+            "m".repeat(honeybeepf_llm_core::types::MAX_MODEL_LEN + 1)
+        );
         for body in [
             long.as_str(),
             r#"{"model":""}"#,

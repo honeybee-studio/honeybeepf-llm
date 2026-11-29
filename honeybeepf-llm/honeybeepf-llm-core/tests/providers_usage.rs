@@ -73,6 +73,31 @@ fn test_openai_parse_usage() {
     assert_eq!(usage.model, Some("gpt-4".to_string()));
 }
 
+/// A response model that is not a model name (too long, spaces, control bytes) reads as none, so it cannot
+/// become a huge or odd `model` label; the tokens are still recorded.
+#[test]
+fn test_response_model_that_is_not_a_name_reads_as_none() {
+    let provider = ConfigurableProvider::new(openai_config());
+    let usage = |model: &str| {
+        provider
+            .parse_usage(
+                &json!({"model": model, "usage": {"prompt_tokens": 1, "completion_tokens": 2}}),
+            )
+            .unwrap()
+    };
+    for bad in [
+        "m".repeat(129),
+        String::new(),
+        "gpt 4".into(),
+        "gpt-4\n".into(),
+        "模型".into(),
+    ] {
+        let u = usage(&bad);
+        assert_eq!((u.model, u.completion_tokens), (None, 2), "{bad:?}");
+    }
+    assert_eq!(usage(&"m".repeat(128)).model.map(|m| m.len()), Some(128));
+}
+
 #[test]
 fn test_gemini_parse_usage() {
     let provider = ConfigurableProvider::new(gemini_config());
