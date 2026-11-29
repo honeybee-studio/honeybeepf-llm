@@ -125,7 +125,7 @@ Tokens y dólares por espacio de nombres, Pod y modelo en Prometheus, con un [da
 
 ## Cómo funciona { #how-it-works }
 
-![Las uprobes en SSL_write/SSL_read copian el texto plano a un búfer circular; el agente analiza HTTP, identifica el proveedor, asocia el cgroup a un Pod y exporta métricas OTLP](../images/how-it-works.svg)
+![Las uprobes en SSL_write/SSL_read copian el texto plano a un búfer circular; el agente analiza HTTP, identifica el proveedor, asocia el cgroup a un Pod y exporta métricas OTLP](images/how-it-works.svg)
 
 1. El agente conecta uprobes a `SSL_write` y `SSL_read` en cada `libssl` que mapea un proceso, y a `crypto/tls` en los ejecutables de Go.
 2. Las uprobes copian el búfer de texto plano, el pid y el id del cgroup a un búfer circular de BPF.

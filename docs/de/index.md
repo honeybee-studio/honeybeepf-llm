@@ -126,7 +126,7 @@ Token und Dollar pro Namespace, Pod und Modell in Prometheus, samt [Grafana-Dash
 
 ## Funktionsweise { #how-it-works }
 
-![uprobes auf SSL_write/SSL_read kopieren den Klartext in einen Ringpuffer; der Agent parst HTTP, ordnet den Anbieter zu, bildet die cgroup auf einen Pod ab und exportiert OTLP-Metriken](../images/how-it-works.svg)
+![uprobes auf SSL_write/SSL_read kopieren den Klartext in einen Ringpuffer; der Agent parst HTTP, ordnet den Anbieter zu, bildet die cgroup auf einen Pod ab und exportiert OTLP-Metriken](images/how-it-works.svg)
 
 1. Der Agent hängt uprobes an `SSL_write` und `SSL_read` in jeder `libssl`, die ein Prozess lädt, und an `crypto/tls` in Go-Programmen.
 2. Die uprobes kopieren den Klartext-Puffer, die PID und die cgroup-ID in einen BPF-Ringpuffer.

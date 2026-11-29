@@ -7,7 +7,7 @@
 
 Una aplicación que llama a un proveedor de LLM entrega la petición a su biblioteca TLS en texto plano y recibe de ella la respuesta en texto plano. honeybeepf-llm lee una copia de esos bytes en ese punto, en el nodo, con eBPF. La aplicación, su SDK y la ruta de red hasta el proveedor no cambian.
 
-![Las uprobes en SSL_write/SSL_read copian el texto plano a un búfer circular; el agente analiza HTTP, identifica el proveedor, asocia el cgroup a un Pod y exporta métricas OTLP](../images/how-it-works.svg)
+![Las uprobes en SSL_write/SSL_read copian el texto plano a un búfer circular; el agente analiza HTTP, identifica el proveedor, asocia el cgroup a un Pod y exporta métricas OTLP](images/how-it-works.svg)
 
 ## 1. Encontrar el código TLS { #1-find-the-tls-code }
 

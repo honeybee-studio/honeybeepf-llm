@@ -125,7 +125,7 @@ hide:
 
 ## 工作原理 { #how-it-works }
 
-![SSL_write/SSL_read 上的 uprobe 将明文复制到环形缓冲区；agent 解析 HTTP、匹配服务商、将 cgroup 映射到 Pod 并导出 OTLP 指标](../images/how-it-works.svg)
+![SSL_write/SSL_read 上的 uprobe 将明文复制到环形缓冲区；agent 解析 HTTP、匹配服务商、将 cgroup 映射到 Pod 并导出 OTLP 指标](images/how-it-works.svg)
 
 1. agent 在进程映射的每个 `libssl` 里给 `SSL_write` 和 `SSL_read` 挂载 uprobe；对 Go 可执行文件，则挂载到 `crypto/tls`。
 2. uprobe 将明文缓冲区、pid 和 cgroup id 复制到 BPF 环形缓冲区。

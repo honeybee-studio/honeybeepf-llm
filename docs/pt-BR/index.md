@@ -125,7 +125,7 @@ Tokens e dólares por namespace, Pod e modelo no Prometheus, com um [dashboard d
 
 ## Como funciona { #how-it-works }
 
-![uprobes em SSL_write/SSL_read copiam o texto em claro para um ring buffer; o agente interpreta o HTTP, identifica o provedor, associa o cgroup a um Pod e exporta métricas OTLP](../images/how-it-works.svg)
+![uprobes em SSL_write/SSL_read copiam o texto em claro para um ring buffer; o agente interpreta o HTTP, identifica o provedor, associa o cgroup a um Pod e exporta métricas OTLP](images/how-it-works.svg)
 
 1. O agente anexa uprobes a `SSL_write` e `SSL_read` em cada `libssl` que um processo mapeia, e a `crypto/tls` em executáveis Go.
 2. As uprobes copiam o buffer com o texto em claro, o pid e o id do cgroup para um ring buffer BPF.
