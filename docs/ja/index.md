@@ -126,7 +126,7 @@ Namespace、Pod、モデルごとのトークン数と金額を Prometheus で�
 
 ## 仕組み { #how-it-works }
 
-![SSL_write/SSL_read の uprobe が平文をリングバッファーにコピーし、エージェントが HTTP を解析してプロバイダーを判定し、cgroup を Pod に対応付けて OTLP メトリクスをエクスポートする](../images/how-it-works.svg)
+![SSL_write/SSL_read の uprobe が平文をリングバッファーにコピーし、エージェントが HTTP を解析してプロバイダーを判定し、cgroup を Pod に対応付けて OTLP メトリクスをエクスポートする](images/how-it-works.svg)
 
 1. エージェントは、プロセスがマップするすべての `libssl` の `SSL_write` と `SSL_read`、および Go 実行ファイルの `crypto/tls` に uprobe をアタッチします。
 2. uprobe は、平文のバッファー、pid、cgroup ID を BPF リングバッファーにコピーします。

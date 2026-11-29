@@ -125,7 +125,7 @@ hide:
 
 ## 동작 원리 { #how-it-works }
 
-![SSL_write/SSL_read의 uprobe가 평문을 링 버퍼에 복사하고, 에이전트가 HTTP를 파싱해 프로바이더를 찾고 cgroup을 파드에 매핑한 뒤 OTLP 메트릭을 내보냄](../images/how-it-works.svg)
+![SSL_write/SSL_read의 uprobe가 평문을 링 버퍼에 복사하고, 에이전트가 HTTP를 파싱해 프로바이더를 찾고 cgroup을 파드에 매핑한 뒤 OTLP 메트릭을 내보냄](images/how-it-works.svg)
 
 1. 에이전트는 프로세스가 매핑한 모든 `libssl`의 `SSL_write`와 `SSL_read`에, 그리고 Go 실행 파일의 `crypto/tls`에 uprobe를 붙입니다.
 2. uprobe는 평문 버퍼, pid, cgroup id를 BPF 링 버퍼에 복사합니다.

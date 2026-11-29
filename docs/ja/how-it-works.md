@@ -7,7 +7,7 @@
 
 LLM プロバイダーを呼び出すアプリは、リクエストを平文のまま TLS ライブラリに渡し、レスポンスも平文で受け取ります。honeybeepf-llm は、その時点のバイト列のコピーを、ノード上で eBPF によって読み取ります。アプリ、その SDK、プロバイダーまでのネットワーク経路はそのままです。
 
-![SSL_write/SSL_read の uprobe が平文をリングバッファーにコピーし、エージェントが HTTP を解析してプロバイダーを判定し、cgroup を Pod に対応付けて OTLP メトリクスをエクスポートする](../images/how-it-works.svg)
+![SSL_write/SSL_read の uprobe が平文をリングバッファーにコピーし、エージェントが HTTP を解析してプロバイダーを判定し、cgroup を Pod に対応付けて OTLP メトリクスをエクスポートする](images/how-it-works.svg)
 
 ## 1. TLS のコードを見つける { #1-find-the-tls-code }
 
