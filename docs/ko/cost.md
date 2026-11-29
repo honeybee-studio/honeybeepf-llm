@@ -9,8 +9,7 @@
 
 ## 가격의 출처 { #where-prices-come-from }
 
-- 날짜가 붙은 **내장 가격표**로, 응답의 모델 이름으로 매칭합니다. `claude-sonnet-4-5@20250929`처럼 날짜가 붙은
-  이름도 해당 모델에 매칭됩니다.
+- 날짜가 붙은 **내장 가격표**로, 응답의 모델 이름으로 매칭합니다. `claude-sonnet-4-5@20250929`처럼 날짜가 붙은 이름도 해당 모델에 매칭됩니다.
 - 그 위에 적용하는 **[직접 정한 가격](guides/prices.md)**: 가격표에 없는 모델이나 계약 할인.
 - 가격이 없는 모델은 **$0으로 기록되지 않습니다**. 대신 그 토큰은 `llm_unpriced_tokens_total`로 갑니다.
 
@@ -25,8 +24,7 @@
 합계를 믿기 전에 비용을 `llm_unpriced_tokens_total`과 비교하세요.
 
 !!! note
-    비용 메트릭은 가격표가 로드되었을 때만 나타납니다. 내장 가격표가 거부되면 경고만 로그에 남기고, 에이전트는 비용
-    메트릭 없이 실행됩니다.
+    비용 메트릭은 가격표가 로드되었을 때만 나타납니다. 내장 가격표가 거부되면 경고만 로그에 남기고, 에이전트는 비용 메트릭 없이 실행됩니다.
 
 ## 워크로드별 지출 { #spend-per-workload }
 
@@ -38,18 +36,14 @@ sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_us
 
 ## 게이트웨이를 거치는 호출 { #calls-through-a-gateway }
 
-클러스터 안의 게이트웨이(LiteLLM, 사내 프록시)를 거치는 호출은 두 번 일어납니다. 앱이 게이트웨이를 호출하고,
-게이트웨이가 프로바이더를 호출합니다. 에이전트가 둘 다 기록한다면, 두 기록을 구분할 수 있도록 게이트웨이를
-[프로바이더](guides/custom-providers.md)로 등록하고 `gateway: true`를 지정합니다.
+클러스터 안의 게이트웨이(LiteLLM, 사내 프록시)를 거치는 호출은 두 번 일어납니다. 앱이 게이트웨이를 호출하고, 게이트웨이가 프로바이더를 호출합니다. 에이전트가 둘 다 기록한다면, 두 기록을 구분할 수 있도록 게이트웨이를 [프로바이더](guides/custom-providers.md)로 등록하고 `gateway: true`를 지정합니다.
 
 | 기록 | 레이블 | 용도 |
 |---|---|---|
 | 앱 → 게이트웨이 | 앱의 파드, `hop="gateway"` | 팀별 또는 워크로드별 지출 |
 | 게이트웨이 → 프로바이더 | 게이트웨이의 파드, `hop` 없음 | 총 지출: 프로바이더 자체의 모델과 사용량 |
 
-각 워크로드의 시리즈는 그 워크로드 자신의 호출이므로, 네임스페이스별이나 워크로드별 지출에는 필터가 필요 없고,
-게이트웨이는 워크로드 하나로 더 나타납니다. 모든 워크로드에 걸친 합계는 게이트웨이 홉을 빼면 각 호출을 한 번씩만
-셉니다.
+각 워크로드의 시리즈는 그 워크로드 자신의 호출이므로, 네임스페이스별이나 워크로드별 지출에는 필터가 필요 없고, 게이트웨이는 워크로드 하나로 더 나타납니다. 모든 워크로드에 걸친 합계는 게이트웨이 홉을 빼면 각 호출을 한 번씩만 셉니다.
 
 ```promql
 sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
@@ -58,9 +52,7 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 함께 제공되는 비용 대시보드는 합계 패널과 모델별, 모달리티별, 작업별 패널에서 이렇게 계산합니다.
 
 !!! warning
-    `gateway: true`는 이 에이전트가 프로바이더 호출을 기록하는 게이트웨이에만 설정하세요. 즉 클러스터 노드에서
-    실행되고, TLS 또는 `plaintext` 항목으로 프로바이더를 호출하는 게이트웨이입니다. 클러스터 밖의 게이트웨이라면 그
-    기록이 유일한 기록이므로, 위 필터가 그 기록을 빼 버립니다.
+    `gateway: true`는 이 에이전트가 프로바이더 호출을 기록하는 게이트웨이에만 설정하세요. 즉 클러스터 노드에서 실행되고, TLS 또는 `plaintext` 항목으로 프로바이더를 호출하는 게이트웨이입니다. 클러스터 밖의 게이트웨이라면 그 기록이 유일한 기록이므로, 위 필터가 그 기록을 빼 버립니다.
 
 ## 비용 메트릭 { #the-cost-metrics }
 
@@ -70,9 +62,7 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | 프롬프트 캐싱으로 절약할 수 있었던 최대 금액 | `cache_price`, `price_table_version` |
 | `honeybeepf_llm_llm_unpriced_tokens_total` | 가격을 매길 수 없었던 호출의 토큰 | `reason`, `price_table_version` |
 
-세 메트릭 모두 호출별 레이블(`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`,
-`target_workload_kind`, `target_workload_name`)을 갖지만, `transport`와 `operation`은 갖지 않습니다. USD 카운터에는
-단위가 없으므로 익스포터가 이름에 단위를 덧붙이지 않습니다.
+세 메트릭 모두 호출별 레이블(`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`)을 갖지만, `transport`와 `operation`은 갖지 않습니다. USD 카운터에는 단위가 없으므로 익스포터가 이름에 단위를 덧붙이지 않습니다.
 
 ### `cost_type`: 비용을 나누는 방식 { #cost_type-how-the-cost-is-split }
 
@@ -96,13 +86,11 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 
 ### `price_table_version` { #price_table_version }
 
-내장 가격표의 `version`이며, 직접 정한 가격을 그 위에 병합하면 `+custom-<hash>`가 붙습니다. 가격이 바뀌면 새
-시리즈로 나타납니다.
+내장 가격표의 `version`이며, 직접 정한 가격을 그 위에 병합하면 `+custom-<hash>`가 붙습니다. 가격이 바뀌면 새 시리즈로 나타납니다.
 
 ### 캐시 절감 상한 { #cache-savings-ceiling }
 
-호출의 캐시되지 않은 입력 토큰을 입력 가격 대신 모델의 캐시 읽기 가격으로 계산한 값으로, 프롬프트 캐싱으로 절약할
-수 있는 금액의 상한입니다. 임베딩이 아니면서 가격이 매겨진 호출에 대해서만, 그리고 0보다 클 때만 내보냅니다.
+호출의 캐시되지 않은 입력 토큰을 입력 가격 대신 모델의 캐시 읽기 가격으로 계산한 값으로, 프롬프트 캐싱으로 절약할 수 있는 금액의 상한입니다. 임베딩이 아니면서 가격이 매겨진 호출에 대해서만, 그리고 0보다 클 때만 내보냅니다.
 
 | `cache_price` | 의미 |
 |---|---|
