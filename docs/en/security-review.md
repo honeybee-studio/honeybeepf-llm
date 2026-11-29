@@ -132,6 +132,7 @@ granted but unused.
 | Logged | per call: model, pid, pod, latency and token counts (the request path without the query string at `debug`). Never a body or header; the model and an OpenAI background call's id are the only values taken from a body |
 | Network | no listening port. Outbound: the OTLP collector, the Kubernetes API, and DNS for plaintext hosts outside the cluster |
 | Disk | read-only root filesystem and host mounts; the only file written is the heartbeat in a 1 MiB in-memory `emptyDir` |
+| Process memory | the agent marks itself non-dumpable at start (`PR_SET_DUMPABLE` 0): no core dump of the plaintext it holds, and no ptrace or `/proc/<pid>/mem` read by a non-root user |
 | Scope | every pod and host process by default; with `builtinProbes.llm.namespaces`, TLS data is copied only from the containers of pods in those namespaces, checked in the kernel by cgroup before any byte is read ([guide](guides/namespace-scope.md)) |
 
 **Process memory read by the AEAD table scan.** Experimental and off by default (`BUILTIN_PROBES__LLM_AEAD`). It
@@ -154,7 +155,7 @@ calls. The kernel drops a connection's bytes once it knows its class:
 | other HTTP/1.1 | requests until the next POST, a GET of a stored Responses object, or a GET to a Realtime, Responses or Gemini Live WebSocket path |
 | HTTP/2, and TLS that is not HTTP | not filtered: copied to the agent, which drops what matches no provider |
 
-- **Labels an app controls.** The `model` label comes from the application's JSON; the agent rebuilds its metrics at
+- **Labels an app controls.** The `model` label comes from the application's JSON, and only a value of 1 to 128 printable ASCII characters is taken; the agent rebuilds its metrics at
   1,500 series per instrument, at most every 10 minutes, keeping series written in the last 15 minutes; past the
   OpenTelemetry SDK's 2,000-series limit, new series fold into `otel.metric.overflow`.
 - **Keys stay out of logs.** A test feeds fake keys in each provider's form (`Authorization: Bearer`, Gemini `?key=` and
