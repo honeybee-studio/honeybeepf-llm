@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob 16eafce5ce85 -->
+<!-- translated from docs/en/index.md, git blob 141ce67052d3 -->
 
 <div class="hb-hero" markdown>
 

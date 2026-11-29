@@ -1,14 +1,10 @@
 # Install
 
-The [Quickstart](quickstart.md) installs the agent alone and reads calls from its log. This page installs it with the
-metrics pipeline: the agent sends OpenTelemetry metrics to a Collector, which Prometheus scrapes, and the
-[Grafana dashboards](grafana/README.md) read from Prometheus.
+The [Quickstart](quickstart.md) installs the agent alone and reads calls from its log. This page installs it with the metrics pipeline: the agent sends OpenTelemetry metrics to a Collector, which Prometheus scrapes, and the [Grafana dashboards](grafana/README.md) read from Prometheus.
 
 ## Agent, Collector and Prometheus
 
-Requires a Kubernetes cluster whose nodes run a Linux 5.10+ or RHEL 8.10 / 9.6 / 9.7 kernel, `kubectl` and Helm 3.
-These steps install the latest release, v0.5.0, with a bundled Prometheus and OpenTelemetry Collector. The charts are
-checked out at the release tag because the charts on `main` can expect a newer agent than the release image.
+Requires a Kubernetes cluster whose nodes run a Linux 5.10+ or RHEL 8.10 / 9.6 / 9.7 kernel, `kubectl` and Helm 3. These steps install the latest release, v0.5.0, with a bundled Prometheus and OpenTelemetry Collector. The charts are checked out at the release tag because the charts on `main` can expect a newer agent than the release image.
 
 ```bash
 git clone --branch v0.5.0 https://github.com/honeybee-studio/honeybeepf-llm.git
@@ -31,16 +27,13 @@ Watch LLM calls as they happen:
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
-`ds/honeybeepf-llm` follows one agent pod; on a cluster with several nodes, each node's calls are in that node's
-agent pod.
+`ds/honeybeepf-llm` follows one agent pod; on a cluster with several nodes, each node's calls are in that node's agent pod.
 
 ```
 2026-10-26T08:43:35.510264Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-The bundled Prometheus is the `honeybeepf-llm-prometheus-server` service (port 80) in the `honeybeepf` namespace; the
-[metrics reference](metrics.md) has example queries, and [Grafana dashboards](grafana/README.md) shows how to load the
-cost dashboard.
+The bundled Prometheus is the `honeybeepf-llm-prometheus-server` service (port 80) in the `honeybeepf` namespace; the [metrics reference](metrics.md) has example queries, and [Grafana dashboards](grafana/README.md) shows how to load the cost dashboard.
 
 ## A collector outside the cluster
 
@@ -55,16 +48,13 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reus
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
 ```
 
-An `https://` endpoint is verified against the CA in `caSecret` if set, else the system roots; `host:port` and
-`http://` stay plaintext.
+An `https://` endpoint is verified against the CA in `caSecret` if set, else the system roots; `host:port` and `http://` stay plaintext.
 
 ## Permissions and resources
 
-The agent needs `hostPID` and the `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN` and `SYS_RESOURCE` capabilities, and requests 50m CPU / 128Mi per node (limits 1 CPU / 1Gi); see
-[`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml).
+The agent needs `hostPID` and the `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN` and `SYS_RESOURCE` capabilities, and requests 50m CPU / 128Mi per node (limits 1 CPU / 1Gi); see [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml).
 
-Two of those capabilities are only needed on older kernels. The chart grants them so one install works on every node;
-if all your nodes run a newer kernel, you can remove them:
+Two of those capabilities are only needed on older kernels. The chart grants them so one install works on every node; if all your nodes run a newer kernel, you can remove them:
 
 | Capability | Needed when a node runs | Why | Can be removed when every node runs |
 |---|---|---|---|
@@ -79,8 +69,7 @@ securityContext:
     add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE]
 ```
 
-If a capability the node's kernel needs is missing, the agent exits at startup with `Operation not permitted` while
-creating a map.
+If a capability the node's kernel needs is missing, the agent exits at startup with `Operation not permitted` while creating a map.
 
 ## Uninstall
 
@@ -89,5 +78,4 @@ helm uninstall honeybeepf-llm honeybeepf-llm-otel-collector honeybeepf-llm-prome
 kubectl delete namespace honeybeepf
 ```
 
-Before installing a release you can [verify its signatures](verify.md); to run an image built from your own checkout,
-see [Build from source](build.md).
+Before installing a release you can [verify its signatures](verify.md); to run an image built from your own checkout, see [Build from source](build.md).

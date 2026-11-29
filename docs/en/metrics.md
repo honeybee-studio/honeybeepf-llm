@@ -1,7 +1,6 @@
 # Metrics
 
-The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_llm_`
-prefix. Cost metrics are on [Cost and prices](cost.md).
+The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_llm_` prefix. Cost metrics are on [Cost and prices](cost.md).
 
 ## The metrics
 
@@ -38,13 +37,11 @@ prefix. Cost metrics are on [Cost and prices](cost.md).
 | `match` | `shape` for a call to an unlisted host matched by its [shape](guides/detect-by-shape.md); absent for a call matched by its host, so `{match!="shape"}` keeps only those |
 | `hop` | `gateway` for a call to a provider entry with `gateway: true`; absent otherwise, so `{hop!="gateway"}` counts a call through an in-cluster gateway once ([Calls through a gateway](cost.md#calls-through-a-gateway)) |
 
-The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those
-name the agent's pod and node and the collector's namespace, not the caller.
+The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those name the agent's pod and node and the collector's namespace, not the caller.
 
 ## Calls seen but not recorded
 
-`llm_responses_unparsed_total` counts LLM calls the agent saw but could not record, so a drop in recorded calls can be
-told apart from a drop in traffic.
+`llm_responses_unparsed_total` counts LLM calls the agent saw but could not record, so a drop in recorded calls can be told apart from a drop in traffic.
 
 | `reason` | The call was given up because |
 |---|---|
@@ -60,15 +57,11 @@ told apart from a drop in traffic.
 | `too_many_websockets` | a Realtime, Responses or Gemini Live WebSocket opened while 1024 others were being read on the node; counted once per connection, whose calls are then not read |
 | `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so it is counted here on purpose and not read as one call's tokens — not a dropped call |
 
-Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`),
-and a connection left idle for 300 s without being closed (for example a killed process).
+Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`), and a connection left idle for 300 s without being closed (for example a killed process).
 
-A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one
-is counted under `llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its
-usage is read only when it falls in the first 64 KB.
+A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one is counted under `llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its usage is read only when it falls in the first 64 KB.
 
-For an alert, unparsed calls per minute by reason, leaving out `agent_session` (counted on purpose) and
-`usage_absent` (some providers cause it on every call). The chart's [alert rules](alerts.md) use these counters.
+For an alert, unparsed calls per minute by reason, leaving out `agent_session` (counted on purpose) and `usage_absent` (some providers cause it on every call). The chart's [alert rules](alerts.md) use these counters.
 
 ```promql
 sum by (target_namespace, reason) (rate(honeybeepf_llm_llm_responses_unparsed_total{reason!~"agent_session|usage_absent"}[5m])) * 60
@@ -82,28 +75,20 @@ sum by (target_namespace) (rate(honeybeepf_llm_llm_responses_unparsed_total{reas
 
 ## Output over the request's cap
 
-`llm_usage_over_cap_total` counts responses that report more output tokens than their request allowed. The provider
-could not have generated them, but bills them: in July 2026 GPT-5.6 reported 273,250 output tokens for a request
-capped at 16,384 ([report](https://community.openai.com/t/gpt-5-6-usage-output-tokens-is-9x-actual-generation-re-summed-once-per-reasoning-item-exceeds-max-output-tokens-and-is-what-gets-billed/1386467)).
-Each one also logs a warning with the numbers to take to the provider:
+`llm_usage_over_cap_total` counts responses that report more output tokens than their request allowed. The provider could not have generated them, but bills them: in July 2026 GPT-5.6 reported 273,250 output tokens for a request capped at 16,384 ([report](https://community.openai.com/t/gpt-5-6-usage-output-tokens-is-9x-actual-generation-re-summed-once-per-reasoning-item-exceeds-max-output-tokens-and-is-what-gets-billed/1386467)). Each one also logs a warning with the numbers to take to the provider:
 
 ```text
 LLM USAGE OVER CAP | PID: 4242 | Model: gpt-5.6 | Output: 273250 | Cap: 16384 | Over by: 256866 | Pod: team-a/agent-7f9c
 ```
 
-The cap is `max_completion_tokens` or `max_output_tokens` (OpenAI; reasoning counts toward it), or `max_tokens`,
-`generationConfig.maxOutputTokens` or `inferenceConfig.maxTokens`, where only the visible output is compared because
-providers differ on whether reasoning counts. It is times `n`, `best_of` or `candidateCount` when the request asks for
-several choices, and non-text output (audio, images) is left out. Not checked, as the cap may not bound all the output:
+The cap is `max_completion_tokens` or `max_output_tokens` (OpenAI; reasoning counts toward it), or `max_tokens`, `generationConfig.maxOutputTokens` or `inferenceConfig.maxTokens`, where only the visible output is compared because providers differ on whether reasoning counts. It is times `n`, `best_of` or `candidateCount` when the request asks for several choices, and non-text output (audio, images) is left out. Not checked, as the cap may not bound all the output:
 
-- a request with server-side tools (web search, code execution, an MCP server), Predicted Outputs or Anthropic
-  context management, which can bill more than one generation under one cap, and a server-side fallback;
+- a request with server-side tools (web search, code execution, an MCP server), Predicted Outputs or Anthropic context management, which can bill more than one generation under one cap, and a server-side fallback;
 - HTTP/2 requests and WebSocket sessions, for now: only HTTP/1.1 request bodies are read.
 
 ## Example
 
-Tokens per minute by namespace, from the [bundled Prometheus](install.md) (the `honeybeepf-llm-prometheus-server`
-service, port 80, in the `honeybeepf` namespace):
+Tokens per minute by namespace, from the [bundled Prometheus](install.md) (the `honeybeepf-llm-prometheus-server` service, port 80, in the `honeybeepf` namespace):
 
 ```promql
 sum by (target_namespace, token_type) (rate(honeybeepf_llm_llm_tokens_total[5m])) * 60

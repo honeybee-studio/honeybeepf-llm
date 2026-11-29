@@ -14,9 +14,7 @@ rustup component add rust-src --toolchain nightly
 cargo install bpf-linker --version 0.9.15 --locked
 ```
 
-Run every `cargo` command from the `honeybeepf-llm/` workspace directory, where the `xtask` alias is defined, and keep
-the `+nightly`: `build.rs` builds the eBPF programs with the same `cargo`, so a stable toolchain fails with
-``the `-Z` flag is only accepted on the nightly channel of Cargo``.
+Run every `cargo` command from the `honeybeepf-llm/` workspace directory, where the `xtask` alias is defined, and keep the `+nightly`: `build.rs` builds the eBPF programs with the same `cargo`, so a stable toolchain fails with ``the `-Z` flag is only accepted on the nightly channel of Cargo``.
 
 ## Build
 
@@ -30,8 +28,7 @@ the `+nightly`: `build.rs` builds the eBPF programs with the same `cargo`, so a 
     cargo +nightly build --release --package honeybeepf-llm --features k8s
     ```
 
-    The chart in `charts/` on `main` can expect a newer agent than the latest release image, so install it only
-    together with an image built from the same commit.
+    The chart in `charts/` on `main` can expect a newer agent than the latest release image, so install it only together with an image built from the same commit.
 
 === "For a Linux host"
 

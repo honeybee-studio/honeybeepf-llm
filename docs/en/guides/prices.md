@@ -1,10 +1,6 @@
 # Add your own prices
 
-The built-in price table covers OpenAI, Anthropic and Gemini models. Add prices for other models, such as a
-self-hosted one or an OpenAI-compatible provider, or a discount from your contract, in the chart values. Prices are in
-USD per million tokens, in the format of the
-[built-in table](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/honeybeepf-llm/honeybeepf-llm-core/src/prices.json),
-and are merged over it per model.
+The built-in price table covers OpenAI, Anthropic and Gemini models. Add prices for other models, such as a self-hosted one or an OpenAI-compatible provider, or a discount from your contract, in the chart values. Prices are in USD per million tokens, in the format of the [built-in table](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/honeybeepf-llm/honeybeepf-llm-core/src/prices.json), and are merged over it per model.
 
 ```yaml
 builtinProbes:
@@ -52,14 +48,11 @@ gpt-realtime-mini: {input: 0.6, cache_read: 0.06, output: 2.4,
                     modalities: {audio: {input: 10, cache_read: 0.3, output: 20}, image: {input: 0.8}}}
 ```
 
-A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the
-response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads,
-Gemini `*TokensDetails`).
+A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads, Gemini `*TokensDetails`).
 
 ## When it applies
 
-- The chart mounts the table as a file (`LLM_PRICES_CONFIG_FILE`) that the agent rereads every 10 seconds: after a
-  `helm upgrade`, new prices apply without a restart once the kubelet refreshes the volume, in about a minute.
+- The chart mounts the table as a file (`LLM_PRICES_CONFIG_FILE`) that the agent rereads every 10 seconds: after a `helm upgrade`, new prices apply without a restart once the kubelet refreshes the volume, in about a minute.
 - Turning `prices` on or off changes the DaemonSet, so that one upgrade restarts the pods.
 - Your table goes through the same checks as the built-in one. A rejected table is logged and the previous prices stay.
 - Outside the chart, point `LLM_PRICES_CONFIG_FILE` at the file. An inline `LLM_PRICES_CONFIG` is read at startup only.
@@ -67,13 +60,11 @@ Gemini `*TokensDetails`).
 ## Check it
 
 - The agent log names what changed, in the `prices_loaded` audit event: `replaced="gpt-5" added="my-vllm-llama"` ([logs](logs.md)).
-- `price_table_version` on the cost metrics becomes `<built-in version>+custom-<hash>`, so a price change shows as a
-  new series.
+- `price_table_version` on the cost metrics becomes `<built-in version>+custom-<hash>`, so a price change shows as a new series.
 - Models that had no price should stop counting as unpriced:
 
 ```promql
 sum by (model, price_table_version) (increase(honeybeepf_llm_llm_unpriced_tokens_total{reason="unknown_model"}[1h]))
 ```
 
-Tokens that still have no price are counted in `llm_unpriced_tokens_total` with a `reason`; see
-[Cost and prices](../cost.md).
+Tokens that still have no price are counted in `llm_unpriced_tokens_total` with a `reason`; see [Cost and prices](../cost.md).

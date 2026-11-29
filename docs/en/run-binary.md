@@ -1,14 +1,12 @@
 # Run without Kubernetes
 
-The agent also runs as a plain binary on a Linux host, such as a VM that runs your LLM apps. It records the same calls;
-the metrics carry no namespace, pod or workload labels.
+The agent also runs as a plain binary on a Linux host, such as a VM that runs your LLM apps. It records the same calls; the metrics carry no namespace, pod or workload labels.
 
 ## 1. Get the binary
 
 === "Download a release"
 
-    From v0.4.0, each [release](https://github.com/honeybee-studio/honeybeepf-llm/releases) has binaries for amd64 and
-    arm64 that run on glibc 2.28 or later: RHEL 8, Ubuntu 20.04, Debian 11 and every newer distribution.
+    From v0.4.0, each [release](https://github.com/honeybee-studio/honeybeepf-llm/releases) has binaries for amd64 and arm64 that run on glibc 2.28 or later: RHEL 8, Ubuntu 20.04, Debian 11 and every newer distribution.
 
     ```bash
     VERSION=X.Y.Z ARCH=amd64            # or arm64
@@ -20,8 +18,7 @@ the metrics carry no namespace, pod or workload labels.
     sudo install -m 0755 $NAME/honeybeepf-llm /usr/local/bin/honeybeepf-llm
     ```
 
-    To check that the archive was built by this repository's release workflow, see
-    [Verify the image, chart and binaries](verify.md#binaries).
+    To check that the archive was built by this repository's release workflow, see [Verify the image, chart and binaries](verify.md#binaries).
 
 === "Build and copy with scp"
 
@@ -58,8 +55,7 @@ sudo BUILTIN_PROBES__LLM=true honeybeepf-llm --verbose
 ```
 
 !!! warning "Turn the LLM probe on"
-    The binary starts with no probe attached unless `BUILTIN_PROBES__LLM=true` is set. The chart sets it for you; on
-    a host you set it yourself. `--verbose` (or `RUST_LOG=info`) shows the `LLM SUCCESS` line of each call.
+    The binary starts with no probe attached unless `BUILTIN_PROBES__LLM=true` is set. The chart sets it for you; on a host you set it yourself. `--verbose` (or `RUST_LOG=info`) shows the `LLM SUCCESS` line of each call.
 
 Make an LLM call from another terminal on the same host; a line with the model and the token counts appears.
 
@@ -67,16 +63,14 @@ Make an LLM call from another terminal on the same host; a line with the model a
 
 === "xtask"
 
-    From the machine you build on, install a systemd unit on the server that turns the LLM probe on, logs each call
-    and keeps the six capabilities below:
+    From the machine you build on, install a systemd unit on the server that turns the LLM probe on, logs each call and keeps the six capabilities below:
 
     ```bash
     cargo +nightly xtask install-service --host <user>@<server>
     ssh <user>@<server> 'sudo systemctl start honeybeepf-llm'
     ```
 
-    To send metrics to a Collector, put `OTEL_EXPORTER_OTLP_ENDPOINT=...` in an environment file on the server and pass
-    it with `--config /etc/honeybeepf-llm/honeybeepf-llm.env`; its settings override the unit's.
+    To send metrics to a Collector, put `OTEL_EXPORTER_OTLP_ENDPOINT=...` in an environment file on the server and pass it with `--config /etc/honeybeepf-llm/honeybeepf-llm.env`; its settings override the unit's.
 
 === "By hand"
 
@@ -117,8 +111,7 @@ Make an LLM call from another terminal on the same host; a line with the model a
 
 ## Permissions
 
-The agent loads eBPF programs and reads other processes' TLS libraries, so it runs as root, or as a user with the
-same capabilities the chart grants:
+The agent loads eBPF programs and reads other processes' TLS libraries, so it runs as root, or as a user with the same capabilities the chart grants:
 
 | Capability | Why |
 |---|---|
