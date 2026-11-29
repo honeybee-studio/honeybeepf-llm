@@ -15,8 +15,7 @@ hide:
 <p class="hb-sub">Your provider sends one total. honeybeepf-llm shows which namespace, pod and model spent it, without
 touching your apps.</p>
 
-[Quickstart :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
-[GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
+[Quickstart :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
 
 <p class="hb-meta">Open source, Apache-2.0 · eBPF DaemonSet for Kubernetes · OpenTelemetry metrics</p>
 
@@ -127,11 +126,9 @@ Tokens and dollars per namespace, pod and model in Prometheus, with a [Grafana d
 
 ![uprobes on SSL_write/SSL_read copy plaintext into a ring buffer; the agent parses HTTP, matches the provider, maps the cgroup to a pod and exports OTLP metrics](../images/how-it-works.svg)
 
-1. The agent attaches uprobes to `SSL_write` and `SSL_read` in every `libssl` a process maps, and to `crypto/tls` in
-   Go executables.
+1. The agent attaches uprobes to `SSL_write` and `SSL_read` in every `libssl` a process maps, and to `crypto/tls` in Go executables.
 2. The uprobes copy the plaintext buffer, the pid and the cgroup id into a BPF ring buffer.
-3. In user space, the HTTP/1.1, HTTP/2 and SSE parser reassembles each call, picks the provider from the host and
-   path, and reads the usage fields from the response.
+3. In user space, the HTTP/1.1, HTTP/2 and SSE parser reassembles each call, picks the provider from the host and path, and reads the usage fields from the response.
 4. The cgroup maps the process to its pod, and the result is exported as OpenTelemetry metrics.
 
 ## Read next

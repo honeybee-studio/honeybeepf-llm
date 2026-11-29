@@ -19,13 +19,10 @@ Outside the chart, set `BUILTIN_PROBES__LLM_NAMESPACES=team-a,team-b`.
 
 ## How it works
 
-1. The pod watcher finds the cgroup of each container of a pod in a listed namespace and adds it to a set in the
-   kernel; it removes it when the pod is deleted.
-2. Before a TLS probe copies any byte, it checks the cgroup of the calling thread against that set. A call from any
-   other cgroup is not copied, only counted under `llm_events_total{stage="out_of_scope"}`.
+1. The pod watcher finds the cgroup of each container of a pod in a listed namespace and adds it to a set in the kernel; it removes it when the pod is deleted.
+2. Before a TLS probe copies any byte, it checks the cgroup of the calling thread against that set. A call from any other cgroup is not copied, only counted under `llm_events_total{stage="out_of_scope"}`.
 
-The probes are still attached to every TLS library on the node, and the agent still reads each process's list of
-libraries to do so; only the data is limited.
+The probes are still attached to every TLS library on the node, and the agent still reads each process's list of libraries to do so; only the data is limited.
 
 ## Limits
 

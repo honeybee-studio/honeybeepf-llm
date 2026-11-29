@@ -1,12 +1,9 @@
 # What is supported
 
-Four questions decide whether a call is recorded: which **provider** it goes to, which **runtime** makes it, which
-**protocol** carries it and which **kernel** the node runs.
+Four questions decide whether a call is recorded: which **provider** it goes to, which **runtime** makes it, which **protocol** carries it and which **kernel** the node runs.
 
 !!! info "What ✅ means"
-    The agent recorded exactly the expected token counts on Linux 7.0, against a local TLS mock of the provider's API
-    called by curl and by the official Python and Node.js SDKs, with recorded real responses replayed as well. A blank
-    cell was not checked.
+    The agent recorded exactly the expected token counts on Linux 7.0, against a local TLS mock of the provider's API called by curl and by the official Python and Node.js SDKs, with recorded real responses replayed as well. A blank cell was not checked.
 
 ## Providers
 
@@ -48,14 +45,10 @@ Their Chat Completions calls are read like OpenAI's:
 | Cloudflare Workers AI | Vercel AI Gateway | Upstage |
 | AI21 | | |
 
-- **Hosts** come from each provider's API reference, regional and workspace hosts included; the full list is the
-  `openai-compatible` entry of the
-  [built-in list](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/honeybeepf-llm/honeybeepf-llm-core/src/providers/default_providers.json).
+- **Hosts** come from each provider's API reference, regional and workspace hosts included; the full list is the `openai-compatible` entry of the [built-in list](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/honeybeepf-llm/honeybeepf-llm-core/src/providers/default_providers.json).
 - **Only Chat Completions**, not their Responses or embeddings endpoints.
-- **No cost by default.** Their models are not in the price table, so calls are recorded with tokens only until you
-  [add their prices](guides/prices.md).
-- **Routers** (Hugging Face, Vercel, OpenRouter) give one record per app call, with the usage the routed provider
-  reported.
+- **No cost by default.** Their models are not in the price table, so calls are recorded with tokens only until you [add their prices](guides/prices.md).
+- **Routers** (Hugging Face, Vercel, OpenRouter) give one record per app call, with the usage the routed provider reported.
 
 ??? note "Left out for now, and why"
     | Provider | Why |
@@ -66,8 +59,7 @@ Their Chat Completions calls are read like OpenAI's:
     | Cloudflare AI Gateway | its cache hits return usage the provider never billed |
 
 !!! tip "Streaming without usage"
-    Some providers send streaming usage only when the request sets `stream_options.include_usage`, as OpenAI does. A
-    stream without it is counted under `llm_responses_unparsed_total{reason="usage_absent"}`.
+    Some providers send streaming usage only when the request sets `stream_options.include_usage`, as OpenAI does. A stream without it is counted under `llm_responses_unparsed_total{reason="usage_absent"}`.
 
 ### Not listed?
 
@@ -101,18 +93,10 @@ To list the workloads in your cluster that are not seen, see [Find the workloads
 | WebSocket: other APIs | ❌ |
 | HTTP/3 (QUIC) | ❌ |
 
-- **WebSocket** calls are read from the server's messages: each `response.done` (Realtime),
-  `response.completed` (Responses) or Gemini Live `turnComplete` is one call, with its audio tokens split out.
-  Compressed messages are read. Of the client's messages only a Gemini Live setup is read, for the model it names;
-  streamed audio is not kept. Gemini Live lists no cached-input price, so a turn with cached tokens counts as unpriced
-  until one is [added](guides/prices.md).
-- **HTTP/2** is recorded from the start of a connection. A connection the agent joins mid-stream is still recorded,
-  with the provider host unknown; a request head lost to a capture gap counts under
-  `llm_responses_unparsed_total{reason="headers_lost"}`.
-- **Background Responses calls** (`"background": true`) are linked to the later poll that carries their usage, over
-  HTTP/1.1 and HTTP/2.
-- **Node.js 26** uses HTTP/2 by default in its built-in `fetch`, and the official OpenAI and Anthropic Node SDKs record
-  with no change (checked with Node.js 26.13.0, `openai` 7.39.0 and `@anthropic-ai/sdk` 0.135.0).
+- **WebSocket** calls are read from the server's messages: each `response.done` (Realtime), `response.completed` (Responses) or Gemini Live `turnComplete` is one call, with its audio tokens split out. Compressed messages are read. Of the client's messages only a Gemini Live setup is read, for the model it names; streamed audio is not kept. Gemini Live lists no cached-input price, so a turn with cached tokens counts as unpriced until one is [added](guides/prices.md).
+- **HTTP/2** is recorded from the start of a connection. A connection the agent joins mid-stream is still recorded, with the provider host unknown; a request head lost to a capture gap counts under `llm_responses_unparsed_total{reason="headers_lost"}`.
+- **Background Responses calls** (`"background": true`) are linked to the later poll that carries their usage, over HTTP/1.1 and HTTP/2.
+- **Node.js 26** uses HTTP/2 by default in its built-in `fetch`, and the official OpenAI and Anthropic Node SDKs record with no change (checked with Node.js 26.13.0, `openai` 7.39.0 and `@anthropic-ai/sdk` 0.135.0).
 
 ## Kernels
 
@@ -124,8 +108,6 @@ CI loads and attaches the probes and checks exact token counts on each of these,
 | x86-64, RHEL | 8.10 (4.18), 9.6 and 9.7 (5.14) |
 | arm64 | 5.15, 6.1 |
 
-Other RHEL minor releases are not tested. The full provider and runtime tables above are checked on Linux 7.0. The
-lanes are in the
-[kernel matrix](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/.github/workflows/kernel-matrix.yml).
+Other RHEL minor releases are not tested. The full provider and runtime tables above are checked on Linux 7.0. The lanes are in the [kernel matrix](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/.github/workflows/kernel-matrix.yml).
 
 CPU, memory, latency and accuracy under load are in the [overhead benchmark](benchmark.md).

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 0b2ef7c4e900 -->
+<!-- translated from docs/en/install.md, git blob 63e360480025 -->
 
 # Instalación { #install }
 

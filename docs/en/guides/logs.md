@@ -1,7 +1,6 @@
 # Logs and audit events
 
-The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rustLog`, `info` by default) and
-`LOG_FORMAT` the format (the chart's `logFormat`).
+The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rustLog`, `info` by default) and `LOG_FORMAT` the format (the chart's `logFormat`).
 
 | `LOG_FORMAT` | Each line |
 |---|---|
@@ -19,8 +18,7 @@ Per-connection lines (`[LLM] Detected …`) and HTTP/2 streams whose request was
 
 ## Audit events
 
-Audit events say what the agent did on the node. They have target `audit`, a fixed `event` name and their details
-as fields, and they stay on at `info` unless `RUST_LOG` names `audit` itself.
+Audit events say what the agent did on the node. They have target `audit`, a fixed `event` name and their details as fields, and they stay on at `info` unless `RUST_LOG` names `audit` itself.
 
 | `event` | When | Fields |
 |---|---|---|

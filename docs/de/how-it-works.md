@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 4df014123bcb -->
+<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
 
 # Funktionsweise { #how-it-works }
 

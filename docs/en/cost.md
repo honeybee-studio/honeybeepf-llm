@@ -4,8 +4,7 @@ Every recorded call gets an estimated cost in USD: its token counts times the mo
 
 ## Where prices come from
 
-- A dated **built-in price table**, matched by the model name in the response. A dated name such as
-  `claude-sonnet-4-5@20250929` matches its model.
+- A dated **built-in price table**, matched by the model name in the response. A dated name such as `claude-sonnet-4-5@20250929` matches its model.
 - **[Your own prices](guides/prices.md)** on top: models the table lacks, or a contract discount.
 - A model with no price is **never recorded as $0**: its tokens go to `llm_unpriced_tokens_total` instead.
 
@@ -20,8 +19,7 @@ Every recorded call gets an estimated cost in USD: its token counts times the mo
 Compare the cost with `llm_unpriced_tokens_total` before trusting a total.
 
 !!! note
-    Cost metrics appear only when a price table loaded. A rejected built-in table only logs a warning, and the agent
-    then runs without them.
+    Cost metrics appear only when a price table loaded. A rejected built-in table only logs a warning, and the agent then runs without them.
 
 ## Spend per workload
 
@@ -33,17 +31,14 @@ USD per minute, by namespace and workload.
 
 ## Calls through a gateway
 
-A call that goes through a gateway inside the cluster (LiteLLM, a company proxy) is made twice: by the app to the
-gateway, and by the gateway to the provider. When the agent records both, list the gateway as a
-[provider](guides/custom-providers.md) with `gateway: true`, so the two records can be told apart:
+A call that goes through a gateway inside the cluster (LiteLLM, a company proxy) is made twice: by the app to the gateway, and by the gateway to the provider. When the agent records both, list the gateway as a [provider](guides/custom-providers.md) with `gateway: true`, so the two records can be told apart:
 
 | Record | Labels | Use it for |
 |---|---|---|
 | app → gateway | the app's pod, `hop="gateway"` | spend per team or workload |
 | gateway → provider | the gateway's pod, no `hop` | total spend: the provider's own model and usage |
 
-Each workload's series are its own calls, so spend per namespace or workload needs no filter, and the gateway shows
-as one more workload. A sum over all workloads counts each call once without the gateway hop:
+Each workload's series are its own calls, so spend per namespace or workload needs no filter, and the gateway shows as one more workload. A sum over all workloads counts each call once without the gateway hop:
 
 ```promql
 sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
@@ -52,9 +47,7 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 The bundled cost dashboard does this in its totals and its per-model, per-modality and per-operation panels.
 
 !!! warning
-    Set `gateway: true` only for a gateway whose calls to the providers this agent records: one that runs on the
-    cluster's nodes and calls the providers over TLS or a `plaintext` entry. For a gateway outside the cluster, its
-    record is the only one, and the filter above would drop it.
+    Set `gateway: true` only for a gateway whose calls to the providers this agent records: one that runs on the cluster's nodes and calls the providers over TLS or a `plaintext` entry. For a gateway outside the cluster, its record is the only one, and the filter above would drop it.
 
 ## The cost metrics
 
@@ -64,9 +57,7 @@ The bundled cost dashboard does this in its totals and its per-model, per-modali
 | `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | at most how much prompt caching could have saved | `cache_price`, `price_table_version` |
 | `honeybeepf_llm_llm_unpriced_tokens_total` | tokens of calls that could not be priced | `reason`, `price_table_version` |
 
-All three carry the per-call labels (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`,
-`target_workload_kind`, `target_workload_name`), but not `transport` or `operation`. The USD counters carry no unit, so
-the exporter does not append one to the name.
+All three carry the per-call labels (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), but not `transport` or `operation`. The USD counters carry no unit, so the exporter does not append one to the name.
 
 ### `cost_type`: how the cost is split
 
@@ -90,13 +81,11 @@ Calls recorded as an error record no cost.
 
 ### `price_table_version`
 
-The built-in table's `version`, with `+custom-<hash>` appended when your prices are merged over it. A price change
-shows as a new series.
+The built-in table's `version`, with `+custom-<hash>` appended when your prices are merged over it. A price change shows as a new series.
 
 ### Cache savings ceiling
 
-The call's uncached input tokens priced at the model's cache-read price instead of its input price: an upper bound on
-what prompt caching could save. Emitted only for priced calls that are not embeddings, and only when above zero.
+The call's uncached input tokens priced at the model's cache-read price instead of its input price: an upper bound on what prompt caching could save. Emitted only for priced calls that are not embeddings, and only when above zero.
 
 | `cache_price` | Meaning |
 |---|---|

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob 66c7c3dff217 -->
+<!-- translated from docs/en/faq.md, git blob bcfa9d363ff9 -->
 
 # Perguntas frequentes { #faq }
 

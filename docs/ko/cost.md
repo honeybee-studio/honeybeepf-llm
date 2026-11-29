@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 4ec534e1959d -->
+<!-- translated from docs/en/cost.md, git blob bd6d71a711a4 -->
 
 # 비용과 가격 { #cost-and-prices }
 
