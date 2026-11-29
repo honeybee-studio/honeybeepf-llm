@@ -460,12 +460,15 @@ fn match_request(decoder: &mut Decoder, block: &[u8]) -> Option<Matched> {
         let (Text::Known(name), Text::Known(value)) = (field.name, field.value) else {
             return;
         };
-        if name == b":method" {
-            method = Some(value.to_vec());
-        } else if name == b":authority" {
-            authority = Some(value.to_vec());
-        } else if name == b":path" {
-            path = Some(value.to_vec());
+        // The first of each is kept: a block repeating one indexed field must not copy it each time.
+        let slot = match name {
+            b":method" => &mut method,
+            b":authority" => &mut authority,
+            b":path" => &mut path,
+            _ => return,
+        };
+        if slot.is_none() {
+            *slot = Some(value.to_vec());
         }
     });
     if decoded.is_err() {
@@ -526,7 +529,7 @@ fn collect_response(
         };
         if name == b":status" {
             status = std::str::from_utf8(value).ok().and_then(|s| s.parse().ok());
-        } else if name == b"content-type" {
+        } else if name == b"content-type" && content_type.is_none() {
             content_type = Some(value.to_vec());
         } else if name == b"content-encoding" && coding.len() < MAX_CODING {
             if !coding.is_empty() {

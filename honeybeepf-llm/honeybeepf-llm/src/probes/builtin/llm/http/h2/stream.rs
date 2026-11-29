@@ -228,7 +228,7 @@ impl H2Stream {
         match &self.body {
             Body::Buffered { buf, .. } => buf.len(),
             Body::Ends(ends) => ends.held(),
-            Body::Streaming(_) => 0,
+            Body::Streaming(cursor) => cursor.partial_len(),
         }
     }
 
@@ -261,8 +261,8 @@ impl H2Stream {
     }
 
     /// Takes response DATA. `room` is the connection's remaining buffered-byte budget; the returned change
-    /// in held bytes keeps that budget. SSE is read as it streams and never counts against the budget; plain
-    /// JSON past the budget or the buffer limit keeps only its ends.
+    /// in held bytes keeps that budget. SSE is read as it streams, so only an unfinished line counts against
+    /// it; plain JSON past the budget or the buffer limit keeps only its ends.
     pub(super) fn data(&mut self, bytes: &[u8], room: usize) -> isize {
         self.last = Instant::now();
         self.got_data = true;
@@ -271,10 +271,14 @@ impl H2Stream {
         }
         match &mut self.body {
             Body::Streaming(cursor) => {
+                let before = cursor.partial_len();
                 cursor.feed(bytes);
-                if cursor.partial_len() <= MAX_RESPONSE_BUFFER_SIZE {
-                    return 0;
+                let after = cursor.partial_len();
+                if after <= MAX_RESPONSE_BUFFER_SIZE && after.saturating_sub(before) <= room {
+                    return after as isize - before as isize;
                 }
+                self.body = Body::dropped();
+                -(before as isize)
             }
             Body::Ends(ends) => {
                 let before = ends.held();
@@ -283,7 +287,7 @@ impl H2Stream {
                     return ends.held() as isize - before as isize;
                 }
                 self.body = Body::dropped();
-                return -(before as isize);
+                -(before as isize)
             }
             Body::Buffered {
                 coding,
@@ -310,12 +314,9 @@ impl H2Stream {
                     return -freed;
                 }
                 buf.extend_from_slice(bytes);
-                return bytes.len() as isize;
+                bytes.len() as isize
             }
         }
-        // An SSE line outgrew the buffer limit: drop the cursor so it cannot grow further.
-        self.body = Body::dropped();
-        0
     }
 
     /// The usage once the response has ended, with where a background Responses call stands (a create's
@@ -403,6 +404,30 @@ mod tests {
         s.response_headers(Some(200), content_type, coding);
         s.data(body, usize::MAX);
         s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens))
+    }
+
+    /// An SSE line not yet ended is held, so it counts against the connection's budget; one outgrowing it
+    /// gives up the stream and frees what it held, instead of every stream holding up to the buffer limit.
+    #[test]
+    fn an_unended_sse_line_counts_against_the_connection_budget() {
+        let mut s = H2Stream::open(Instant::now(), false);
+        s.response_headers(Some(200), Some(b"text/event-stream"), b"");
+        let line = vec![b'x'; 1000];
+        assert_eq!(s.data(&line, 4096), 1000);
+        assert_eq!(s.held(), 1000);
+        assert_eq!(
+            s.data(&line, 500),
+            -1000,
+            "past the room, the stream is given up"
+        );
+        assert_eq!((s.held(), s.data(SSE, usize::MAX)), (0, 0));
+        assert_eq!(s.finish().0, None);
+
+        // A line that ends frees what it held.
+        let mut s = H2Stream::open(Instant::now(), false);
+        s.response_headers(Some(200), Some(b"text/event-stream"), b"");
+        assert_eq!(s.data(b"data: {\"a\":", 4096), 11);
+        assert_eq!(s.data(b"1}\n\n", 4096), -11);
     }
 
     #[test]
