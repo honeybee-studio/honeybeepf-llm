@@ -55,6 +55,7 @@ The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k
 | `usage_absent` | a complete 2xx response (an HTTP/1.1 body framed by Content-Length, or a finished HTTP/2 stream) carried no usage, for example a `gemini-embedding-001` embedding, which returns none |
 | `stream_error` | a response stream ended on a provider `event: error` frame (Gemini Interactions, Anthropic Messages or OpenAI Responses, on an otherwise 200 response) instead of its final usage, so no exact token count reached the wire |
 | `too_many_websockets` | a Realtime, Responses or Gemini Live WebSocket opened while 1024 others were being read on the node; counted once per connection, whose calls are then not read |
+| `parser_failed` | the parser failed on a connection's data (a bug in the agent): that connection is dropped and no longer read, while every other connection on the node goes on being recorded |
 | `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so it is counted here on purpose and not read as one call's tokens — not a dropped call |
 
 Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`), and a connection left idle for 300 s without being closed (for example a killed process).
