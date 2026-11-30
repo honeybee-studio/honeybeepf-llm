@@ -307,11 +307,17 @@ pub struct ProviderConfig {
 impl ProviderConfig {
     /// Why this entry is not safe to run from a user's config (see `ProviderRegistry::checked`).
     fn unsafe_reason(&self) -> Option<&'static str> {
-        if self.hosts.is_empty() {
-            return Some("no hosts, so it would match every host");
-        }
-        if self.hosts.iter().any(|h| h.replace('*', "").len() < 3) {
-            return Some("a host pattern shorter than 3 characters matches nearly every host");
+        // A provider host and a bare IP: a pattern matching both is not about any one service.
+        const UNRELATED_HOSTS: [&str; 2] = ["api.anthropic.com", "198.51.100.7:443"];
+        if self.hosts.is_empty()
+            || self.hosts.iter().any(|h| {
+                h.replace('*', "").len() < 3
+                    || UNRELATED_HOSTS.iter().all(|host| host_matches(host, h))
+            })
+        {
+            return Some(
+                "it matches any host (no hosts, or a pattern like \"*\" or one under 3 characters)",
+            );
         }
         let field = self
             .response
@@ -358,7 +364,8 @@ impl ProviderRegistry {
             .into_iter()
             .filter(|p| match p.unsafe_reason() {
                 Some(why) => {
-                    dropped.push(format!("{}: {why}", p.name));
+                    // Debug-escaped: a name from the ConfigMap must not forge a log line.
+                    dropped.push(format!("{:?} is ignored: {why}", p.name));
                     false
                 }
                 None => true,
