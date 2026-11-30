@@ -99,6 +99,21 @@ opentelemetry-collector:
           processors: [memory_limiter, batch]
           exporters: [prometheus]
 
+  # Opt-in: let only the agent's pods send metrics and only Prometheus scrape them, on a CNI that enforces
+  # NetworkPolicy. Without it, any pod that reaches the Service can send OTLP (forged costs) or read every
+  # team's spend from :8889. Kubelet health probes come from the node and are not affected on most CNIs.
+  networkPolicy:
+    enabled: false
+    allowIngressFrom:
+      - namespaceSelector: {}
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: honeybeepf-llm
+      - namespaceSelector: {}
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: prometheus
+
   service:
     enabled: true
     type: ClusterIP

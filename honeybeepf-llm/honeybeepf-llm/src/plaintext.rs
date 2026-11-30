@@ -309,7 +309,7 @@ pub fn configured_specs() -> Vec<EndpointSpec> {
     let registry = json
         .and_then(|j| ProviderRegistry::from_json(&j).ok())
         .unwrap_or_default();
-    specs_from_registry(&registry)
+    specs_from_registry(&registry.checked().0)
 }
 
 /// Gate on cgroup v2 + kernel 5.10, attach the socket programs, start the parser, fill the endpoint

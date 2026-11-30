@@ -1,6 +1,7 @@
-//! Startup report of the provider set the probe runs with, and warnings about risky configured entries.
+//! Startup report of the provider set the probe runs with, and warnings about configured entries that
+//! replace built-ins (entries matching any host are left out with their own warning, `ProviderRegistry::checked`).
 
-use honeybeepf_llm_core::providers::{ProviderRegistry, host_matches};
+use honeybeepf_llm_core::providers::ProviderRegistry;
 
 use super::registry::{CONFIGURED, PROVIDER_REGISTRY};
 
@@ -9,12 +10,7 @@ use super::registry::{CONFIGURED, PROVIDER_REGISTRY};
 struct ConfigReview {
     /// Built-in names a configured entry replaces, dropping the built-in hosts and paths of that name.
     replaced_builtins: Vec<String>,
-    /// Configured names with an entry that matches unrelated hosts, such as no hosts, `""`, `*` or `.`.
-    every_host: Vec<String>,
 }
-
-/// A provider host and a bare IP: a pattern matching both is not about any one service.
-const UNRELATED_HOSTS: [&str; 2] = ["api.anthropic.com", "198.51.100.7:443"];
 
 fn review(defaults: &ProviderRegistry, configured: &ProviderRegistry) -> ConfigReview {
     let mut out = ConfigReview::default();
@@ -24,14 +20,6 @@ fn review(defaults: &ProviderRegistry, configured: &ProviderRegistry) -> ConfigR
             && !out.replaced_builtins.contains(name)
         {
             out.replaced_builtins.push(name.clone());
-        }
-        // Asks the real matcher, so the check cannot drift from what the entry actually matches.
-        let every_host = p.hosts.is_empty()
-            || p.hosts
-                .iter()
-                .any(|h| UNRELATED_HOSTS.iter().all(|host| host_matches(host, h)));
-        if every_host && !out.every_host.contains(name) {
-            out.every_host.push(name.clone());
         }
     }
     out
@@ -74,12 +62,7 @@ fn config_messages(
             "Configured LLM provider {name:?} replaces the built-in one: only the configured hosts and paths are recorded as {name:?}"
         )
     });
-    let every_host = notes.every_host.iter().map(|name| {
-        format!(
-            "Configured LLM provider {name:?} has an entry matching any host: it claims HTTP/1.1 calls to unrelated hosts on its paths and keeps the connection filter from skipping non-LLM connections"
-        )
-    });
-    (info, replaced.chain(every_host).collect())
+    (info, replaced.collect())
 }
 
 /// Logs and exports the provider set the probe runs with, and warns about risky configured entries.
@@ -115,58 +98,50 @@ mod tests {
     }
 
     #[test]
-    fn review_flags_replaced_builtins_and_entries_for_every_host() {
+    fn review_flags_replaced_builtins() {
         let defaults = ProviderRegistry::with_defaults();
-        let cases: [(&str, &[&str], &[&str]); 7] = [
+        let cases: [(&str, &[&str]); 7] = [
             (
                 r#"{"providers":[{"name":"ollama","hosts":["ollama.internal"],"paths":["/api/chat$"]}]}"#,
-                &[],
                 &[],
             ),
             // Same name as a built-in, pointed at a host nobody calls: OpenAI calls stop being recorded.
             (
                 r#"{"providers":[{"name":"openai","hosts":["nowhere.invalid"]}]}"#,
                 &["openai"],
-                &[],
             ),
             (
                 r#"{"providers":[{"name":"openai","hosts":["a"]},{"name":"openai","hosts":["b"]}]}"#,
                 &["openai"],
-                &[],
             ),
             (
                 r#"{"providers":[{"name":"vllm","paths":["/v1/chat$"]}]}"#,
                 &[],
-                &["vllm"],
             ),
             (
                 r#"{"providers":[{"name":"vllm","hosts":["vllm.internal",""]},{"name":"x","hosts":["*"]}]}"#,
                 &[],
-                &["vllm", "x"],
             ),
             // Case differs, so it is a new provider, not a replacement.
             (
                 r#"{"providers":[{"name":"OpenAI","hosts":["*.internal"]}]}"#,
-                &[],
                 &[],
             ),
             // `.` is a substring of nearly every host; `**` matches none (one `*` splits, the rest is literal).
             (
                 r#"{"providers":[{"name":"openai","hosts":["."]},{"name":"y","hosts":["**"]}]}"#,
                 &["openai"],
-                &["openai"],
             ),
         ];
-        for (json, replaced, every_host) in cases {
+        for (json, replaced) in cases {
             let got = review(&defaults, &configured(json));
             assert_eq!(got.replaced_builtins, replaced, "{json}");
-            assert_eq!(got.every_host, every_host, "{json}");
         }
     }
 
     #[test]
     fn config_messages_cannot_be_split_by_a_provider_name() {
-        let json = r#"{"providers":[{"name":"openai\nWARN forged line","hosts":[]},{"name":"openai","hosts":["x"]}]}"#;
+        let json = r#"{"providers":[{"name":"openai\nWARN forged line","hosts":["forged.internal"]},{"name":"openai","hosts":["xyz.internal"]}]}"#;
         let configured = configured(json);
         let registry = merged(Some(configured.clone()));
         let notes = review(&ProviderRegistry::with_defaults(), &configured);
@@ -176,7 +151,7 @@ mod tests {
             &config_hash(&registry),
             &notes,
         );
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
         for line in std::iter::once(&info).chain(&warnings) {
             assert!(!line.contains('\n'), "{line}");
         }
@@ -207,7 +182,7 @@ mod tests {
     #[test]
     fn provider_names_are_distinct_in_match_order() {
         let replaced = configured(
-            r#"{"providers":[{"name":"openai","hosts":["x"]},{"name":"ollama","hosts":["o"]}]}"#,
+            r#"{"providers":[{"name":"openai","hosts":["xyz.internal"]},{"name":"ollama","hosts":["ollama"]}]}"#,
         );
         let registry = merged(Some(replaced));
         let names = provider_names(&registry);

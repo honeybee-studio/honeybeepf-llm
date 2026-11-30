@@ -1,0 +1,19 @@
+# Every chart option that adds a ConfigMap key, for ci/test-chart-env.sh.
+output:
+  otlp:
+    endpoint: collector:4317
+builtinProbes:
+  llm:
+    executables: true
+    detectByShape: true
+    aead: true
+    aeadExecutables: [claude]
+    namespaces: [team-a]
+    podLabels: [app]
+    providers:
+      - name: ollama
+        hosts: [ollama]
+        paths: [/api/chat]
+    prices:
+      version: test
+      providers: []

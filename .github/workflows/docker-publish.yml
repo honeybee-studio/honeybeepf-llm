@@ -256,3 +256,6 @@ jobs:
 
       - name: Test alert rules
         run: bash ci/test-alerts.sh
+
+      - name: Test that the chart passes its ConfigMap keys by name
+        run: bash ci/test-chart-env.sh
