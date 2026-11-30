@@ -104,7 +104,13 @@ pub(super) fn configured_from(
 pub(super) fn merged(configured: Option<ProviderRegistry>) -> ProviderRegistry {
     let defaults = ProviderRegistry::with_defaults();
     match configured {
-        Some(reg) => defaults.merge(reg),
+        Some(reg) => {
+            let (reg, dropped) = reg.checked();
+            for why in dropped {
+                log::warn!("Ignoring LLM provider {why}");
+            }
+            defaults.merge(reg)
+        }
         None => defaults,
     }
 }

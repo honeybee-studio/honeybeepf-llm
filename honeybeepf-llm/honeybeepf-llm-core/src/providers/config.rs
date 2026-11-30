@@ -304,6 +304,29 @@ pub struct ProviderConfig {
     pub gateway: bool,
 }
 
+impl ProviderConfig {
+    /// Why this entry is not safe to run from a user's config (see `ProviderRegistry::checked`).
+    fn unsafe_reason(&self) -> Option<&'static str> {
+        if self.hosts.is_empty() {
+            return Some("no hosts, so it would match every host");
+        }
+        if self.hosts.iter().any(|h| h.replace('*', "").len() < 3) {
+            return Some("a host pattern shorter than 3 characters matches nearly every host");
+        }
+        let field = self
+            .response
+            .identity
+            .model_path
+            .rsplit('.')
+            .next()
+            .unwrap_or_default();
+        if !field.to_ascii_lowercase().contains("model") {
+            return Some("model_path must name a model field");
+        }
+        None
+    }
+}
+
 /// Registry of all configured providers
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ProviderRegistry {
@@ -323,6 +346,25 @@ impl ProviderRegistry {
     pub fn with_defaults() -> Self {
         // An empty list would record nothing without any error, so fail at startup instead.
         Self::from_json(DEFAULT_PROVIDERS).expect("built-in default_providers.json must parse")
+    }
+
+    /// The providers safe to run from a user's config, and why each other one is left out: one without
+    /// hosts or with a pattern of a character or two would match nearly every TLS connection on the node,
+    /// and a `model_path` to a field not named for a model would copy any string the response holds.
+    pub fn checked(self) -> (Self, Vec<String>) {
+        let mut dropped = Vec::new();
+        let providers = self
+            .providers
+            .into_iter()
+            .filter(|p| match p.unsafe_reason() {
+                Some(why) => {
+                    dropped.push(format!("{}: {why}", p.name));
+                    false
+                }
+                None => true,
+            })
+            .collect();
+        (Self { providers }, dropped)
     }
 
     /// Adds `user` providers; a user provider replaces every one here with the same name.

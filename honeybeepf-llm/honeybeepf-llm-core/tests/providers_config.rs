@@ -486,3 +486,28 @@ fn test_may_serve_host() {
     let registry = ProviderRegistry::from_json(any_host).unwrap();
     assert!(registry.may_serve_host("noise.internal"));
 }
+
+/// A user provider that would match nearly every TLS connection, or copy any response field into the model
+/// label, is left out with its reason; a narrow one is kept.
+#[test]
+fn test_user_providers_too_broad_or_reading_non_model_fields_are_left_out() {
+    let registry = ProviderRegistry::from_json(
+        r#"{"providers": [
+            {"name": "ok", "hosts": ["ollama"], "paths": ["/api/chat"]},
+            {"name": "no-hosts", "paths": ["/v1/chat/completions"]},
+            {"name": "star", "hosts": ["*"]},
+            {"name": "short", "hosts": ["a"]},
+            {"name": "token", "hosts": ["vault.internal"], "response": {"model_path": "auth.client_token"}},
+            {"name": "version", "hosts": ["gemini.internal"], "response": {"model_path": "modelVersion"}}
+        ]}"#,
+    )
+    .expect("parses");
+    let (kept, dropped) = registry.checked();
+    let names: Vec<&str> = kept.providers.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["ok", "version"]);
+    let reasons: Vec<&str> = dropped
+        .iter()
+        .map(|d| d.split(':').next().unwrap_or_default())
+        .collect();
+    assert_eq!(reasons, ["no-hosts", "star", "short", "token"]);
+}
