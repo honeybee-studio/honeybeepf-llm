@@ -104,11 +104,15 @@ pub fn setup_model(data: &[u8]) -> Option<Option<String>> {
         127 => (u64::from_be_bytes(data.get(2..10)?.try_into().ok()?), 10),
         n => (u64::from(n), 2),
     };
-    let mask: [u8; 4] = data.get(at..at + 4)?.try_into().ok()?;
-    let end = data
-        .len()
-        .min(at + 4 + usize::try_from(len).unwrap_or(usize::MAX));
-    let mut payload: Vec<u8> = data[at + 4..end]
+    let start = at + 4;
+    let mask: [u8; 4] = data.get(at..start)?.try_into().ok()?;
+    // The length is the client's to claim; read no further than the bytes captured.
+    let end = usize::try_from(len)
+        .ok()
+        .and_then(|len| start.checked_add(len))
+        .map_or(data.len(), |end| end.min(data.len()));
+    let mut payload: Vec<u8> = data
+        .get(start..end)?
         .iter()
         .take(SETUP_WINDOW)
         .enumerate()

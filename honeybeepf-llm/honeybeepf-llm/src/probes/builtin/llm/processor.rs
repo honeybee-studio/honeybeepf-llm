@@ -107,6 +107,7 @@ pub enum UnparsedReason {
     StreamError,
     AgentSession,
     TooManyWebsockets,
+    ParserFailed,
 }
 
 impl UnparsedReason {
@@ -124,6 +125,7 @@ impl UnparsedReason {
             Self::StreamError => "stream_error",
             Self::AgentSession => "agent_session",
             Self::TooManyWebsockets => "too_many_websockets",
+            Self::ParserFailed => "parser_failed",
         }
     }
 }
@@ -155,6 +157,9 @@ impl std::fmt::Display for UnparsedReason {
             }
             Self::TooManyWebsockets => {
                 f.write_str("more WebSockets open at once than the agent reads")
+            }
+            Self::ParserFailed => {
+                f.write_str("the parser failed on this connection's data, so it is no longer read")
             }
         }
     }
@@ -461,7 +466,7 @@ impl StreamProcessor {
 
     /// Count one LLM call as unparsed, in the metric and the log. A call matched by its path alone is
     /// only an LLM call once its usage shows it, so without usage it is not counted.
-    fn count_unparsed(reason: UnparsedReason, ctx: &CallContext) -> Outcome {
+    pub(super) fn count_unparsed(reason: UnparsedReason, ctx: &CallContext) -> Outcome {
         if ctx.matched == MatchedBy::Shape {
             debug!(
                 "LLM path match without usage | PID: {} | {}, not an LLM call by its response",
