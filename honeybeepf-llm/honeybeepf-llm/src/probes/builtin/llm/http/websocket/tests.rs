@@ -419,6 +419,27 @@ fn client_frame(payload: &[u8], key: [u8; 4], rsv1: bool) -> Vec<u8> {
     out
 }
 
+/// A client frame may claim any length: one far past the bytes captured, up to `u64::MAX`, reads what is
+/// there instead of failing the reader.
+#[test]
+fn a_setup_frame_claiming_more_than_it_carries_reads_what_is_there() {
+    let mask = [0u8; 4];
+    for claimed in [u64::MAX, u64::MAX - 13, 1 << 63, 1 << 40] {
+        let mut frame = vec![0x81, 0xff];
+        frame.extend_from_slice(&claimed.to_be_bytes());
+        frame.extend_from_slice(&mask);
+        assert_eq!(setup_model(&frame), Some(None), "{claimed}");
+        frame.extend_from_slice(br#"{"setup":{"model":"models/gemini-3.8-live"}}"#);
+        assert_eq!(
+            setup_model(&frame),
+            Some(Some("gemini-3.8-live".into())),
+            "{claimed}"
+        );
+    }
+    let short = [0x81, 0xfe, 0xff, 0xff, 0, 0];
+    assert_eq!(setup_model(&short), None);
+}
+
 #[test]
 fn a_gemini_setup_names_the_model_plain_or_compressed() {
     let key = [0x37, 0xfa, 0x21, 0x3d];

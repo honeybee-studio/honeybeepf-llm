@@ -7,7 +7,7 @@
 
 Eine App, die einen LLM-Anbieter aufruft, übergibt die Anfrage im Klartext an ihre TLS-Bibliothek und erhält die Antwort von ihr im Klartext zurück. honeybeepf-llm liest genau an dieser Stelle mit eBPF eine Kopie dieser Bytes, direkt auf dem Node. Die App, ihr SDK und der Netzwerkpfad zum Anbieter bleiben unverändert.
 
-![uprobes auf SSL_write/SSL_read kopieren den Klartext in einen Ringpuffer; der Agent parst HTTP, ordnet den Anbieter zu, bildet die cgroup auf einen Pod ab und exportiert OTLP-Metriken](../images/how-it-works.svg)
+![uprobes auf SSL_write/SSL_read kopieren den Klartext in einen Ringpuffer; der Agent parst HTTP, ordnet den Anbieter zu, bildet die cgroup auf einen Pod ab und exportiert OTLP-Metriken](images/how-it-works.svg)
 
 ## 1. TLS-Code finden { #1-find-the-tls-code }
 

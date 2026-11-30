@@ -7,7 +7,7 @@
 
 调用 LLM 服务商的应用会把明文请求交给它的 TLS 库，再从 TLS 库取回明文响应。honeybeepf-llm 就在这个环节，在节点上用 eBPF 读取这些字节的副本。应用、SDK 以及到服务商的网络路径都保持不变。
 
-![SSL_write/SSL_read 上的 uprobe 将明文复制到环形缓冲区；agent 解析 HTTP、匹配服务商、将 cgroup 映射到 Pod 并导出 OTLP 指标](../images/how-it-works.svg)
+![SSL_write/SSL_read 上的 uprobe 将明文复制到环形缓冲区；agent 解析 HTTP、匹配服务商、将 cgroup 映射到 Pod 并导出 OTLP 指标](images/how-it-works.svg)
 
 ## 1. 找到 TLS 代码 { #1-find-the-tls-code }
 
