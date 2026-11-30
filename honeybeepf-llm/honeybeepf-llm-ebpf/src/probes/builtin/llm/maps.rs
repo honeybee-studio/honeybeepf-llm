@@ -18,15 +18,17 @@ pub static SCOPE_CGROUPS: HashMap<u64, u8> = HashMap::with_max_entries(MAX_ENTRI
 #[map]
 pub static SSL_EVENTS: RingBuf = RingBuf::with_byte_size(SSL_RINGBUF_SIZE, 0);
 
+/// Start time of each thread's SSL call in progress. LRU, like the two below: threads blocked in SSL_read
+/// could otherwise fill a plain hash map and stop every other thread's calls from being recorded.
 #[map]
-pub static START_NS: HashMap<u32, u64> = HashMap::with_max_entries(MAX_ENTRIES, 0);
+pub static START_NS: LruHashMap<u32, u64> = LruHashMap::with_max_entries(MAX_ENTRIES, 0);
 
 /// (buf, SSL*) of the call in progress; return probes can't read the arguments.
 #[map]
-pub static BUFS: HashMap<u32, [u64; 2]> = HashMap::with_max_entries(MAX_ENTRIES, 0);
+pub static BUFS: LruHashMap<u32, [u64; 2]> = LruHashMap::with_max_entries(MAX_ENTRIES, 0);
 
 #[map]
-pub static READBYTES_PTRS: HashMap<u32, u64> = HashMap::with_max_entries(MAX_ENTRIES, 0);
+pub static READBYTES_PTRS: LruHashMap<u32, u64> = LruHashMap::with_max_entries(MAX_ENTRIES, 0);
 
 /// [start ns, buf, *tls.Conn] of each Go `(*Conn).Read` in progress, keyed by [tgid, goroutine]: a
 /// goroutine can resume on another thread before Read returns. LRU, since a goroutine can end inside it.

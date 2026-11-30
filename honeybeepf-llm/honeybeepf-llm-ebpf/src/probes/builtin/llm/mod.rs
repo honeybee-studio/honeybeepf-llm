@@ -38,6 +38,10 @@ use maps::*;
 #[uprobe]
 pub fn probe_ssl_rw_enter(ctx: ProbeContext) -> u32 {
     count(LlmStat::Enter);
+    if !in_scope() {
+        count(LlmStat::OutOfScope);
+        return 0;
+    }
     let tid = get_current_tid();
     Session::start(tid, ctx.arg(0).unwrap_or(0), ctx.arg(1).unwrap_or(0), None);
     keep_task_stack(&ctx);
@@ -61,6 +65,10 @@ pub fn probe_ssl_write_exit(ctx: RetProbeContext) -> u32 {
 #[uprobe]
 pub fn probe_ssl_rw_ex_enter(ctx: ProbeContext) -> u32 {
     count(LlmStat::Enter);
+    if !in_scope() {
+        count(LlmStat::OutOfScope);
+        return 0;
+    }
     let tid = get_current_tid();
     Session::start(
         tid,
@@ -88,6 +96,10 @@ pub fn probe_ssl_write_ex_exit(ctx: RetProbeContext) -> u32 {
 #[uprobe]
 pub fn probe_ssl_do_handshake_enter(ctx: ProbeContext) -> u32 {
     count(LlmStat::Enter);
+    if !in_scope() {
+        count(LlmStat::OutOfScope);
+        return 0;
+    }
     let tid = get_current_tid();
     let ssl = ctx.arg(0).unwrap_or(0);
     filter::forget(ssl);
@@ -122,7 +134,12 @@ pub fn probe_ssl_free(ctx: ProbeContext) -> u32 {
 /// and its entries would fill the session maps for good.
 #[tracepoint]
 pub fn probe_ssl_task_exit(_ctx: TracePointContext) -> u32 {
-    Session::clear(get_current_tid());
+    let tid = get_current_tid();
+    Session::clear(tid);
+    // A later thread with this id must not flush or read with the old one's pointers.
+    let _ = AEAD_SEALS.remove(&tid);
+    let _ = AEAD_OPENS.remove(&tid);
+    let _ = AEAD_RECV_SOCK.remove(&tid);
     0
 }
 
@@ -130,6 +147,10 @@ pub fn probe_ssl_task_exit(_ctx: TracePointContext) -> u32 {
 #[inline(always)]
 fn emit_llm_event(ctx: &RetProbeContext, rw: u8, is_handshake: bool) -> u32 {
     let tid = get_current_tid();
+    // Out of scope: the entry probe counted it and saved nothing, so no byte of the call is read here.
+    if !in_scope() {
+        return 0;
+    }
     match SslCall::capture(ctx, is_handshake) {
         Ok(call) if !is_handshake && filter::drops(&call, rw) => count(LlmStat::Filtered),
         Ok(call) => emit_fragments(&call, rw, is_handshake),

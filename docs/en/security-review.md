@@ -122,7 +122,7 @@ No write verbs and no Secrets. The role is cluster-wide: the agent watches only 
 | Disk | read-only root filesystem and host mounts; the only file written is the heartbeat in a 1 MiB in-memory `emptyDir` |
 | Process memory | the agent marks itself non-dumpable at start (`PR_SET_DUMPABLE` 0), so a crash leaves no core dump of the plaintext it holds. Reading its memory while it runs (ptrace, `/proc/<pid>/mem`) already took root and every capability the agent has; it now also takes `CAP_SYS_PTRACE` |
 | Parser failures | a panic while parsing one connection's data drops that connection (`llm_responses_unparsed_total{reason="parser_failed"}`); the reader goes on with the rest of the node |
-| Scope | every pod and host process by default; with `builtinProbes.llm.namespaces`, TLS data is copied only from the containers of pods in those namespaces, checked in the kernel by cgroup before any byte is read ([guide](guides/namespace-scope.md)) |
+| Scope | every pod and host process by default; with `builtinProbes.llm.namespaces`, TLS data is copied only from the containers of pods in those namespaces, checked in the kernel by cgroup: for OpenSSL calls on entry, before the call is saved or any of its bytes read; the Go and AEAD probes check before copying a call's data. Plaintext capture is not scoped ([guide](guides/namespace-scope.md)) |
 
 **Process memory read by the AEAD table scan.** Experimental and off by default (`BUILTIN_PROBES__LLM_AEAD`). It finds the cipher table of a BoringSSL or aws-lc built into a program such as Claude Code, which exports no TLS function.
 
@@ -199,7 +199,7 @@ The agent is not a proxy, so a slow, crashed or detached agent never blocks a ca
 |---|---|
 | other uprobes on libssl | allowed; each library is probed once. The file on disk is unchanged, but each process's in-memory copy carries a breakpoint that a code-integrity checker can see |
 | other tracepoint and kprobe tools | the kernel runs programs side by side on the same hook |
-| CNIs and other cgroup programs (plaintext only) | the agent attaches multi-program through a link, so it runs alongside others; another tool's later exclusive attach at the same cgroup fails. Not tested next to a CNI. If the attach fails, plaintext stays off with a log line |
+| CNIs and other cgroup programs (plaintext only) | the agent attaches multi-program through a link, so it runs alongside others, and its `sock_ops` program returns 1 so other tools' `sock_ops` replies (initial retransmit timeout, receive window) still apply; another tool's later exclusive attach at the same cgroup fails. Not tested next to a CNI. If the attach fails, plaintext stays off with a log line |
 | another tool's sockmap (plaintext only) | one sockmap set per socket: a socket the agent watches cannot also be accelerated by another sockmap, and vice versa. Not tested |
 | maps | the agent pins no maps and reads no other tool's maps. Any process with `CAP_SYS_ADMIN` on the node can open its maps by ID, including the TLS ring buffer |
 

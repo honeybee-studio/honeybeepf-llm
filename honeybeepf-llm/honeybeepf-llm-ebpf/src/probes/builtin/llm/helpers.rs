@@ -30,8 +30,14 @@ impl Session {
         let ts = unsafe { bpf_ktime_get_ns() };
         let _ = START_NS.insert(&tid, &ts, 0);
         let _ = BUFS.insert(&tid, &[buf_addr, ssl], 0);
-        if let Some(lp) = len_ptr {
-            let _ = READBYTES_PTRS.insert(&tid, &lp, 0);
+        match len_ptr {
+            Some(lp) => {
+                let _ = READBYTES_PTRS.insert(&tid, &lp, 0);
+            }
+            // A stale pointer from an _ex call whose return was missed would set this call's length.
+            None => {
+                let _ = READBYTES_PTRS.remove(&tid);
+            }
         }
     }
 
