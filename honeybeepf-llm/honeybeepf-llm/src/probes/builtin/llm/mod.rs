@@ -1355,7 +1355,7 @@ mod tests {
     }
 
     /// The attach gets the file as it was opened: a path swapped to another file meanwhile does not matter.
-    /// A path that no longer opens gives way to another path to the same file.
+    /// A path that does not open gives way to another path to the same file.
     #[test]
     fn test_attach_new_files_attaches_the_file_it_opened() -> std::io::Result<()> {
         let dir = std::env::temp_dir().join(format!("hb-llm-pinned-{}", std::process::id()));
