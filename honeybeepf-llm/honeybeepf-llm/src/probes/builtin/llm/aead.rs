@@ -214,7 +214,8 @@ pub fn has_library(path: &str) -> bool {
         return false;
     };
     let cache = ReadCache::new(file.file());
-    let Ok(obj) = object::File::parse(&cache) else {
+    let budget = crate::probes::elf_budget::Budget::default();
+    let Ok(obj) = object::File::parse(budget.over(&cache)) else {
         return false;
     };
     obj.sections()

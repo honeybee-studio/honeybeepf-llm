@@ -42,6 +42,9 @@ const DYN_RELOC_ENTRY: u64 = 24;
 const RELATIVE: [u32; 2] = [elf::R_X86_64_RELATIVE, elf::R_AARCH64_RELATIVE];
 /// Bytes of a table read at a time, so a large binary never sits in memory whole.
 const CHUNK: usize = 64 * 1024;
+/// Largest `(*Conn).Read` read for its returns (a few KB in real builds), and most returns probed in it.
+const MAX_READ_FUNC: u64 = 1 << 20;
+const MAX_READ_RETURNS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GoArch {
@@ -110,9 +113,15 @@ pub fn inspect(path: &str) -> Result<Option<GoTlsTargets>> {
     let (Some(write), Some(read)) = (funcs[0], funcs[1]) else {
         return Ok(None);
     };
+    if read.size > MAX_READ_FUNC {
+        bail!("{READ} claims {} bytes of code", read.size);
+    }
     let read_returns = return_offsets(&elf, read)?;
     if read_returns.is_empty() {
         bail!("{READ} has no return instruction");
+    }
+    if read_returns.len() > MAX_READ_RETURNS {
+        bail!("{READ} has {} return instructions", read_returns.len());
     }
     Ok(Some(GoTlsTargets {
         version,
@@ -138,14 +147,16 @@ impl Elf {
         }
         let cache = ReadCache::new(file);
         let (arch, sections) = {
-            let header = elf::FileHeader64::<Endianness>::parse(&cache)?;
+            let budget = crate::probes::elf_budget::Budget::default();
+            let capped = budget.over(&cache);
+            let header = elf::FileHeader64::<Endianness>::parse(capped)?;
             let endian = header.endian()?;
             let arch = match header.e_machine(endian) {
                 elf::EM_X86_64 => GoArch::Amd64,
                 elf::EM_AARCH64 => GoArch::Arm64,
                 _ => return Ok(None),
             };
-            let table = header.sections(endian, &cache)?;
+            let table = header.sections(endian, capped)?;
             let mut sections = Vec::new();
             for s in table.iter() {
                 let flags = s.sh_flags(endian);

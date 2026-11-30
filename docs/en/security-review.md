@@ -140,7 +140,8 @@ No write verbs and no Secrets. The role is cluster-wide: the agent watches only 
 |---|---|
 | HTTP/1.1 to a host no provider serves, or a server-side connection | after its first request |
 | other HTTP/1.1 | requests until the next POST, a GET of a stored Responses object, or a GET to a Realtime, Responses or Gemini Live WebSocket path |
-| HTTP/2, and TLS that is not HTTP | not filtered: copied to the agent, which drops what matches no provider |
+| HTTP/2 | not filtered: copied to the agent, which drops what matches no provider |
+| TLS that is not HTTP (databases, brokers) | copied until the client has sent two 4 KB windows that are neither HTTP/1.x nor HTTP/2 and the server has answered in neither; then dropped in the kernel for the rest of the connection |
 
 - **Labels an app controls.** The `model` label comes from the application's JSON, and only a value of 1 to 128 printable ASCII characters is taken; the agent rebuilds its metrics at 1,500 series per instrument, at most every 10 minutes, keeping series written in the last 15 minutes; past the OpenTelemetry SDK's 2,000-series limit, new series fold into `otel.metric.overflow`.
 - **Keys stay out of logs.** A test feeds fake keys in each provider's form (`Authorization: Bearer`, Gemini `?key=` and `x-goog-api-key`, Bedrock SigV4 presigned queries) and checks the logs never contain them; it covers HTTP/1.1.
@@ -168,7 +169,7 @@ From the [benchmark](benchmark.md)'s v0.3.2 run: a 4-vCPU VM on kernel 7.0, Pyth
 | Chart | requests 50m CPU and 128Mi, limits 1 CPU and 1Gi |
 
 - **Kernel memory is fixed by the map sizes**: ring buffers of 8 MB for TLS, 4 MB for plaintext when on (4 KB off), 64 KB each for exec and libssl opens, plus hash maps of up to 65,536 entries. The extra memory with plaintext on has not been measured.
-- **User-space memory is bounded per connection, not per node.** Each open connection can hold 8 MB of request and 16 MB of response (32 MB for HTTP/2, an unfinished SSE line included), freed after 5 minutes idle (an idle WebSocket after an hour). CPU is bounded by bytes too: a response whose end is not yet known is read again whole at most up to four times the response limit, and HTTP/2 header fields are copied once each, however often a block repeats them. Many concurrent large calls can reach the 1Gi limit and get the agent OOM-killed; applications are unaffected. Only speculative HTTP/2 buffering has a node-wide cap, 64 MB.
+- **User-space memory is bounded per connection, not per node.** Each open connection can hold 8 MB of request and 16 MB of response (32 MB for HTTP/2, an unfinished SSE line included), freed after 5 minutes idle (an idle WebSocket after an hour). CPU is bounded by bytes too: a response whose end is not yet known is read again whole at most up to four times the response limit, and HTTP/2 header fields are copied once each, however often a block repeats them. Many concurrent large calls can reach the 1Gi limit and get the agent OOM-killed; applications are unaffected. Only speculative HTTP/2 buffering has a node-wide cap, 64 MB. Reading a probe target's ELF file is capped too, at 128 MB per table and 256 MB per file, so a crafted file that names gigabyte tables (sparse, so it costs no disk) is refused, not loaded.
 
 <details markdown>
 <summary>Map sizes</summary>
@@ -230,6 +231,6 @@ The image-publish job in `docker-publish.yml` and the image and chart jobs in `r
 | A compromised agent has root-level access to the node, including host files through `/proc/<pid>/root` | [2](#2-privileges) |
 | The service account can read every pod spec in the cluster, not only its node's | [2](#2-privileges) |
 | The agent container runs AppArmor-unconfined; no narrower profile is provided | [2](#2-privileges) |
-| HTTP/2 and non-HTTP TLS in probed processes reach the agent's memory unfiltered | [3](#3-data-handling) |
+| HTTP/2 in probed processes, and the first bytes of non-HTTP TLS, reach the agent's memory unfiltered | [3](#3-data-handling) |
 | User-space memory has no node-wide cap, so heavy concurrent traffic can OOM-kill the agent | [4](#4-resource-use-per-node) |
 | Images before 0.3.1 are not signed | [7](#7-supply-chain) |
