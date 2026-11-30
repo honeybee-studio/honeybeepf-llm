@@ -681,8 +681,6 @@ impl StreamProcessor {
                     format!("poll of background call {id}"),
                     Box::new(http::Http11Parser),
                 )
-            } else if let Some(d) = http::Http2Parser.detect_request(&self.write_buf) {
-                ("HTTP/2", d.path, Box::new(http::Http2Parser))
             } else if self.write_buf.len() > DETECTION_BUFFER_THRESHOLD {
                 // Buffer too large and still not detected -> likely not LLM
                 return ProcessorState::Finished;

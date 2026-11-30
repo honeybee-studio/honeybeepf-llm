@@ -168,7 +168,7 @@ From the [benchmark](benchmark.md)'s v0.3.2 run: a 4-vCPU VM on kernel 7.0, Pyth
 | Chart | requests 50m CPU and 128Mi, limits 1 CPU and 1Gi |
 
 - **Kernel memory is fixed by the map sizes**: ring buffers of 8 MB for TLS, 4 MB for plaintext when on (4 KB off), 64 KB each for exec and libssl opens, plus hash maps of up to 65,536 entries. The extra memory with plaintext on has not been measured.
-- **User-space memory is bounded per connection, not per node.** Each open connection can hold 8 MB of request and 16 MB of response (32 MB for HTTP/2), freed after 5 minutes idle (an idle WebSocket after an hour). Many concurrent large calls can reach the 1Gi limit and get the agent OOM-killed; applications are unaffected. Only speculative HTTP/2 buffering has a node-wide cap, 64 MB.
+- **User-space memory is bounded per connection, not per node.** Each open connection can hold 8 MB of request and 16 MB of response (32 MB for HTTP/2, an unfinished SSE line included), freed after 5 minutes idle (an idle WebSocket after an hour). CPU is bounded by bytes too: a response whose end is not yet known is read again whole at most up to four times the response limit, and HTTP/2 header fields are copied once each, however often a block repeats them. Many concurrent large calls can reach the 1Gi limit and get the agent OOM-killed; applications are unaffected. Only speculative HTTP/2 buffering has a node-wide cap, 64 MB.
 
 <details markdown>
 <summary>Map sizes</summary>

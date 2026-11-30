@@ -12,6 +12,10 @@ use super::sse::{SseCursor, parse_sse_body};
 use super::{Detected, ProtocolParser};
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
+/// Bytes one response may spend on reading its whole body again before its framing says it ended: a
+/// body whose end is unknown is re-read on each read that may complete it, which a sender can repeat.
+const RESCAN_BUDGET: usize = 4 * MAX_RESPONSE_BUFFER_SIZE;
+
 /// What earlier reads of one response already decoded, so each read costs only its new bytes.
 #[derive(Default)]
 pub struct ResponseProgress {
@@ -19,6 +23,20 @@ pub struct ResponseProgress {
     sse: SseCursor,
     events: EventStreamCursor,
     background: Option<BackgroundState>,
+    /// Bytes spent re-reading the whole body, against `RESCAN_BUDGET`.
+    rescanned: usize,
+}
+
+/// Whether a whole-body pass over `len` bytes may run: always at the framed end, else within the budget.
+fn may_rescan(rescanned: &mut usize, len: usize, framed_end: bool) -> bool {
+    if framed_end {
+        return true;
+    }
+    if *rescanned > RESCAN_BUDGET {
+        return false;
+    }
+    *rescanned += len;
+    true
 }
 
 impl ResponseProgress {
@@ -341,6 +359,7 @@ impl ProtocolParser for Http11Parser {
             sse,
             events,
             background,
+            rescanned,
         } = progress;
         let feed_sse = head.is_sse && !is_encoded;
         let feed_events = head.is_eventstream && !is_encoded;
@@ -356,11 +375,19 @@ impl ProtocolParser for Http11Parser {
             return events.usage();
         }
 
+        // Where the incremental walk saw the body end, no whole-body pass is needed to know it.
+        let framed_end = match head.framing {
+            Framing::Length(len) => body.len() >= len,
+            Framing::Chunked => !chunks.raw && chunks.walk.state() == ChunkState::Ended,
+            Framing::UntilClose => false,
+        };
         // A close-delimited body has no end to wait for, so it is decoded as it stands.
         // A chunked body can only have ended once the walk stopped or it ends in the terminator.
-        let ended = || match head.framing {
+        let ended = |rescanned: &mut usize| match head.framing {
             Framing::Chunked => {
-                (chunks.stopped() || body.ends_with(b"0\r\n\r\n")) && chunked_ended(body)
+                (chunks.stopped() || body.ends_with(b"0\r\n\r\n"))
+                    && may_rescan(rescanned, body.len(), framed_end)
+                    && chunked_ended(body)
             }
             framing => framing == Framing::UntilClose || framing.ended(body),
         };
@@ -368,7 +395,7 @@ impl ProtocolParser for Http11Parser {
         if feed_sse {
             // A truncated read desyncs the chunk framing; once the stream has ended, fall back to raw lines.
             let usage = sse.usage().or_else(|| {
-                if is_chunked && ended() {
+                if is_chunked && ended(rescanned) && may_rescan(rescanned, body.len(), framed_end) {
                     parse_sse_body(body)
                 } else {
                     None
@@ -378,7 +405,12 @@ impl ProtocolParser for Http11Parser {
         }
 
         // Decoding is not incremental, so wait for the framed end.
-        if is_encoded && !ended() {
+        if is_encoded && !ended(rescanned) {
+            return None;
+        }
+        // Dechunking and decoding read the whole body again; a plain body is only parsed once it may be whole.
+        let whole_pass = is_chunked || is_encoded;
+        if whole_pass && !may_rescan(rescanned, body.len(), framed_end) {
             return None;
         }
 
@@ -404,7 +436,8 @@ impl ProtocolParser for Http11Parser {
         if is_json_array {
             return super::json_ends::array_tail_usage(trimmed);
         }
-        if !trimmed.ends_with(b"}") {
+        if !trimmed.ends_with(b"}") || !whole_pass && !may_rescan(rescanned, body.len(), framed_end)
+        {
             return None;
         }
 

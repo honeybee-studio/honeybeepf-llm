@@ -2096,3 +2096,23 @@ fn test_output_over_the_request_cap_is_flagged() {
     fallback.iterations.push(usage(1));
     assert_eq!(p.over_cap(&fallback), None);
 }
+
+/// Bytes that are not HTTP are never taken for an LLM call, however much they look like one: a write naming
+/// a provider host and `"model"`, answered with a usage object, records nothing.
+#[test]
+fn test_non_http_bytes_naming_a_provider_are_not_an_llm_call() {
+    let mut p = StreamProcessor::new();
+    let mut out = send(
+        &mut p,
+        LlmDirection::Write,
+        b"\x00\x05 api.openai.com {\"model\":\"gpt-4o\",\"messages\":[]}",
+        None,
+    );
+    out.extend(send(
+        &mut p,
+        LlmDirection::Read,
+        br#"{"model":"gpt-4o","usage":{"prompt_tokens":11,"completion_tokens":4}}"#,
+        None,
+    ));
+    assert!(!out.contains(&Outcome::Recorded), "{out:?}");
+}
