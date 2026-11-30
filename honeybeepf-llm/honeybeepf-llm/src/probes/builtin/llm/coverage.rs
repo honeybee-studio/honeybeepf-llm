@@ -12,7 +12,8 @@ use regex::Regex;
 
 use crate::k8s::{PodInfo, UNATTRIBUTED};
 use crate::probes::IdentityResolver;
-use crate::probes::discovery::{FileId, file_identity, get_process_exe, resolve_host_path};
+use crate::probes::discovery::{FileId, get_process_exe, resolve_host_path};
+use crate::probes::pinned::Pinned;
 
 /// How often every process on the node is classified again.
 const SCAN_INTERVAL_SECS: u64 = 60;
@@ -127,7 +128,7 @@ fn classify(
 ) -> Tls {
     // The host path through /proc/<pid>/root, as the probes attached it, so the identities compare.
     let exe_path = get_process_exe(process.pid as u32);
-    let exe = exe_path.as_deref().and_then(file_identity);
+    let exe = exe_path.as_deref().and_then(identity);
     if exe.as_ref().is_some_and(|id| attached.contains(id)) {
         return Tls::Hooked;
     }
@@ -141,7 +142,7 @@ fn classify(
         };
         if ssl.is_match(name) {
             let host = resolve_host_path(process.pid, &path);
-            if file_identity(&host.to_string_lossy()).is_some_and(|id| attached.contains(&id)) {
+            if identity(&host.to_string_lossy()).is_some_and(|id| attached.contains(&id)) {
                 return Tls::Hooked;
             }
             best = best.min(Tls::OpensslNotHooked);
@@ -160,12 +161,17 @@ fn classify(
     best
 }
 
+/// The identity of the file at `path`, opened as the probes open it.
+fn identity(path: &str) -> Option<FileId> {
+    Pinned::open(path).ok()?.id()
+}
+
 /// Whether the executable at `path` is a Go binary (it has the `.go.buildinfo` section).
 fn is_go(path: &str) -> bool {
-    let Ok(file) = std::fs::File::open(path) else {
+    let Ok(file) = Pinned::open(path) else {
         return false;
     };
-    let cache = ReadCache::new(file);
+    let cache = ReadCache::new(file.file());
     object::File::parse(&cache).is_ok_and(|f| f.section_by_name(".go.buildinfo").is_some())
 }
 
