@@ -9,10 +9,11 @@ cd "$root"
 # The chart templates are CRLF.
 render() { helm template env charts/honeybeepf-llm -f tests/chart/all-options.yaml --show-only "templates/$1" | tr -d "\r"; }
 
+daemonset=$(render daemonset.yaml)
 config=$(render configmap.yaml | awk '/^data:/ {d = 1; next} d && /^  [A-Z_]+:/ {sub(/:.*/, ""); print $1}' | sort -u)
-passed=$(render daemonset.yaml | awk '/configMapKeyRef:/ {r = 1; next} r && /key:/ {print $2; r = 0}' | sort -u)
+passed=$(awk '/configMapKeyRef:/ {r = 1; next} r && /key:/ {print $2; r = 0}' <<<"$daemonset" | sort -u)
 
-if render daemonset.yaml | grep -q 'envFrom:'; then
+if grep -q 'envFrom:' <<<"$daemonset"; then
   echo "::error::the DaemonSet takes envFrom again; list the ConfigMap keys it needs instead"
   exit 1
 fi
