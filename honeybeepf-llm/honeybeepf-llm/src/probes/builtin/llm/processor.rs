@@ -191,8 +191,12 @@ pub struct StreamProcessor {
     matched: MatchedBy,
     /// Capture transport of this connection; a metric label on the calls it records.
     transport: Transport,
-    /// The kernel should drop this connection's later calls: a WebSocket left unread.
+    /// The kernel should drop this connection's later calls: a WebSocket left unread, or not HTTP at all.
     skip: bool,
+    /// Client windows of `DETECTION_BUFFER_THRESHOLD` bytes given up on that were neither HTTP/1.x nor HTTP/2.
+    not_http_windows: u8,
+    /// Either side has spoken HTTP on this connection, so it is never skipped as not HTTP.
+    spoke_http: bool,
 }
 
 impl Default for StreamProcessor {
@@ -221,6 +225,8 @@ impl StreamProcessor {
             matched: MatchedBy::Host,
             transport: Transport::Tls,
             skip: false,
+            not_http_windows: 0,
+            spoke_http: false,
         }
     }
 
@@ -611,6 +617,12 @@ impl StreamProcessor {
 
     /// Append a response fragment; false when no LLM request is waiting for it, an error on overflow.
     fn buffer_read(&mut self, data: &[u8]) -> Result<bool, UnparsedReason> {
+        if matches!(
+            self.state,
+            ProcessorState::Detecting | ProcessorState::Finished
+        ) {
+            self.note_server_bytes(data);
+        }
         match self.state {
             // Ignore Read events after completion
             ProcessorState::Finished => return Ok(false),
@@ -644,6 +656,20 @@ impl StreamProcessor {
         } else {
             self.read_buf.extend_from_slice(data);
             Ok(true)
+        }
+    }
+
+    /// Skip a connection that is not HTTP (a TLS database or broker): its calls would otherwise fill the
+    /// shared ring buffer. Two client windows, so an HTTP/2 connection joined mid-frame gets a second look,
+    /// and a server answer, so the body of an upload joined midway is not taken for another protocol.
+    fn note_server_bytes(&mut self, data: &[u8]) {
+        if self.spoke_http || data.is_empty() {
+            return;
+        }
+        if data.starts_with(b"HTTP/1.") || http::looks_like_http2(data) {
+            self.spoke_http = true;
+        } else if self.not_http_windows >= 2 {
+            self.skip = true;
         }
     }
 
@@ -683,6 +709,11 @@ impl StreamProcessor {
                 )
             } else if self.write_buf.len() > DETECTION_BUFFER_THRESHOLD {
                 // Buffer too large and still not detected -> likely not LLM
+                if http::Http11Parser::is_not_request(&self.write_buf) {
+                    self.not_http_windows = self.not_http_windows.saturating_add(1);
+                } else {
+                    self.spoke_http = true;
+                }
                 return ProcessorState::Finished;
             } else {
                 return ProcessorState::Detecting;
@@ -697,6 +728,7 @@ impl StreamProcessor {
             "[LLM] Detected {}: {} (PID: {}){}",
             version, path, ctx.pid, pod_str
         );
+        self.spoke_http = true;
         ProcessorState::ProcessingRequest {
             start_time: Instant::now(),
             parser,

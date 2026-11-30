@@ -107,6 +107,14 @@ pub struct Http11Parser;
 
 impl Http11Parser {
     /// Whether the buffer starts with a complete HTTP/1.1 request head.
+    /// Whether `buffer` cannot start an HTTP/1.x request: its first bytes break the request line.
+    pub fn is_not_request(buffer: &[u8]) -> bool {
+        let mut headers = [httparse::EMPTY_HEADER; 64];
+        httparse::Request::new(&mut headers)
+            .parse(buffer)
+            .is_err_and(|e| e != httparse::Error::TooManyHeaders)
+    }
+
     pub fn is_request_head(buffer: &[u8]) -> bool {
         let mut headers = [httparse::EMPTY_HEADER; 64];
         let mut req = httparse::Request::new(&mut headers);
