@@ -11,7 +11,7 @@ const DEC_31: u32 = 20_818; // 2026-12-31
 #[test]
 fn test_builtin_prices_match_the_pricing_pages() {
     let table = PriceTable::builtin().expect("built-in table loads");
-    assert_eq!(table.version(), "2026-11-27");
+    assert_eq!(table.version(), "2026-11-30");
     let sources: Vec<_> = table
         .sources()
         .iter()
@@ -21,8 +21,8 @@ fn test_builtin_prices_match_the_pricing_pages() {
         sources,
         [
             ("anthropic", "2026-11-10"),
-            ("openai", "2026-11-22"),
-            ("gemini", "2026-11-27")
+            ("openai", "2026-11-30"),
+            ("gemini", "2026-11-30")
         ]
     );
     // Opus 5.5 fast in the US: (10000×$4 + 500×$5 + 1500×$8 + 2000×$20) × 2 × 1.1.
@@ -78,6 +78,14 @@ fn test_builtin_prices_match_the_pricing_pages() {
         (NOV_30, call("gemini-4-hydrogen", 10000, 2000).read(4000), Ok(0.0243)),
         (NOV_30 + 1, million("gemini-4-carbon"), Ok(4.0)),
         (NOV_30, million("gemini-decision-1"), Ok(0.1)),
+        // GPT-6.2: 10000×$8 + 4000×$0.40 + 2000×$40 for Astra; Sol long context 300000×$4 + 1000×$15,
+        // and Fast (priority) doubles both.
+        (NOV_30, call("gpt-6.2-astra", 14000, 2000).read(4000), Ok(0.1616)),
+        (NOV_30, call("gpt-6.2-astra", 14000, 2000).read(4000).tier("priority"), Ok(0.3232)),
+        (NOV_30, call("gpt-6.2-sol", 300_000, 1000), Ok(1.215)),
+        (NOV_30, call("gpt-6.2-sol", 300_000, 1000).tier("priority"), Ok(2.43)),
+        // Gemini 4 Neon: 6000×$3 + 4000×$0.15 + 2000×$15.
+        (NOV_30, call("gemini-4-neon", 10000, 2000).read(4000), Ok(0.0486)),
         // 10000 input of which 4000 cached, 2000 output: 6000×$2 + 4000×$0.10 + 2000×$10.
         (NOV_30, call("gemini-4-carbon", 10000, 2000).read(4000), Ok(0.0324)),
         // The gpt-5.6-sol promotion, first "through November 21", was extended through the 30th.
