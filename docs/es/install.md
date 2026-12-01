@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 63e360480025 -->
+<!-- translated from docs/en/install.md, git blob 1c6d7e934790 -->
 
 # Instalación { #install }
 
@@ -9,10 +9,10 @@ El [Inicio rápido](quickstart.md) instala solo el agente y lee las llamadas de 
 
 ## Agente, Collector y Prometheus { #agent-collector-and-prometheus }
 
-Requiere un clúster de Kubernetes cuyos nodos ejecuten un kernel Linux 5.10+ o RHEL 8.10 / 9.6 / 9.7, `kubectl` y Helm 3. Estos pasos instalan la última versión, v0.5.0, con un Prometheus y un OpenTelemetry Collector incluidos. Los charts se clonan en la etiqueta de la versión porque los de `main` pueden requerir un agente más reciente que la imagen publicada.
+Requiere un clúster de Kubernetes cuyos nodos ejecuten un kernel Linux 5.10+ o RHEL 8.10 / 9.6 / 9.7, `kubectl` y Helm 3. Estos pasos instalan la última versión, v0.6.0, con un Prometheus y un OpenTelemetry Collector incluidos. Los charts se clonan en la etiqueta de la versión porque los de `main` pueden requerir un agente más reciente que la imagen publicada.
 
 ```bash
-git clone --branch v0.5.0 https://github.com/honeybee-studio/honeybeepf-llm.git
+git clone --branch v0.6.0 https://github.com/honeybee-studio/honeybeepf-llm.git
 cd honeybeepf-llm
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts

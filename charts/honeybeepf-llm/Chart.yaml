@@ -2,8 +2,8 @@ apiVersion: v2
 name: honeybeepf-llm
 description: Count LLM API tokens and USD cost per Kubernetes pod and workload with eBPF, with no gateway or SDK
 type: application
-version: 0.5.0
-appVersion: "0.5.0"
+version: 0.6.0
+appVersion: "0.6.0"
 keywords:
   - llm
   - finops
@@ -32,23 +32,25 @@ annotations:
   artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/changes: |
     - kind: added
-      description: OpenAI Realtime and Responses calls over WebSocket, compressed or not (Codex included), are recorded with no configuration
+      description: Gemini Live turns over a WebSocket are recorded, audio and thoughts included
     - kind: added
-      description: Prices for the OpenAI Realtime and audio models, cached audio included
+      description: llm_usage_over_cap_total counts responses reporting more output than the request allowed, with an LLMUsageOverCap alert
     - kind: added
-      description: builtinProbes.llm.namespaces records only the pods of the listed namespaces, checked in the kernel
-    - kind: added
-      description: Calls to a provider set as a gateway (gateway true) carry hop="gateway", so totals count a call through a gateway once
-    - kind: added
-      description: Experimental builtinProbes.llm.aead records programs with a built-in BoringSSL or aws-lc, such as Claude Code
-    - kind: added
-      description: A failed LLM call logs its HTTP status
-    - kind: fixed
-      description: Executables replaced or removed after their process started, as after an update, are still probed
-    - kind: fixed
-      description: A version-named executable, such as Claude Code's versions/<n>, is matched by its program folder
+      description: Prices for GPT-6.2 Astra and Sol and Gemini 4 Neon
+    - kind: changed
+      description: A configured provider with no hosts, a host pattern matching any host, or a model_path naming a non-model field is ignored with a warning
     - kind: security
-      description: kube 5.2 for RUSTSEC-2026-0600; the agent's rustls build was not affected
+      description: Only the ConfigMap keys the chart writes reach the agent, by name (no envFrom), so a ConfigMap editor cannot add variables such as LD_PRELOAD
+    - kind: security
+      description: Probe targets are opened inside their process root and only once, so a process cannot point the agent at another file
+    - kind: security
+      description: Parser CPU and memory are bounded by the bytes a sender sends, and one bad connection cannot stop the node's TLS reader
+    - kind: security
+      description: Blocked threads cannot fill the kernel session maps, TLS that is not HTTP is dropped in the kernel, and crafted ELF files are refused
+    - kind: security
+      description: Core dumps are off, response model names are validated, and the image moves to glibc 2.44-r31 for CVE-2026-115819 and CVE-2026-100290
+    - kind: fixed
+      description: With plaintext capture on, other tools' sock_ops TCP settings apply again
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
     - name: Documentation
