@@ -88,6 +88,7 @@ fn record_connect(ctx: &SockAddrContext) {
 
 /// Add a watched socket to the sockhash, copy its connect-time pid/cgroup (recorded by connect4
 /// under the socket cookie) into PLAIN_CONNS, and request a state callback so it is freed on close.
+/// Returns 1 on every path: 0 makes the kernel drop the reply of every sock_ops program on the socket.
 #[sock_ops]
 pub fn plaintext_sockops(ctx: SockOpsContext) -> u32 {
     let op = ctx.op();
@@ -107,17 +108,17 @@ pub fn plaintext_sockops(ctx: SockOpsContext) -> u32 {
             }
             let _ = PLAIN_CONNS.remove(&flow);
         }
-        return 0;
+        return 1;
     }
     if op != BPF_SOCK_OPS_ACTIVE_ESTABLISHED_CB && op != BPF_SOCK_OPS_PASSIVE_ESTABLISHED_CB {
-        return 0;
+        return 1;
     }
     // SAFETY: `ctx.as_ptr()` is this callback's live context, valid for the cookie helper.
     let mut cookie = unsafe { bpf_get_socket_cookie(ctx.as_ptr()) };
     // Present only for a watched active connect (connect4 recorded it); passive sockets are skipped.
     // SAFETY: map lookup with a stack key; the value is copied out before any other map call.
     let Some(meta) = (unsafe { PLAIN_CONNECT_META.get(&cookie) }) else {
-        return 0;
+        return 1;
     };
     let meta = *meta;
     let _ = PLAIN_CONNECT_META.remove(&cookie);
@@ -134,7 +135,7 @@ pub fn plaintext_sockops(ctx: SockOpsContext) -> u32 {
     let _ = PLAIN_SOCKS.update(&mut cookie, ops, BPF_NOEXIST as u64);
     // Ask for the state callback so the close path above frees PLAIN_CONNS for this socket.
     let _ = ctx.set_cb_flags((ctx.cb_flags() | BPF_SOCK_OPS_STATE_CB_FLAG) as i32);
-    0
+    1
 }
 
 /// Fill a reserved record's header; the caller sets `buf_filled` after the copy. `ssl_ptr` is the
