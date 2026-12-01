@@ -147,8 +147,10 @@ pub fn probe_ssl_task_exit(_ctx: TracePointContext) -> u32 {
 #[inline(always)]
 fn emit_llm_event(ctx: &RetProbeContext, rw: u8, is_handshake: bool) -> u32 {
     let tid = get_current_tid();
-    // Out of scope: the entry probe counted it and saved nothing, so no byte of the call is read here.
+    // Out of scope: no byte of the call is read. The entry saved nothing, unless the process left the
+    // scope during the call (its pod deleted), so the session is cleared either way.
     if !in_scope() {
+        Session::clear(tid);
         return 0;
     }
     match SslCall::capture(ctx, is_handshake) {
