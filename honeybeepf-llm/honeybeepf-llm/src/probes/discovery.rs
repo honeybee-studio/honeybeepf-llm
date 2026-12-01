@@ -243,7 +243,8 @@ pub fn exported_function_offsets<'n>(
 ) -> Result<HashMap<&'n str, u64>> {
     // ReadCache reads only headers and the dynamic tables, not the whole (120 MB for node) file.
     let cache = ReadCache::new(std::fs::File::open(path)?);
-    let obj = object::File::parse(&cache)?;
+    let budget = super::elf_budget::Budget::default();
+    let obj = object::File::parse(budget.over(&cache))?;
     let mut offsets = HashMap::new();
     for sym in obj.dynamic_symbols() {
         if !sym.is_definition() {
@@ -337,6 +338,61 @@ pub fn get_process_libraries(pid: u32) -> Result<HashSet<String>> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A sparse ELF file whose `.dynsym` claims 200 MB: it takes no disk, and parsing it must fail instead of
+    /// allocating the table. `name` keeps parallel tests apart.
+    fn sparse_elf(name: &str) -> std::path::PathBuf {
+        const DYNSYM_SIZE: u64 = 24 * 8_738_134;
+        let mut elf = vec![0u8; 0x1000];
+        elf[..8].copy_from_slice(b"\x7fELF\x02\x01\x01\0");
+        let header: [(usize, &[u8]); 8] = [
+            (16, &3u16.to_le_bytes()),  // e_type: shared object
+            (18, &62u16.to_le_bytes()), // e_machine: x86-64
+            (20, &1u32.to_le_bytes()),  // e_version
+            (40, &64u64.to_le_bytes()), // e_shoff
+            (52, &64u16.to_le_bytes()), // e_ehsize
+            (58, &64u16.to_le_bytes()), // e_shentsize
+            (60, &3u16.to_le_bytes()),  // e_shnum
+            (62, &2u16.to_le_bytes()),  // e_shstrndx
+        ];
+        // (name, type, flags, offset, size, link, entsize) of sections 1 and 2; section 0 stays null.
+        let sections: [(u32, u32, u64, u64, u64, u32, u64); 2] = [
+            (1, 11, 2, 0x1000, DYNSYM_SIZE, 2, 24), // .dynsym
+            (9, 3, 0, 0x200, 19, 0, 0),             // .shstrtab
+        ];
+        for (at, bytes) in header {
+            elf[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        for (i, (name, kind, flags, offset, size, link, entsize)) in
+            sections.into_iter().enumerate()
+        {
+            let at = 64 + 64 * (i + 1);
+            elf[at..at + 4].copy_from_slice(&name.to_le_bytes());
+            elf[at + 4..at + 8].copy_from_slice(&kind.to_le_bytes());
+            elf[at + 8..at + 16].copy_from_slice(&flags.to_le_bytes());
+            elf[at + 24..at + 32].copy_from_slice(&offset.to_le_bytes());
+            elf[at + 32..at + 40].copy_from_slice(&size.to_le_bytes());
+            elf[at + 40..at + 44].copy_from_slice(&link.to_le_bytes());
+            elf[at + 56..at + 64].copy_from_slice(&entsize.to_le_bytes());
+        }
+        elf[0x200..0x213].copy_from_slice(b"\0.dynsym\0.shstrtab\0");
+        let path = std::env::temp_dir().join(format!("hb-sparse-{}-{name}.so", std::process::id()));
+        std::fs::write(&path, &elf).expect("write the ELF head");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .and_then(|f| f.set_len(0x1000 + DYNSYM_SIZE))
+            .expect("extend the file sparsely");
+        path
+    }
+
+    #[test]
+    fn a_sparse_elf_naming_a_huge_table_is_refused() {
+        let path = sparse_elf("discovery");
+        let got = exported_function_offsets(path.to_str().expect("utf-8"), &["SSL_read"]);
+        let _ = std::fs::remove_file(&path);
+        assert!(got.is_err(), "{got:?}");
+    }
 
     /// A `/proc/<pid>/root` path resolves against that process's mounts, innermost first.
     #[test]

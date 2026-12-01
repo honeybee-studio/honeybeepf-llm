@@ -2116,3 +2116,61 @@ fn test_non_http_bytes_naming_a_provider_are_not_an_llm_call() {
     ));
     assert!(!out.contains(&Outcome::Recorded), "{out:?}");
 }
+
+/// A PostgreSQL-like exchange of one detection window: two binary client messages (type byte, then a
+/// length; 4 KB of each is captured) and a binary answer.
+fn not_http_round(p: &mut StreamProcessor) -> Vec<Outcome> {
+    let query = [b"Q\0\0\x10\x04".as_slice(), &[b'x'; 4096]].concat();
+    let mut out = send(p, LlmDirection::Write, &query, None);
+    out.extend(send(p, LlmDirection::Write, &query, None));
+    out.extend(send(p, LlmDirection::Read, b"T\0\0\0\x1e\0\x01id\0", None));
+    out
+}
+
+#[test]
+fn a_connection_that_is_not_http_is_skipped_after_two_windows_and_an_answer() {
+    let mut p = StreamProcessor::new();
+    not_http_round(&mut p);
+    assert!(!p.take_skip(), "one window is not enough");
+    not_http_round(&mut p);
+    assert!(p.take_skip());
+}
+
+#[test]
+fn an_upload_joined_midway_is_not_skipped_and_the_next_call_records() {
+    let mut p = StreamProcessor::new();
+    // Two detection windows of body bytes (4 KB of each write is captured).
+    for _ in 0..4 {
+        send(&mut p, LlmDirection::Write, &[0xAB; 5000], None);
+    }
+    let mut out = send(
+        &mut p,
+        LlmDirection::Read,
+        &h1("application/json", r#"{"id":"file-1"}"#),
+        None,
+    );
+    out.extend(exchange(
+        &mut p,
+        MESSAGES_REQUEST,
+        &h1("application/json", MESSAGES_RESPONSE),
+    ));
+    assert!(!p.take_skip());
+    assert_eq!(count(&out, Outcome::Recorded), 1, "{out:?}");
+}
+
+#[test]
+fn a_connection_answered_in_http2_frames_is_not_skipped() {
+    let mut p = StreamProcessor::new();
+    // Two detection windows of body bytes (4 KB of each write is captured).
+    for _ in 0..4 {
+        send(&mut p, LlmDirection::Write, &[0xAB; 5000], None);
+    }
+    let server = [
+        h2_frame(4, 0, 0, b""),
+        h2_frame(8, 0, 0, &[0, 0, 0x10, 0]),
+        h2_frame(0, 0, 1, b"{}"),
+    ]
+    .concat();
+    send(&mut p, LlmDirection::Read, &server, None);
+    assert!(!p.take_skip());
+}

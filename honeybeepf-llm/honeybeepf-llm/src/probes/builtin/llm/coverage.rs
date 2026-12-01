@@ -172,7 +172,9 @@ fn is_go(path: &str) -> bool {
         return false;
     };
     let cache = ReadCache::new(file.file());
-    object::File::parse(&cache).is_ok_and(|f| f.section_by_name(".go.buildinfo").is_some())
+    let budget = crate::probes::elf_budget::Budget::default();
+    object::File::parse(budget.over(&cache))
+        .is_ok_and(|f| f.section_by_name(".go.buildinfo").is_some())
 }
 
 #[cfg(test)]
