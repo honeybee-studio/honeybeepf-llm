@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 63e360480025 -->
+<!-- translated from docs/en/install.md, git blob 1c6d7e934790 -->
 
 # 설치 { #install }
 
@@ -9,10 +9,10 @@
 
 ## 에이전트, Collector, Prometheus { #agent-collector-and-prometheus }
 
-노드가 Linux 5.10+ 또는 RHEL 8.10 / 9.6 / 9.7 커널을 실행하는 Kubernetes 클러스터, `kubectl`, Helm 3이 필요합니다. 아래 단계는 최신 릴리스인 v0.5.0을 함께 제공되는 Prometheus, OpenTelemetry Collector와 같이 설치합니다. `main`의 차트는 릴리스 이미지보다 새로운 에이전트를 전제할 수 있으므로, 차트는 릴리스 태그로 체크아웃합니다.
+노드가 Linux 5.10+ 또는 RHEL 8.10 / 9.6 / 9.7 커널을 실행하는 Kubernetes 클러스터, `kubectl`, Helm 3이 필요합니다. 아래 단계는 최신 릴리스인 v0.6.0을 함께 제공되는 Prometheus, OpenTelemetry Collector와 같이 설치합니다. `main`의 차트는 릴리스 이미지보다 새로운 에이전트를 전제할 수 있으므로, 차트는 릴리스 태그로 체크아웃합니다.
 
 ```bash
-git clone --branch v0.5.0 https://github.com/honeybee-studio/honeybeepf-llm.git
+git clone --branch v0.6.0 https://github.com/honeybee-studio/honeybeepf-llm.git
 cd honeybeepf-llm
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts

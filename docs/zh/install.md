@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 63e360480025 -->
+<!-- translated from docs/en/install.md, git blob 1c6d7e934790 -->
 
 # 安装 { #install }
 
@@ -9,10 +9,10 @@
 
 ## Agent、Collector 和 Prometheus { #agent-collector-and-prometheus }
 
-需要一个节点运行 Linux 5.10+ 或 RHEL 8.10 / 9.6 / 9.7 内核的 Kubernetes 集群、`kubectl` 和 Helm 3。以下步骤安装最新版本 v0.5.0，并附带 Prometheus 和 OpenTelemetry Collector。chart 要从发布标签检出，因为 `main` 分支上的 chart 可能依赖比发布镜像更新的 agent。
+需要一个节点运行 Linux 5.10+ 或 RHEL 8.10 / 9.6 / 9.7 内核的 Kubernetes 集群、`kubectl` 和 Helm 3。以下步骤安装最新版本 v0.6.0，并附带 Prometheus 和 OpenTelemetry Collector。chart 要从发布标签检出，因为 `main` 分支上的 chart 可能依赖比发布镜像更新的 agent。
 
 ```bash
-git clone --branch v0.5.0 https://github.com/honeybee-studio/honeybeepf-llm.git
+git clone --branch v0.6.0 https://github.com/honeybee-studio/honeybeepf-llm.git
 cd honeybeepf-llm
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
