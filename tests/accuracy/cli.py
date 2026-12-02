@@ -18,6 +18,7 @@ class Config:
     cases: Path
     out: Path
     only: str
+    protocols: tuple[str, ...]
 
 
 def parse(argv: list[str] | None) -> Config:
@@ -26,8 +27,10 @@ def parse(argv: list[str] | None) -> Config:
     p.add_argument("--cases", type=Path, default=cases.CASES)
     p.add_argument("--out", type=Path, default=Path("accuracy-results"), help="directory for results.json and report.md")
     p.add_argument("--only", default="", help="run only the cases whose id contains this")
+    p.add_argument("--http", choices=["1.1", "2", "both"], default="both", help="HTTP version curl uses")
     a = p.parse_args(argv)
-    return Config(a.agent.resolve(), a.cases, a.out, a.only)
+    protocols = {"1.1": ("HTTP/1.1",), "2": ("HTTP/2",), "both": ("HTTP/1.1", "HTTP/2")}[a.http]
+    return Config(a.agent.resolve(), a.cases, a.out, a.only, protocols)
 
 
 def self_signed(workdir: Path) -> tuple[Path, Path]:
@@ -45,11 +48,12 @@ def run(config: Config, workdir: Path) -> list[Result]:
         if not agent.wait_ready():
             raise SystemExit(f"the agent did not attach its LLM probe; see {agent.log}")
         results = []
-        for case in (c for c in cases.load(config.cases) if config.only in c.id):
-            mark = agent.mark()
-            send(case, workdir)
-            rec = judge.record(agent.lines_since(mark))
-            results.append(Result(case, rec, judge.verdict(case, rec)))
+        for protocol in config.protocols:
+            for case in (c for c in cases.load(config.cases) if config.only in c.id):
+                mark = agent.mark()
+                send(case, workdir, http2=protocol == "HTTP/2")
+                rec = judge.record(agent.lines_since(mark))
+                results.append(Result(case, protocol, rec, judge.verdict(case, rec)))
         return results
     finally:
         agent.stop()

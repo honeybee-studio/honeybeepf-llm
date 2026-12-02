@@ -30,5 +30,23 @@ class JudgeTest(unittest.TestCase):
         self.assertIs(verdict(case(None), record([LINE.format("")])), Verdict.WRONG)
 
 
+class ReportTest(unittest.TestCase):
+    def test_each_http_version_gets_a_column_and_gaps_count_once(self) -> None:
+        from .model import Result
+        from .report import table
+
+        ok, gap = case(Tokens(11, 4)), Case("g", "cohere", "json", "src", "api.cohere.com/v1/chat", "", b"", None, "gap")
+        results = [
+            Result(ok, "HTTP/1.1", Record([Tokens(11, 4)]), Verdict.OK),
+            Result(ok, "HTTP/2", Record(), Verdict.MISSED),
+            Result(gap, "HTTP/1.1", Record(), Verdict.MISSED),
+            Result(gap, "HTTP/2", Record(), Verdict.MISSED),
+        ]
+        lines = table(results).splitlines()
+        self.assertEqual(lines[0], "| Provider / API | Response | HTTP/1.1 | HTTP/2 | Known gaps |")
+        self.assertIn("| openai | json | 1 / 1 | 0 / 1 |  |", lines)
+        self.assertEqual(lines[-1], "| **all** | | **1 / 1** | **0 / 1** | 1 |")
+
+
 if __name__ == "__main__":
     unittest.main()

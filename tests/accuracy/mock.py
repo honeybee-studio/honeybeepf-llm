@@ -71,6 +71,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
         self.wfile.write(b"0\r\n\r\n")
 
+    def handle(self) -> None:
+        if self.request.selected_alpn_protocol() == "h2":
+            from . import h2server  # only when a client asks for HTTP/2, so HTTP/1.1 runs need no h2 package
+
+            h2server.serve(self.request, self.responses_by_case.get, events, CASE_HEADER)
+        else:
+            super().handle()
+
     def log_message(self, *_: object) -> None:
         pass
 
@@ -101,6 +109,7 @@ def start(cases_file: Path, cert: Path, key: Path, port: int) -> Server:
     Handler.responses_by_case = {c["id"]: c for c in read_json(cases_file)}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2  # as the providers' APIs
+    context.set_alpn_protocols(["h2", "http/1.1"])
     context.load_cert_chain(cert, key)
     server = bind(port)
     server.socket = context.wrap_socket(server.socket, server_side=True)
