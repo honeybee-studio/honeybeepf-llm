@@ -254,7 +254,7 @@ fn regions_of(maps: &[MemoryMap], ino: u64) -> (Vec<ExecRange>, Vec<(u64, u64, b
 /// With `written_only`, only the pages the process has written, where it fills a table at run time.
 pub fn scan(pid: u32, ino: u64, written_only: bool) -> Result<Vec<Table>> {
     let (execs, mut regions) = regions_of(&Process::new(pid as i32)?.maps()?.0, ino);
-    let mem = File::open(format!("/proc/{pid}/mem")).context("process memory not readable")?;
+    let mem = Memory::of(pid, &regions)?;
     let exe = File::open(format!("/proc/{pid}/exe")).context("executable not readable")?;
     if written_only {
         let pagemap = File::open(format!("/proc/{pid}/pagemap")).ok();
@@ -272,7 +272,7 @@ pub fn scan(pid: u32, ino: u64, written_only: bool) -> Result<Vec<Table>> {
         while pos < end {
             // Chunks overlap by one table, so a table across a chunk boundary is still found.
             let want = usize::try_from(end - pos).map_or(buf.len(), |left| left.min(buf.len()));
-            let got = read_at(&mem, &mut buf[..want], pos);
+            let got = mem.read_at(&mut buf[..want], pos);
             for table in tables_in(&buf[..got], &execs, writable) {
                 if !table.starts_functions(&exe) {
                     log::debug!(
@@ -288,11 +288,68 @@ pub fn scan(pid: u32, ino: u64, written_only: bool) -> Result<Vec<Table>> {
     Ok(tables)
 }
 
-/// Read as much of `buf` as the process has mapped at `pos`; an unreadable page ends the read.
-fn read_at(mem: &File, buf: &mut [u8], pos: u64) -> usize {
+/// Another process's memory, read with `process_vm_readv`. The kernel checks only ptrace access to the process
+/// (`CAP_SYS_PTRACE`), whereas opening `/proc/<pid>/mem` also takes the file's owner or `CAP_DAC_OVERRIDE`, which
+/// the chart does not grant: a process of another user could not be read.
+struct Memory(libc::pid_t);
+
+impl Memory {
+    /// The memory of `pid`; an error if its first region cannot be read (no ptrace access, or the process ended).
+    fn of(pid: u32, regions: &[(u64, u64, bool)]) -> Result<Self> {
+        let mem = Self(libc::pid_t::try_from(pid)?);
+        if let Some(&(start, ..)) = regions.first() {
+            mem.read(&mut [0u8; 1], start)
+                .context("process memory not readable")?;
+        }
+        Ok(mem)
+    }
+
+    /// One `process_vm_readv` call: the bytes it read at `pos`, which may stop early at an unmapped page.
+    fn read(&self, buf: &mut [u8], pos: u64) -> std::io::Result<usize> {
+        let local = libc::iovec {
+            iov_base: buf.as_mut_ptr().cast(),
+            iov_len: buf.len(),
+        };
+        let remote = libc::iovec {
+            iov_base: usize::try_from(pos).map_err(std::io::Error::other)? as *mut libc::c_void,
+            iov_len: buf.len(),
+        };
+        // SAFETY: `local` covers exactly `buf`, which lives across the call, and the kernel writes at most
+        // `iov_len` bytes to it. `remote` is an address in the other process, which the kernel checks.
+        let n =
+            unsafe { libc::process_vm_readv(self.0, &raw const local, 1, &raw const remote, 1, 0) };
+        usize::try_from(n).map_err(|_| std::io::Error::last_os_error())
+    }
+
+    /// Read as much of `buf` as the process has mapped at `pos`; an unreadable page ends the read. After a
+    /// failed read the next tries one page, so a fault later in a long read does not lose the bytes before it.
+    fn read_at(&self, buf: &mut [u8], pos: u64) -> usize {
+        let page = procfs::page_size();
+        let mut got = 0;
+        let mut page_only = false;
+        while got < buf.len() {
+            let at = pos + got as u64;
+            let rest = buf.len() - got;
+            let len = if page_only {
+                rest.min(usize::try_from(page - at % page).unwrap_or(rest))
+            } else {
+                rest
+            };
+            match self.read(&mut buf[got..got + len], at) {
+                Ok(n) if n > 0 => got += n,
+                _ if !page_only && len > 1 => page_only = true,
+                _ => break,
+            }
+        }
+        got
+    }
+}
+
+/// Read as much of `buf` as the file has at `pos`.
+fn read_at(file: &File, buf: &mut [u8], pos: u64) -> usize {
     let mut got = 0;
     while got < buf.len() {
-        match mem.read_at(&mut buf[got..], pos + got as u64) {
+        match file.read_at(&mut buf[got..], pos + got as u64) {
             Ok(n) if n > 0 => got += n,
             _ => break,
         }
@@ -306,6 +363,45 @@ mod tests {
     use procfs::FromBufRead;
 
     const EXECS: [ExecRange; 1] = [(0x40_0000, 0x50_0000, 0x1000)];
+
+    /// The end of a mapping of this process that is followed by unmapped memory.
+    fn end_before_a_gap() -> u64 {
+        let maps = Process::myself().and_then(|p| p.maps()).expect("own maps");
+        maps.0
+            .windows(2)
+            .find(|w| w[0].address.1 < w[1].address.0 && w[0].perms.contains(MMPermissions::READ))
+            .map(|w| w[0].address.1)
+            .expect("a gap after a readable mapping")
+    }
+
+    #[test]
+    fn memory_reads_a_process_and_stops_where_its_mapping_ends() {
+        let me = std::process::id();
+        let data: Vec<u8> = (0..=255).cycle().take(3 * 4096 + 5).collect();
+        let at = data.as_ptr() as u64;
+        let mem = Memory::of(me, &[(at, at + data.len() as u64, false)]).expect("own memory");
+        let mut buf = vec![0u8; data.len()];
+        assert_eq!(mem.read_at(&mut buf, at), data.len());
+        assert_eq!(buf, data);
+
+        // A read across the end of a mapping returns the bytes up to it, not nothing.
+        let end = end_before_a_gap();
+        let mut buf = vec![0u8; 3 * 4096];
+        assert_eq!(mem.read_at(&mut buf, end - 100), 100);
+        assert_eq!(mem.read_at(&mut buf, end), 0);
+    }
+
+    #[test]
+    fn memory_of_a_process_that_cannot_be_read_is_an_error() {
+        // Above any pid_max, so no such process.
+        let err = Memory::of(1 << 23, &[(0x40_0000, 0x40_1000, false)])
+            .err()
+            .expect("an error");
+        assert!(
+            format!("{err:#}").contains("process memory not readable"),
+            "{err:#}"
+        );
+    }
 
     fn boringssl(key_len: u8, pointers: [u64; 8]) -> Vec<u8> {
         let mut out = vec![key_len, 12, 16, 16, 0, 0, 0, 0];

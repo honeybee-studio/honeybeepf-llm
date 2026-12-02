@@ -45,3 +45,4 @@ Some tables are filled when the first connection uses their cipher, so a process
 | TCP kprobes | Once a table is found, every TCP send and receive on the node runs one map lookup. |
 | Function starts | On x86-64, a library built without both CET and frame pointers starts its functions otherwise, so its tables are skipped (debug log). |
 | Coverage metric | Pods of these programs still count as `tls="other"` in [coverage](coverage.md). |
+| A scan that cannot read a process | It is logged at info level (`AEAD scan of PID … not done: …`) and that process is not recorded. Before 0.7.0 the agent could not read a process of another user with the chart's capabilities, so Claude Code running as a non-root user was not recorded. |
