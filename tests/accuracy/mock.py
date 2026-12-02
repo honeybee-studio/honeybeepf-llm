@@ -81,6 +81,7 @@ def start(cases_file: Path, cert: Path, key: Path, port: int) -> Server:
     """Serves the recorded responses on 127.0.0.1:port from a background thread."""
     Handler.responses_by_case = {c["id"]: c for c in json.loads(cases_file.read_text())}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2  # as the providers' APIs
     context.load_cert_chain(cert, key)
     server = Server(("127.0.0.1", port), Handler)
     server.socket = context.wrap_socket(server.socket, server_side=True)
