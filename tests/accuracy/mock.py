@@ -80,8 +80,9 @@ class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
 
 
-def bind(port: int, wait: float = 10.0) -> Server:
-    """A server on 127.0.0.1:port; a server stopped just before, as by the CI smoke test, may hold it a moment."""
+def bind(port: int, wait: float = 70.0) -> Server:
+    """A server on 127.0.0.1:port. Connections a server stopped just before closed itself wait 60 s in TIME_WAIT,
+    and keep the port if that server did not set SO_REUSEADDR."""
     deadline = time.monotonic() + wait
     while True:
         try:
@@ -90,7 +91,7 @@ def bind(port: int, wait: float = 10.0) -> Server:
             if e.errno != errno.EADDRINUSE:
                 raise
             if time.monotonic() >= deadline:
-                holder = subprocess.run(["ss", "-ltnp", f"sport = :{port}"], capture_output=True, text=True, check=False)
+                holder = subprocess.run(["ss", "-tanp", f"sport = :{port}"], capture_output=True, text=True, check=False)
                 raise OSError(e.errno, f"port {port} stays in use: {holder.stdout.strip() or holder.stderr.strip()}") from e
             time.sleep(0.2)
 
