@@ -429,20 +429,47 @@ pub(crate) mod tests {
     pub(crate) struct RemovedExe(pub std::process::Child);
 
     impl RemovedExe {
+        /// Errors, naming what it saw, unless the child runs the copy and its `/proc/<pid>/exe` shows it removed.
         pub(crate) fn spawn(name: &str) -> std::io::Result<Self> {
+            use std::time::{Duration, Instant};
             let file = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
             std::fs::copy("/bin/sleep", &file)?;
-            let removed = Self(std::process::Command::new(&file).arg("30").spawn()?);
-            // spawn() can return before the child has exec'd: until then /proc/<pid>/exe is this test binary.
-            let link = format!("/proc/{}/exe", removed.0.id());
-            for _ in 0..200 {
-                if std::fs::read_link(&link).is_ok_and(|t| t == file) {
-                    break;
+            // Another test thread forking while the copy was open for writing holds that descriptor until its
+            // child execs; exec of the copy fails with ETXTBSY until then.
+            let mut tries = 0;
+            let child = loop {
+                match std::process::Command::new(&file).arg("30").spawn() {
+                    Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tries < 50 => {
+                        tries += 1;
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    spawned => break spawned?,
                 }
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
+            };
+            let mut removed = Self(child);
+            let link = format!("/proc/{}/exe", removed.0.id());
+            let deleted = format!("{} (deleted)", file.display());
+            // spawn() can return before the child's /proc/<pid>/exe names the copy; a loaded runner can take seconds.
+            let ran_copy =
+                |want: &str| std::fs::read_link(&link).is_ok_and(|t| t.as_os_str() == want);
+            let wait = |done: &dyn Fn() -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !done() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                done()
+            };
+            let started = wait(&|| ran_copy(&file.to_string_lossy()));
             std::fs::remove_file(&file)?;
-            Ok(removed)
+            if started && wait(&|| ran_copy(&deleted)) && removed.0.try_wait()?.is_none() {
+                return Ok(removed);
+            }
+            Err(std::io::Error::other(format!(
+                "the child of {} did not run it until it was removed: exe {:?}, exit {:?}",
+                file.display(),
+                std::fs::read_link(&link),
+                removed.0.try_wait()
+            )))
         }
     }
 
