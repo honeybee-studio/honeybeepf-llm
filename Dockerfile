@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     # and eBPF toolchain. If updating Rust or related dependencies, verify newer bpf-linker
     # versions work before changing this pin.
     cargo install bpf-linker --version 0.9.15 --locked && \
-    cargo install cargo-chef --locked
+    cargo install cargo-chef --version 0.1.78 --locked
 
 WORKDIR /app/honeybeepf-llm
 
@@ -46,7 +46,7 @@ RUN --mount=type=cache,id=cargo-registry-${TARGETARCH},target=/usr/local/cargo/r
     --mount=type=cache,id=target-${TARGETARCH},target=/app/honeybeepf-llm/target,sharing=locked \
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc && \
     TARGET_TRIPLE=$(case ${TARGETARCH} in "amd64") echo "x86_64-unknown-linux-gnu" ;; "arm64") echo "aarch64-unknown-linux-gnu" ;; esac) && \
-    cargo chef cook --release --features k8s --recipe-path recipe.json --package honeybeepf-llm --target $TARGET_TRIPLE
+    cargo chef cook --release --locked --features k8s --recipe-path recipe.json --package honeybeepf-llm --target $TARGET_TRIPLE
 
 COPY . /app
 
@@ -55,7 +55,7 @@ RUN --mount=type=cache,id=cargo-registry-${TARGETARCH},target=/usr/local/cargo/r
     --mount=type=cache,id=target-${TARGETARCH},target=/app/honeybeepf-llm/target,sharing=locked \
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc && \
     TARGET_TRIPLE=$(case ${TARGETARCH} in "amd64") echo "x86_64-unknown-linux-gnu" ;; "arm64") echo "aarch64-unknown-linux-gnu" ;; esac) && \
-    cargo build --release --features k8s --package honeybeepf-llm --target $TARGET_TRIPLE && \
+    cargo build --release --locked --features k8s --package honeybeepf-llm --target $TARGET_TRIPLE && \
     cp target/$TARGET_TRIPLE/release/honeybeepf-llm /app/honeybeepf-llm-bin
 
 # The agent links only glibc, libm and libgcc_s. This image holds those and CA certificates, rebuilt daily: no shell,
