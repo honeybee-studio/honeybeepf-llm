@@ -220,6 +220,7 @@ nav:
       - Experimental features: experimental.md
   - Operations:
       - Overhead benchmark: benchmark.md
+      - Accuracy check (recorded responses): accuracy.md
       - Security review: security-review.md
       - Troubleshooting: troubleshooting.md
       - FAQ: faq.md
