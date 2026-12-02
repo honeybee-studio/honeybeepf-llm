@@ -1,5 +1,6 @@
 """Runs every case through the agent: python3 -m tests.accuracy --agent <binary> (as root, on Linux)."""
 import argparse
+import importlib.util
 import os
 import subprocess
 import tempfile
@@ -64,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     config = parse(argv)
     if os.geteuid() != 0:
         raise SystemExit("run as root: the agent loads eBPF programs")
+    if "HTTP/2" in config.protocols and importlib.util.find_spec("h2") is None:
+        raise SystemExit("HTTP/2 cases need the h2 package (python3-h2); or pass --http 1.1")
     with tempfile.TemporaryDirectory(prefix="hb-accuracy-") as tmp:
         results = run(config, Path(tmp))
     config.out.mkdir(parents=True, exist_ok=True)

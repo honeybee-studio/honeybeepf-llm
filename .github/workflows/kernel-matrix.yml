@@ -153,6 +153,7 @@ jobs:
           # The smoke test, then every recorded provider response through the agent (tests/accuracy).
           cmd: >-
             bash /host/ci/smoke.sh &&
+            { apt-get update -qq >/dev/null 2>&1 || true; } &&
             apt-get install -y --no-install-recommends python3-h2 >/dev/null &&
             cd /host && python3 -m tests.accuracy --agent bin/honeybeepf-llm --out accuracy-results
 
