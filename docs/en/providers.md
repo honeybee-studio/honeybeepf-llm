@@ -3,7 +3,7 @@
 Four questions decide whether a call is recorded: which **provider** it goes to, which **runtime** makes it, which **protocol** carries it and which **kernel** the node runs.
 
 !!! info "What ✅ means"
-    The agent recorded exactly the expected token counts on Linux 7.0, against a local TLS mock of the provider's API called by curl and by the official Python and Node.js SDKs, with recorded real responses replayed as well. A blank cell was not checked.
+    The agent recorded exactly the expected token counts on Linux 7.0, against a local TLS mock of the provider's API called by curl and by the official Python and Node.js SDKs, with recorded real responses replayed as well; the [accuracy check](accuracy.md) replays those recorded responses in CI on every kernel. A blank cell was not checked.
 
 ## Providers
 

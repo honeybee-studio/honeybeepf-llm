@@ -29,6 +29,9 @@ jobs:
           bash ci/test-check-binary-provenance.sh
           bash ci/check-binary-provenance.sh
 
+      - name: Test the accuracy check's judge
+        run: python3 -m unittest tests.accuracy.test_judge
+
       - name: Install Rust toolchain (nightly)
         uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
         with:

@@ -56,6 +56,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_): pass
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain('/tmp/cert.pem', '/tmp/key.pem')
+# Its closed connections wait 60 s in TIME_WAIT; with reuse they do not keep the next server off port 443.
+socketserver.TCPServer.allow_reuse_address = True
 srv = socketserver.TCPServer(('127.0.0.1', 443), H)
 srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
 srv.serve_forever()
@@ -148,6 +150,7 @@ kill -KILL "$AGENT_PID" 2>/dev/null || true
 wait "$AGENT_PID" 2>/dev/null || true
 
 kill "$MOCK_PID" 2>/dev/null || true
+wait "$MOCK_PID" 2>/dev/null || true
 
 cat /tmp/boot.log
 sed -i -E 's/\x1b\[[0-9;]*m//g' /tmp/boot.log

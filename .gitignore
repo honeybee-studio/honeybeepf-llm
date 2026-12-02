@@ -78,3 +78,7 @@ __pycache__/
 
 # Superpowers docs
 docs/superpowers/
+
+# python3 -m tests.accuracy output
+accuracy-results/
+!tests/accuracy/cases.json
