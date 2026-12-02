@@ -1,3 +1,3 @@
 # Pins for the mock server image; `pip-compile --generate-hashes requirements-mock.in` writes requirements-mock.txt.
-fastapi==0.163.0
-uvicorn==0.54.0
+fastapi==0.165.0
+uvicorn==0.55.0

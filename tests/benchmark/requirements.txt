@@ -1,4 +1,4 @@
-fastapi>=0.163.0
-uvicorn>=0.32
-httpx>=0.28.1
-numpy>=2.5.4
+fastapi>=0.165.0
+uvicorn>=0.55.0
+httpx>=0.29.0
+numpy>=2.5.5
