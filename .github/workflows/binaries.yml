@@ -24,8 +24,6 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: read
-      # Keyless cosign signs each archive with the job's OIDC token.
-      id-token: write
     strategy:
       matrix:
         include:
@@ -57,7 +55,7 @@ jobs:
 
       - name: Build
         working-directory: honeybeepf-llm
-        run: cargo zigbuild --release -p honeybeepf-llm --target "$TARGET.2.28"
+        run: cargo zigbuild --locked --release -p honeybeepf-llm --target "$TARGET.2.28"
 
       - name: Check the glibc it needs
         run: |
@@ -75,19 +73,43 @@ jobs:
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 
-      - name: Install cosign
-        if: inputs.version != ''
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign
+    if: inputs.version != ''
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      # Keyless cosign signs each archive with this job's OIDC token. The build job, which runs the build
+      # tools and the crates' build scripts, gets no token.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: build-*
+          path: dist
+          merge-multiple: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign
-        if: inputs.version != ''
         run: |
-          name="honeybeepf-llm-$VERSION-linux-$ARCH.tar.gz"
-          cosign sign-blob --yes --bundle "dist/$name.sigstore.json" "dist/$name"
+          for archive in dist/*.tar.gz; do
+            cosign sign-blob --yes --bundle "$archive.sigstore.json" "$archive"
+          done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: binary-${{ matrix.arch }}
+          name: binary-signed
           path: |
             dist/*.tar.gz
             dist/*.sha256

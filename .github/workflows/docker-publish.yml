@@ -119,15 +119,15 @@ jobs:
 
       - name: Clippy agent and xtask
         working-directory: ./honeybeepf-llm
-        run: cargo +nightly clippy -p honeybeepf-llm -p xtask --features honeybeepf-llm/k8s --all-targets -- -D warnings -W clippy::too_many_lines
+        run: cargo +nightly clippy --locked -p honeybeepf-llm -p xtask --features honeybeepf-llm/k8s --all-targets -- -D warnings -W clippy::too_many_lines
 
       - name: Build userspace
         working-directory: ./honeybeepf-llm/honeybeepf-llm
-        run: cargo build --release
+        run: cargo build --release --locked
 
       - name: Test agent (k8s feature)
         working-directory: ./honeybeepf-llm
-        run: cargo +nightly test --features honeybeepf-llm/k8s
+        run: cargo +nightly test --locked --features honeybeepf-llm/k8s
 
   docker:
     name: Build and publish Docker image
