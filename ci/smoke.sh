@@ -147,7 +147,9 @@ done
 kill -KILL "$AGENT_PID" 2>/dev/null || true
 wait "$AGENT_PID" 2>/dev/null || true
 
+# Wait it out, so the next check can serve on port 443.
 kill "$MOCK_PID" 2>/dev/null || true
+wait "$MOCK_PID" 2>/dev/null || true
 
 cat /tmp/boot.log
 sed -i -E 's/\x1b\[[0-9;]*m//g' /tmp/boot.log

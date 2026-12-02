@@ -7,6 +7,7 @@ import re
 import socketserver
 import ssl
 import struct
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -86,8 +87,11 @@ def bind(port: int, wait: float = 10.0) -> Server:
         try:
             return Server(("127.0.0.1", port), Handler)
         except OSError as e:
-            if e.errno != errno.EADDRINUSE or time.monotonic() >= deadline:
+            if e.errno != errno.EADDRINUSE:
                 raise
+            if time.monotonic() >= deadline:
+                holder = subprocess.run(["ss", "-ltnp", f"sport = :{port}"], capture_output=True, text=True, check=False)
+                raise OSError(e.errno, f"port {port} stays in use: {holder.stdout.strip() or holder.stderr.strip()}") from e
             time.sleep(0.2)
 
 
