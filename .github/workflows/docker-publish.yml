@@ -255,9 +255,11 @@ jobs:
         run: cosign sign --yes "$REGISTRY/$IMAGE_NAME@$DIGEST"
 
       - name: Summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          echo "Images pushed:" >> $GITHUB_STEP_SUMMARY
-          echo "${{ steps.meta.outputs.tags }}" | sed 's/^/- /' >> $GITHUB_STEP_SUMMARY
+          echo "Images pushed:" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$TAGS" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
 
   # The chart is published only by release.yml, once per version tag.
   version:
