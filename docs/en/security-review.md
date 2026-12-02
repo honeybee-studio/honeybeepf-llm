@@ -69,7 +69,7 @@ Where in the code: the uprobe table in `honeybeepf-llm/honeybeepf-llm/src/probes
 | `BPF` | create the maps and load the programs |
 | `PERFMON` | attach uprobes, tracepoints and fentry, and read user memory |
 | `SYS_ADMIN` | the uprobe `perf_event_open`, which Ubuntu's 7.0 kernel refuses with `PERFMON` alone |
-| `SYS_PTRACE` | read other processes' `/proc/<pid>/root` and `/proc/<pid>/maps` to find their libssl; with the experimental AEAD scan on, also `/proc/<pid>/mem` of some processes ([Data handling](#3-data-handling)) |
+| `SYS_PTRACE` | read other processes' `/proc/<pid>/root` and `/proc/<pid>/maps` to find their libssl; with the experimental AEAD scan on, also the memory of some processes, through `process_vm_readv` ([Data handling](#3-data-handling)) |
 | `NET_ADMIN` | create the plaintext sockhash at start, even with plaintext off; kernels before 6.9 only |
 | `SYS_RESOURCE` | raise `RLIMIT_MEMLOCK`; kernels before 5.11 only |
 
@@ -130,7 +130,7 @@ No write verbs and no Secrets. The role is cluster-wide: the agent watches only 
 | | |
 |---|---|
 | Which processes | only those whose executable file has `BoringSSL` or `AWS-LC` in its `.rodata`, checked once per file by reading the file; with `BUILTIN_PROBES__LLM_AEAD_EXECUTABLES` (e.g. `claude,codex`), only executables of those names; with `builtinProbes.llm.namespaces`, only processes in the containers of those namespaces' pods (a new pod's process waits up to 30 s for the pod watcher, then is not read) |
-| Which memory | the executable's own mappings and the one zero-filled mapping right after them, read-only through `/proc/<pid>/mem`. Never the heap, stacks, libraries or other mappings. Rescans read only the pages of those mappings the process wrote (`/proc/<pid>/pagemap`) |
+| Which memory | the executable's own mappings and the one zero-filled mapping right after them, read-only through `process_vm_readv`, which needs ptrace access (`SYS_PTRACE`) but not the file permissions of `/proc/<pid>/mem`, so a process of any user is read without `DAC_OVERRIDE`. Never the heap, stacks, libraries or other mappings. Rescans read only the pages of those mappings the process wrote (`/proc/<pid>/pagemap`); for a process of another user that file is closed to the agent, so its rescans read the whole of those mappings |
 | How long | until a table filled at run time is found, once per executable file; its later processes are not read. Otherwise up to 20 scans per process over about 30 minutes |
 | Where probes go | only at a table's functions, and only if each starts, in the executable file, checked and attached through one open copy of `/proc/<pid>/exe` (so a process cannot swap the file in between), with `endbr64` or `push rbp; mov rbp, rsp` on x86-64, or on the 4-byte grid on arm64. So a forged or chance table cannot put a probe inside an instruction, which would break every process of that file |
 | Kept | the file offsets of the table's functions, logged. The bytes read are dropped |

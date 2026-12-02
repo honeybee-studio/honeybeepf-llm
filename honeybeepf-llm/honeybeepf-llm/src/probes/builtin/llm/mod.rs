@@ -610,8 +610,12 @@ impl AeadScans {
             // The first scan covers all data of the file, where a library keeps its constant tables;
             // later ones only what the process wrote.
             let started = Instant::now();
-            let Ok(tables) = aead::scan(p.pid, p.id.ino(), p.scans > 0) else {
-                continue;
+            let tables = match aead::scan(p.pid, p.id.ino(), p.scans > 0) {
+                Ok(tables) => tables,
+                Err(e) => {
+                    info!("AEAD scan of PID {} ({}) not done: {e:#}", p.pid, p.path);
+                    continue;
+                }
             };
             debug!(
                 "AEAD scan {} of PID {} ({}) took {:?}, {} tables",
