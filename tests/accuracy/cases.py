@@ -6,6 +6,14 @@ from pathlib import Path
 from .model import Case, Tokens
 
 CASES = Path(__file__).with_name("cases.json")
+READ_SIZE = 64 << 10
+
+
+def read_json(path: Path = CASES) -> list[dict]:
+    """The cases file as JSON, read in 64 KiB pieces: the host folder a CI kernel VM mounts returned corrupt
+    bytes for a single large read on RHEL 9 kernels."""
+    with path.open("rb") as f:
+        return json.loads(b"".join(iter(lambda: f.read(READ_SIZE), b"")))
 
 
 def parse_tokens(counts: str, cache: str) -> Tokens | None:
@@ -31,5 +39,5 @@ def load(path: Path = CASES) -> list[Case]:
             expect=parse_tokens(c["expect"], c["expect_cache"]),
             gap=c["gap"],
         )
-        for c in json.loads(path.read_text())
+        for c in read_json(path)
     ]

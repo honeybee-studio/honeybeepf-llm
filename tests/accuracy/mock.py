@@ -3,7 +3,6 @@ X-Accuracy-Case header, streaming one event per HTTP chunk as the provider did."
 import base64
 import errno
 import http.server
-import json
 import re
 import socketserver
 import ssl
@@ -11,6 +10,8 @@ import struct
 import threading
 import time
 from pathlib import Path
+
+from .cases import read_json
 
 CASE_HEADER = "X-Accuracy-Case"
 
@@ -92,7 +93,7 @@ def bind(port: int, wait: float = 10.0) -> Server:
 
 def start(cases_file: Path, cert: Path, key: Path, port: int) -> Server:
     """Serves the recorded responses on 127.0.0.1:port from a background thread."""
-    Handler.responses_by_case = {c["id"]: c for c in json.loads(cases_file.read_text())}
+    Handler.responses_by_case = {c["id"]: c for c in read_json(cases_file)}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2  # as the providers' APIs
     context.load_cert_chain(cert, key)
