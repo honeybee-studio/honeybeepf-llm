@@ -209,19 +209,19 @@ The agent is not a proxy, so a slow, crashed or detached agent never blocks a ca
 
 | | |
 |---|---|
-| GitHub Actions | pinned to full commit SHAs; Dependabot proposes minor and patch updates weekly |
-| Base images | build `rustlang/rust:nightly-trixie` and runtime `cgr.dev/chainguard/glibc-dynamic` (no shell or package manager; `USER 0:0` because it defaults to a non-root uid), pinned by digest, updated weekly by Dependabot. `bpf-linker` is pinned; apt packages and `cargo-chef` are not |
-| Dependencies | `cargo audit` on every `Cargo.toml`/`Cargo.lock` change and weekly on `main`; fails on a vulnerability advisory. No `cargo deny` |
-| Scanning | Trivy on every image CI builds, failing on a high or critical vulnerability that has a fix, and daily on `latest`, reported under Security; CodeQL (Rust, Python, Actions) through GitHub's default setup; OpenSSF Scorecard weekly, behind the README badge; secret scanning with push protection |
+| GitHub Actions | pinned to full commit SHAs; Dependabot proposes minor and patch updates monthly |
+| Base images | build `rustlang/rust:nightly-trixie` and runtime `cgr.dev/chainguard/glibc-dynamic` (no shell or package manager; `USER 0:0` because it defaults to a non-root uid), pinned by digest, updated monthly by Dependabot. `bpf-linker` and `cargo-chef` are pinned and every build uses the committed `Cargo.lock` (`--locked`); apt packages are not pinned |
+| Dependencies | `cargo audit` on every `Cargo.toml`/`Cargo.lock` change and weekly on `main`; fails on a vulnerability advisory. No `cargo deny`, and Dependabot proposes no routine Rust dependency updates |
+| Scanning | Trivy on every image the CI workflow builds (not on the separate release build), failing on a high or critical vulnerability that has a fix, and daily on `latest`, reported under Security; CodeQL (Rust, Python, Actions) through GitHub's default setup; OpenSSF Scorecard weekly, behind the README badge; secret scanning with push protection |
 | Workflow tokens | `contents: read` by default; image and chart jobs get `packages: write`, the release job `contents: write` |
 | Images | `ghcr.io/honeybee-studio/honeybeepf-llm`: `latest` and `sha-<commit>` from `main`, `X.Y.Z` and `X.Y` from release tags. The same repository holds `pr-<number>` images and a `buildcache` tag, so deploy a release tag or digest |
-| Signing | keyless cosign on every pushed image (with SBOM and provenance) and on the release chart, from 0.3.1. [Verify](verify.md) has the commands |
+| Signing | keyless cosign on every pushed image (with SBOM and provenance) and on the release chart, from 0.3.1, and on the release binaries. [Verify](verify.md) has the commands |
 | Binary files | `ci/check-binary-provenance.sh` requires a sha256 and a regeneration command for every binary fixture |
 
 <details markdown>
 <summary>Workflow token details</summary>
 
-The image-publish job in `docker-publish.yml` and the image and chart jobs in `release.yml` raise the token to `packages: write`, and the GitHub release job in `release.yml` to `contents: write`; only these jobs get `id-token: write` for signing. `build.yml` declares a `contents: write` release job that never runs today. Fork pull requests get a read-only token and cannot push images; pull requests from branches in the repository push a `pr-<number>` image and run with `packages: write`, so anyone who can push a branch could change the build cache, which the workflow writes only from `main`.
+The image-publish job in `docker-publish.yml` and the image and chart jobs in `release.yml` raise the token to `packages: write`, and the GitHub release job in `release.yml` to `contents: write`; These jobs and the binaries' sign job, which runs only for a release and builds nothing, get `id-token: write` for signing; the docs deploy and Scorecard jobs get it to publish to GitHub Pages and to the Scorecard API. Fork pull requests get a read-only token and cannot push images; pull requests from branches in the repository push a `pr-<number>` image and run with `packages: write`, so anyone who can push a branch could change the build cache, which the workflow writes only from `main`.
 
 </details>
 
