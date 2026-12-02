@@ -7,6 +7,7 @@ on:
       - '.github/workflows/kernel-matrix.yml'
       - 'ci/**'
       - 'honeybeepf-llm/**'
+      - 'tests/accuracy/**'
       # smoke.sh runs the agent with the chart's capabilities
       - 'charts/honeybeepf-llm/values.yaml'
   push:
@@ -15,6 +16,7 @@ on:
       - '.github/workflows/kernel-matrix.yml'
       - 'ci/**'
       - 'honeybeepf-llm/**'
+      - 'tests/accuracy/**'
       # smoke.sh runs the agent with the chart's capabilities
       - 'charts/honeybeepf-llm/values.yaml'
   workflow_dispatch:
@@ -148,7 +150,17 @@ jobs:
           image-version: ${{ matrix.kernel }}
           host-mount: ./
           install-dependencies: 'true'
-          cmd: bash /host/ci/smoke.sh
+          # The smoke test, then every recorded provider response through the agent (tests/accuracy).
+          cmd: bash /host/ci/smoke.sh && cd /host && python3 -m tests.accuracy --agent bin/honeybeepf-llm --out accuracy-results
+
+      - name: Accuracy results
+        if: always()
+        env:
+          KERNEL: ${{ matrix.kernel }}
+        run: |
+          if [ -f accuracy-results/report.md ]; then
+            { echo "### Accuracy on $KERNEL"; cat accuracy-results/report.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   matrix-arm64:
     name: lvh ${{ matrix.kernel }} (arm64)

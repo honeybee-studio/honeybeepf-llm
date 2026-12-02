@@ -5,3 +5,10 @@ This product is developed by the honeybee-studio Authors listed in the AUTHORS
 file and by contributors visible in the project git history.
 
 Project home: https://github.com/honeybee-studio/honeybeepf-llm
+
+tests/accuracy/cases.json contains HTTP requests and responses recorded in the test
+cassettes of OpenLLMetry (Copyright Traceloop, Apache License 2.0,
+https://github.com/traceloop/openllmetry) and OpenTelemetry Python Contrib
+(Copyright The OpenTelemetry Authors, Apache License 2.0,
+https://github.com/open-telemetry/opentelemetry-python-contrib). Each case names the
+cassette it came from.
