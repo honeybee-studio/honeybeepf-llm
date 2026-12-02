@@ -129,9 +129,53 @@ jobs:
         working-directory: ./honeybeepf-llm
         run: cargo +nightly test --locked --features honeybeepf-llm/k8s
 
+  # Code built into the image runs as root on this runner (the smoke test is privileged), so this job has no
+  # registry login and no write or signing token.
+  image-test:
+    name: Smoke-test and scan the image
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      BUILD_CACHE: type=registry,ref=ghcr.io/honeybee-studio/honeybeepf-llm:buildcache
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      # The agent's BPF programs are compiled by the image's toolchain, which the other jobs don't use.
+      - name: Build amd64 image for the smoke test
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: honeybeepf-llm:smoke
+          cache-from: ${{ env.BUILD_CACHE }}
+
+      - name: Smoke-test the image's BPF programs
+        run: bash ci/image-smoke.sh honeybeepf-llm:smoke
+
+      # Fails on a high or critical vulnerability that has a fix, so no image ships one an update would remove.
+      - name: Scan the image for fixable vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: honeybeepf-llm:smoke
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
   docker:
     name: Build and publish Docker image
-    needs: build-and-test
+    needs: image-test
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -177,31 +221,6 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             # Also publish short SHA tag on main merges
             type=sha,enable=${{ github.ref == 'refs/heads/main' }}
-
-      # The agent's BPF programs are compiled by the image's toolchain, which the other jobs don't use.
-      - name: Build amd64 image for the smoke test
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: ./Dockerfile
-          platforms: linux/amd64
-          load: true
-          tags: honeybeepf-llm:smoke
-          cache-from: ${{ env.BUILD_CACHE }}
-
-      - name: Smoke-test the image's BPF programs
-        run: bash ci/image-smoke.sh honeybeepf-llm:smoke
-
-      # Fails on a high or critical vulnerability that has a fix, so no image ships one an update would remove.
-      - name: Scan the image for fixable vulnerabilities
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: honeybeepf-llm:smoke
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-          format: table
 
       - name: Build and push
         id: build
@@ -259,3 +278,6 @@ jobs:
 
       - name: Test that the chart passes its ConfigMap keys by name
         run: bash ci/test-chart-env.sh
+
+      - name: Test that the chart runs the image by tag or digest
+        run: bash ci/test-chart-image.sh

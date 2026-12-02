@@ -5,6 +5,9 @@ image:
   repository: "ghcr.io/honeybee-studio/honeybeepf-llm"
   # Empty runs the image released with this chart (appVersion); "latest" with pullPolicy Always follows main.
   tag: ""
+  # Set by the release to the image it built, so the signed chart runs exactly that image; used only while
+  # tag is empty.
+  digest: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: [] 
 podAnnotations: {}
