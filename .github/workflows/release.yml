@@ -8,7 +8,8 @@ env:
   IMAGE: ghcr.io/honeybee-studio/honeybeepf-llm
   # Not oci://ghcr.io/honeybee-studio: helm pushes there as honeybeepf-llm:<version>, the image's own tag.
   CHART_REPO: oci://ghcr.io/honeybee-studio/charts
-  BUILD_CACHE: type=registry,ref=ghcr.io/honeybee-studio/honeybeepf-llm:buildcache
+  # Never the shared buildcache, which pull request runs can push to: only this run writes this cache.
+  RUN_CACHE: type=gha,scope=release-${{ github.run_id }}
 
 permissions:
   contents: read
@@ -74,15 +75,57 @@ jobs:
           free docker buildx imagetools inspect "$IMAGE:$VERSION"
           free helm show chart "$CHART_REPO/honeybeepf-llm" --version "$VERSION"
 
+  # The release image is tested before it is pushed. Code built into it runs as root on this runner (the smoke
+  # test is privileged), so this job has no registry login and no write or signing token.
+  image-test:
+    name: Smoke-test and scan the image
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Build amd64 image for the smoke test
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: honeybeepf-llm:smoke
+          cache-to: ${{ env.RUN_CACHE }},mode=max
+
+      - name: Smoke-test the image's BPF programs
+        run: bash ci/image-smoke.sh honeybeepf-llm:smoke
+
+      - name: Scan the image for fixable vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: honeybeepf-llm:smoke
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
   image:
     name: Push image
-    needs: version
+    needs: [version, image-test]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
       # Keyless cosign signing: the job's OIDC token is the signing identity.
       id-token: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -125,7 +168,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: ${{ env.BUILD_CACHE }}
+          # The amd64 layers the image-test job built and tested.
+          cache-from: ${{ env.RUN_CACHE }}
           provenance: mode=max
           sbom: true
 
@@ -147,11 +191,20 @@ jobs:
       id-token: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      DIGEST: ${{ needs.image.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The chart runs this release's image by digest, so its signature also covers the image and a later
+      # push to the X.Y.Z tag cannot change what the chart runs.
+      - name: Pin the image digest in the chart
+        run: |
+          values=charts/honeybeepf-llm/values.yaml
+          sed -i "s|^  digest: \"\"\r\$|  digest: \"$DIGEST\"\r|" "$values"
+          grep -q "^  digest: \"$DIGEST\"" "$values"
 
       - name: Log in to GitHub Container Registry
         env:

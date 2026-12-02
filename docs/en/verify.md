@@ -18,6 +18,8 @@ cosign verify ghcr.io/honeybee-studio/charts/honeybeepf-llm:$V \
 docker buildx imagetools inspect ghcr.io/honeybee-studio/honeybeepf-llm:$V --format '{{ json .SBOM }}'
 ```
 
+From 0.7.0 the release chart runs its image by digest (`image.digest`), so a verified chart also pins the image it runs; `helm template` shows `honeybeepf-llm:$V@sha256:…`. Setting `image.tag` runs that tag instead.
+
 ## Binaries
 
 From v0.4.0, each release archive has a `.sigstore.json` bundle next to it, signed by the binaries workflow that the release run calls:
