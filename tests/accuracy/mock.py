@@ -1,6 +1,7 @@
 """TLS mock of the providers' APIs: answers each request with the response recorded for the case named in its
 X-Accuracy-Case header, streaming one event per HTTP chunk as the provider did."""
 import base64
+import errno
 import http.server
 import json
 import re
@@ -77,13 +78,25 @@ class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
 
 
+def bind(port: int, wait: float = 10.0) -> Server:
+    """A server on 127.0.0.1:port; a server stopped just before, as by the CI smoke test, may hold it a moment."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return Server(("127.0.0.1", port), Handler)
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.2)
+
+
 def start(cases_file: Path, cert: Path, key: Path, port: int) -> Server:
     """Serves the recorded responses on 127.0.0.1:port from a background thread."""
     Handler.responses_by_case = {c["id"]: c for c in json.loads(cases_file.read_text())}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2  # as the providers' APIs
     context.load_cert_chain(cert, key)
-    server = Server(("127.0.0.1", port), Handler)
+    server = bind(port)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
