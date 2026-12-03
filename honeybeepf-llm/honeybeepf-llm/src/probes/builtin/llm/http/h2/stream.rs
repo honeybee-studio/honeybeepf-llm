@@ -9,6 +9,7 @@ use honeybeepf_llm_core::types::UsageInfo;
 
 use super::super::body::{BackgroundState, parse_response_json};
 use super::super::encoding;
+use super::super::eventstream::{EventStreamCursor, parse_event_stream_body};
 use super::super::json_ends::{Ends, array_tail_usage};
 use super::super::sse::{SseCursor, parse_sse_body};
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
@@ -30,11 +31,13 @@ const KEY_TAIL: usize = 15;
 enum Body {
     /// Unencoded SSE, read event by event so a long stream is not kept (reuses the HTTP/1.1 cursor).
     Streaming(SseCursor),
+    /// Unencoded AWS event stream (Bedrock's streaming APIs), read message by message the same way.
+    Events(EventStreamCursor),
     /// Everything else: gathered to the response's end, then parsed. `coding` empty means no content
-    /// coding; `sse` marks an encoded SSE body, so the decoded bytes go to the SSE parser.
+    /// coding; `framing` says how the decoded bytes are parsed.
     Buffered {
         coding: Vec<u8>,
-        sse: bool,
+        framing: Framing,
         buf: Vec<u8>,
         too_large: bool,
     },
@@ -42,11 +45,19 @@ enum Body {
     Ends(Ends),
 }
 
+/// How a buffered body's bytes are parsed once decoded.
+#[derive(Clone, Copy, PartialEq)]
+enum Framing {
+    Json,
+    Sse,
+    Events,
+}
+
 impl Body {
     fn plain_json() -> Self {
         Body::Buffered {
             coding: Vec::new(),
-            sse: false,
+            framing: Framing::Json,
             buf: Vec::new(),
             too_large: false,
         }
@@ -56,7 +67,7 @@ impl Body {
     fn dropped() -> Self {
         Body::Buffered {
             coding: Vec::new(),
-            sse: false,
+            framing: Framing::Json,
             buf: Vec::new(),
             too_large: true,
         }
@@ -229,6 +240,7 @@ impl H2Stream {
             Body::Buffered { buf, .. } => buf.len(),
             Body::Ends(ends) => ends.held(),
             Body::Streaming(cursor) => cursor.partial_len(),
+            Body::Events(cursor) => cursor.partial_len(),
         }
     }
 
@@ -245,18 +257,24 @@ impl H2Stream {
             return;
         }
         self.status = status;
-        let sse = content_type.is_some_and(|c| contains_pattern(c, b"text/event-stream"));
-        self.body = if !coding.is_empty() {
-            Body::Buffered {
+        let is = |pattern: &[u8]| content_type.is_some_and(|c| contains_pattern(c, pattern));
+        let framing = if is(b"text/event-stream") {
+            Framing::Sse
+        } else if is(b"application/vnd.amazon.eventstream") {
+            Framing::Events
+        } else {
+            Framing::Json
+        };
+        self.body = match framing {
+            _ if !coding.is_empty() => Body::Buffered {
                 coding: coding.to_vec(),
-                sse,
+                framing,
                 buf: Vec::new(),
                 too_large: false,
-            }
-        } else if sse {
-            Body::Streaming(SseCursor::default())
-        } else {
-            Body::plain_json()
+            },
+            Framing::Sse => Body::Streaming(SseCursor::default()),
+            Framing::Events => Body::Events(EventStreamCursor::default()),
+            Framing::Json => Body::plain_json(),
         };
     }
 
@@ -273,12 +291,12 @@ impl H2Stream {
             Body::Streaming(cursor) => {
                 let before = cursor.partial_len();
                 cursor.feed(bytes);
-                let after = cursor.partial_len();
-                if after <= MAX_RESPONSE_BUFFER_SIZE && after.saturating_sub(before) <= room {
-                    return after as isize - before as isize;
-                }
-                self.body = Body::dropped();
-                -(before as isize)
+                self.held_after_feed(before, room)
+            }
+            Body::Events(cursor) => {
+                let before = cursor.partial_len();
+                cursor.feed(bytes);
+                self.held_after_feed(before, room)
             }
             Body::Ends(ends) => {
                 let before = ends.held();
@@ -291,7 +309,7 @@ impl H2Stream {
             }
             Body::Buffered {
                 coding,
-                sse,
+                framing,
                 buf,
                 too_large,
             } => {
@@ -300,7 +318,7 @@ impl H2Stream {
                 }
                 if bytes.len() > room || buf.len() + bytes.len() > MAX_RESPONSE_BUFFER_SIZE {
                     let freed = buf.len() as isize;
-                    if coding.is_empty() && !*sse {
+                    if coding.is_empty() && *framing == Framing::Json {
                         let mut ends = Ends::new();
                         ends.keep(buf);
                         ends.keep(bytes);
@@ -317,6 +335,17 @@ impl H2Stream {
                 bytes.len() as isize
             }
         }
+    }
+
+    /// The change in held bytes after a streaming cursor read a DATA frame; an unfinished event that outgrows
+    /// the buffer limit or the connection's budget drops the body.
+    fn held_after_feed(&mut self, before: usize, room: usize) -> isize {
+        let after = self.held();
+        if after <= MAX_RESPONSE_BUFFER_SIZE && after.saturating_sub(before) <= room {
+            return after as isize - before as isize;
+        }
+        self.body = Body::dropped();
+        -(before as isize)
     }
 
     /// The usage once the response has ended, with where a background Responses call stands (a create's
@@ -336,10 +365,11 @@ impl H2Stream {
     pub(super) fn finish(&self) -> (Option<UsageInfo>, Option<BackgroundState>) {
         match &self.body {
             Body::Streaming(cursor) => sse_result(cursor.usage()),
+            Body::Events(cursor) => (cursor.usage(), None),
             Body::Ends(ends) => (ends.usage(), None),
             Body::Buffered {
                 coding,
-                sse,
+                framing,
                 buf,
                 too_large,
             } => {
@@ -358,8 +388,10 @@ impl H2Stream {
                         None => return (None, None),
                     }
                 };
-                if *sse {
-                    return sse_result(parse_sse_body(&body));
+                match framing {
+                    Framing::Sse => return sse_result(parse_sse_body(&body)),
+                    Framing::Events => return (parse_event_stream_body(&body), None),
+                    Framing::Json => {}
                 }
                 let text = String::from_utf8_lossy(&body);
                 let json = text.trim_start();
@@ -404,6 +436,36 @@ mod tests {
         s.response_headers(Some(200), content_type, coding);
         s.data(body, usize::MAX);
         s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens))
+    }
+
+    /// Bedrock's ConverseStream over HTTP/2: AWS event stream messages split across DATA frames at any byte,
+    /// usage in the last `metadata` event. Read as it streams, and also when the body is gzip-encoded.
+    #[test]
+    fn an_aws_event_stream_is_read_over_http2() {
+        use super::super::super::test_support::es_event;
+        let body = [
+            es_event("messageStart", r#"{"p":"abc","role":"assistant"}"#),
+            es_event("contentBlockDelta", r#"{"contentBlockIndex":0,"delta":{"text":"hi"},"p":"abcd"}"#),
+            es_event("messageStop", r#"{"p":"ab","stopReason":"end_turn"}"#),
+            es_event("metadata", r#"{"metrics":{"latencyMs":42},"usage":{"inputTokens":30,"outputTokens":9,"totalTokens":39}}"#),
+        ]
+        .concat();
+        let content_type = Some(&b"application/vnd.amazon.eventstream"[..]);
+        let mut s = H2Stream::open(Instant::now(), false);
+        s.response_headers(Some(200), content_type, b"");
+        for frame in body.chunks(7) {
+            s.data(frame, usize::MAX);
+        }
+        assert_eq!(s.held(), 0);
+        assert_eq!(
+            s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens)),
+            Some((30, 9))
+        );
+
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(&body).expect("gzip");
+        let gzipped = gz.finish().expect("gzip");
+        assert_eq!(usage(content_type, b"gzip", &gzipped), Some((30, 9)));
     }
 
     /// An SSE line not yet ended is held, so it counts against the connection's budget; one outgrowing it

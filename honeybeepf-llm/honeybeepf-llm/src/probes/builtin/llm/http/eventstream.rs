@@ -80,6 +80,11 @@ impl EventStreamCursor {
         }
     }
 
+    /// Bytes of a message not yet complete, held until the next read.
+    pub(super) fn partial_len(&self) -> usize {
+        self.partial.len()
+    }
+
     /// The merged usage once the last event was read; a failed stream is an error call.
     pub(super) fn usage(&self) -> Option<UsageInfo> {
         match self.progress {
