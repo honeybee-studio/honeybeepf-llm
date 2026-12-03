@@ -50,6 +50,7 @@ class Result:
     """A case, its record and verdict; a known gap fails only if it starts to pass."""
 
     case: Case
+    protocol: str  # "HTTP/1.1" or "HTTP/2"
     record: Record
     verdict: Verdict
 

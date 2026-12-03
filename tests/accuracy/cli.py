@@ -1,5 +1,6 @@
 """Runs every case through the agent: python3 -m tests.accuracy --agent <binary> (as root, on Linux)."""
 import argparse
+import importlib.util
 import os
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ class Config:
     cases: Path
     out: Path
     only: str
+    protocols: tuple[str, ...]
 
 
 def parse(argv: list[str] | None) -> Config:
@@ -26,8 +28,10 @@ def parse(argv: list[str] | None) -> Config:
     p.add_argument("--cases", type=Path, default=cases.CASES)
     p.add_argument("--out", type=Path, default=Path("accuracy-results"), help="directory for results.json and report.md")
     p.add_argument("--only", default="", help="run only the cases whose id contains this")
+    p.add_argument("--http", choices=["1.1", "2", "both"], default="both", help="HTTP version curl uses")
     a = p.parse_args(argv)
-    return Config(a.agent.resolve(), a.cases, a.out, a.only)
+    protocols = {"1.1": ("HTTP/1.1",), "2": ("HTTP/2",), "both": ("HTTP/1.1", "HTTP/2")}[a.http]
+    return Config(a.agent.resolve(), a.cases, a.out, a.only, protocols)
 
 
 def self_signed(workdir: Path) -> tuple[Path, Path]:
@@ -45,11 +49,12 @@ def run(config: Config, workdir: Path) -> list[Result]:
         if not agent.wait_ready():
             raise SystemExit(f"the agent did not attach its LLM probe; see {agent.log}")
         results = []
-        for case in (c for c in cases.load(config.cases) if config.only in c.id):
-            mark = agent.mark()
-            send(case, workdir)
-            rec = judge.record(agent.lines_since(mark))
-            results.append(Result(case, rec, judge.verdict(case, rec)))
+        for protocol in config.protocols:
+            for case in (c for c in cases.load(config.cases) if config.only in c.id):
+                mark = agent.mark()
+                send(case, workdir, http2=protocol == "HTTP/2")
+                rec = judge.record(agent.lines_since(mark))
+                results.append(Result(case, protocol, rec, judge.verdict(case, rec)))
         return results
     finally:
         agent.stop()
@@ -60,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     config = parse(argv)
     if os.geteuid() != 0:
         raise SystemExit("run as root: the agent loads eBPF programs")
+    if "HTTP/2" in config.protocols and importlib.util.find_spec("h2") is None:
+        raise SystemExit("HTTP/2 cases need the h2 package (python3-h2); or pass --http 1.1")
     with tempfile.TemporaryDirectory(prefix="hb-accuracy-") as tmp:
         results = run(config, Path(tmp))
     config.out.mkdir(parents=True, exist_ok=True)
