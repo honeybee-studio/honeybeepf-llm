@@ -1207,7 +1207,9 @@ fn a_rebuild_carries_active_totals_so_no_series_goes_backwards() -> Result<()> {
     record_llm_unparsed("capture_lost", job_pod(0).as_ref());
     let new = metrics().context("metrics installed")?;
     let window = Duration::from_secs(rotate::ACTIVE_WINDOW_SECS);
-    assert_eq!(old_metrics.budget.carry_over(&new, window), 2);
+    // Tests running at the same time record into the global metrics too, and their series carry over with
+    // this test's two; the per-pod totals below check that this test's series carried.
+    assert!(old_metrics.budget.carry_over(&new, window) >= 2);
 
     let (first_pods, _) = unparsed_by_pod(&first_reader)?;
     let (second_pods, _) = unparsed_by_pod(&second_reader)?;
