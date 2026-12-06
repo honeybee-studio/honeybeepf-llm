@@ -254,6 +254,19 @@ pub fn static_function_offsets<'n>(path: &str, names: &[&'n str]) -> Result<Hash
     let cache = ReadCache::new(std::fs::File::open(path)?);
     let budget = super::elf_budget::Budget::default();
     let obj = object::File::parse(budget.over(&cache))?;
+    // Reading the names one symbol at a time costs a read per name; most files that keep a `.symtab` list none
+    // of these, which one read of the string table shows.
+    let Some(strings) = obj.section_by_name(".strtab") else {
+        return Ok(HashMap::new());
+    };
+    let strings = strings.data()?;
+    let listed = |name: &str| {
+        let name = [name.as_bytes(), b"\0"].concat();
+        strings.windows(name.len()).any(|w| w == name)
+    };
+    if !names.iter().any(|n| listed(n)) {
+        return Ok(HashMap::new());
+    }
     Ok(function_offsets(&obj, obj.symbols(), names))
 }
 
