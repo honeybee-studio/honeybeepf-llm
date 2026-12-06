@@ -292,10 +292,9 @@ pub fn static_function_offsets<'n>(path: &str, names: &[&'n str]) -> Result<Hash
         {
             continue;
         }
-        let Some(name) = strings
-            .get(sym.st_name.get(LE) as usize..)
-            .and_then(|s| s.split(|&b| b == 0).next())
-            .and_then(|name| names.iter().find(|n| n.as_bytes() == name))
+        let Some(name) = names
+            .iter()
+            .find(|n| name_is(strings, sym.st_name.get(LE) as usize, n))
         else {
             continue;
         };
@@ -310,6 +309,15 @@ pub fn static_function_offsets<'n>(path: &str, names: &[&'n str]) -> Result<Hash
         }
     }
     Ok(offsets)
+}
+
+/// Whether the string at `at` in a string table is `name`: only its bytes and the NUL after them are read, so a
+/// table without NULs costs no more per symbol.
+fn name_is(strings: &[u8], at: usize, name: &str) -> bool {
+    let name = name.as_bytes();
+    strings
+        .get(at..)
+        .is_some_and(|s| s.starts_with(name) && s.get(name.len()) == Some(&0))
 }
 
 fn function_offsets<'d, 'n, O, S>(
@@ -618,6 +626,29 @@ pub(crate) mod tests {
         );
         assert!(!offsets.contains_key("hb_no_such_fn"));
         Ok(())
+    }
+
+    /// A name is read up to its own length: a table with no NUL costs a short compare per symbol, not a scan.
+    #[test]
+    fn a_string_table_name_is_read_up_to_its_length() {
+        let table = b"\0SSL_read\0SSL_write_ex\0";
+        assert!(name_is(table, 1, "SSL_read"));
+        assert!(
+            !name_is(table, 10, "SSL_write"),
+            "SSL_write_ex is not SSL_write"
+        );
+        assert!(name_is(table, 10, "SSL_write_ex"));
+        assert!(!name_is(table, 100, "SSL_read"), "past the end");
+        let no_nul = vec![b'A'; 64 << 20];
+        let started = std::time::Instant::now();
+        for _ in 0..100_000 {
+            assert!(!name_is(&no_nul, 0, "SSL_read"));
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     /// Absolute symlinks and `..` stay inside the root, like the container's loader saw them.
