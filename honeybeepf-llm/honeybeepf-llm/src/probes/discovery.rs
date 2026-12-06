@@ -248,26 +248,68 @@ pub fn exported_function_offsets<'n>(
     Ok(function_offsets(&obj, obj.dynamic_symbols(), names))
 }
 
+/// Longest `.symtab` or `.strtab` read; a larger table, as in a crafted file, is not read.
+const MAX_SYMBOL_TABLE: u64 = 64 << 20;
+
 /// File offsets of the functions in `names` listed in the `.symtab` of the ELF file at `path`, which a
 /// program that links a library statically but is not stripped keeps without exporting them.
 pub fn static_function_offsets<'n>(path: &str, names: &[&'n str]) -> Result<HashMap<&'n str, u64>> {
+    use object::{
+        LittleEndian as LE, SectionIndex,
+        elf::{SHN_LORESERVE, SHN_UNDEF, STT_FUNC, STT_GNU_IFUNC, Sym64},
+    };
+
     let cache = ReadCache::new(std::fs::File::open(path)?);
     let budget = super::elf_budget::Budget::default();
     let obj = object::File::parse(budget.over(&cache))?;
-    // Reading the names one symbol at a time costs a read per name; most files that keep a `.symtab` list none
-    // of these, which one read of the string table shows.
-    let Some(strings) = obj.section_by_name(".strtab") else {
+    let (Some(symtab), Some(strtab)) = (
+        obj.section_by_name(".symtab"),
+        obj.section_by_name(".strtab"),
+    ) else {
         return Ok(HashMap::new());
     };
-    let strings = strings.data()?;
-    let listed = |name: &str| {
-        let name = [name.as_bytes(), b"\0"].concat();
-        strings.windows(name.len()).any(|w| w == name)
-    };
-    if !names.iter().any(|n| listed(n)) {
+    if !obj.is_64()
+        || !obj.is_little_endian()
+        || symtab.size().max(strtab.size()) > MAX_SYMBOL_TABLE
+    {
         return Ok(HashMap::new());
     }
-    Ok(function_offsets(&obj, obj.symbols(), names))
+    // Each table in one read: going through the object crate reads every name on its own.
+    let strings = strtab.data()?;
+    // Most files that keep a `.symtab` list none of these, which one pass over the names shows.
+    if !strings
+        .split(|&b| b == 0)
+        .any(|name| names.iter().any(|n| n.as_bytes() == name))
+    {
+        return Ok(HashMap::new());
+    }
+    let symbols: &[Sym64<LE>] = object::pod::slice_from_all_bytes(symtab.data()?)
+        .map_err(|()| anyhow::anyhow!("{path}: .symtab is not a whole number of entries"))?;
+    let mut offsets = HashMap::new();
+    for sym in symbols {
+        let (kind, index) = (sym.st_info & 0xf, sym.st_shndx.get(LE));
+        if !matches!(kind, STT_FUNC | STT_GNU_IFUNC) || index == SHN_UNDEF || index >= SHN_LORESERVE
+        {
+            continue;
+        }
+        let Some(name) = strings
+            .get(sym.st_name.get(LE) as usize..)
+            .and_then(|s| s.split(|&b| b == 0).next())
+            .and_then(|name| names.iter().find(|n| n.as_bytes() == name))
+        else {
+            continue;
+        };
+        let Ok(section) = obj.section_by_index(SectionIndex(index.into())) else {
+            continue;
+        };
+        if let (Some((file_offset, _)), Some(rel)) = (
+            section.file_range(),
+            sym.st_value.get(LE).checked_sub(section.address()),
+        ) {
+            offsets.entry(*name).or_insert(file_offset + rel);
+        }
+    }
+    Ok(offsets)
 }
 
 fn function_offsets<'d, 'n, O, S>(
