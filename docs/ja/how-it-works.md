@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e681d7d51419 -->
+<!-- translated from docs/en/how-it-works.md, git blob 782615e097fe -->
 
 # 仕組み { #how-it-works }
 
@@ -17,6 +17,7 @@ LLM プロバイダーを呼び出すアプリは、リクエストを平文の�
 |---|---|
 | 共有ライブラリの `libssl.so` をマップしている (Python、ディストリビューションのパッケージの Node.js、curl) | そのライブラリ内の `SSL_read`、`SSL_write` と、それぞれの `_ex` 版 |
 | 共有ライブラリの `libgnutls.so` をマップしている (GnuTLS を使うプログラム) | そのライブラリ内の `gnutls_record_send`、`gnutls_record_recv` |
+| netty-tcnative をマップしている (Netty 上の Java: Azure SDK、gRPC。ファイル削除後も含む) | シンボルテーブルにある `SSL_read`、`SSL_write` (ライブラリの読み込みから 10 秒以内) |
 | OpenSSL が実行ファイルに組み込まれている (公式の Node.js バイナリー、uv がインストールした Python) | 実行ファイル内の同じ関数 (エクスポートされたもの、またはシンボルテーブルにあるもの) |
 | Go 1.20 以降の実行ファイル | `crypto/tls` の `(*Conn).Write`、`Read`、および `Read` の各 return。Go の関数テーブルから見つけるため、strip されたバイナリーにも対応します |
 

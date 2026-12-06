@@ -12,7 +12,7 @@ use regex::Regex;
 
 use crate::k8s::{PodInfo, UNATTRIBUTED};
 use crate::probes::IdentityResolver;
-use crate::probes::discovery::{FileId, get_process_exe, resolve_host_path};
+use crate::probes::discovery::{DELETED, FileId, get_process_exe, resolve_host_path};
 use crate::probes::pinned::Pinned;
 
 /// How often every process on the node is classified again.
@@ -21,9 +21,9 @@ const SCAN_INTERVAL_SECS: u64 = 60;
 /// What the probes can do with one process's TLS, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Tls {
-    /// Maps a libssl or libgnutls, or runs an executable, the probes are attached to.
+    /// Maps a libssl, libgnutls or netty-tcnative, or runs an executable, the probes are attached to.
     Hooked,
-    /// Maps a libssl or libgnutls the probes are not attached to (attach failed, or not seen yet).
+    /// Maps a libssl, libgnutls or netty-tcnative the probes are not attached to (attach failed, or not seen yet).
     OpensslNotHooked,
     /// A Go executable the probes are not attached to (Go before 1.20, or no crypto/tls).
     Go,
@@ -84,7 +84,7 @@ fn scan(
     resolver: &IdentityResolver,
     go_exes: &mut HashMap<FileId, bool>,
 ) -> Coverage {
-    let ssl = Regex::new(r"^lib(ssl|gnutls)\.so").expect("static regex");
+    let ssl = Regex::new(r"^lib(ssl|gnutls)\.so|netty_tcnative").expect("static regex");
     let mut pods: HashMap<String, (Arc<PodInfo>, Tls)> = HashMap::new();
     let Ok(procs) = procfs::process::all_processes() else {
         return Coverage::new();
@@ -143,7 +143,13 @@ fn classify(
             continue;
         };
         if ssl.is_match(name) {
-            let host = resolve_host_path(process.pid, &path);
+            // A deleted library (netty-tcnative) still opens through its mapping.
+            let host = if path.to_string_lossy().ends_with(DELETED) {
+                let (start, end) = map.address;
+                format!("/proc/{}/map_files/{start:x}-{end:x}", process.pid).into()
+            } else {
+                resolve_host_path(process.pid, &path)
+            };
             if identity(&host.to_string_lossy()).is_some_and(|id| attached.contains(&id)) {
                 return Tls::Hooked;
             }

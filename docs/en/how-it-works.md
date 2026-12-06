@@ -12,6 +12,7 @@ The agent runs as a DaemonSet, one pod per node. It looks at every process on it
 |---|---|
 | maps a shared `libssl.so` (Python, Node.js from distro packages, curl) | `SSL_read`, `SSL_write` and their `_ex` variants in that library |
 | maps a shared `libgnutls.so` (programs linked to GnuTLS) | `gnutls_record_send`, `gnutls_record_recv` in that library |
+| maps netty-tcnative (Java on Netty: the Azure SDK, gRPC), even after deleting its file | `SSL_read`, `SSL_write` found in its symbol table, within 10 s of the library loading |
 | has OpenSSL built into its executable (the official Node.js binaries, Python that uv installs) | the same functions in the executable, exported or listed in its symbol table |
 | is a Go 1.20+ executable | `crypto/tls` `(*Conn).Write`, `Read` and each return of `Read`, found from the Go function table, stripped binaries included |
 

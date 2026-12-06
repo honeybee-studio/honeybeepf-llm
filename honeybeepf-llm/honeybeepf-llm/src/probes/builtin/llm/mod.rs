@@ -19,6 +19,7 @@ use anyhow::{Context, Result, bail};
 use aya::{
     Ebpf,
     maps::{HashMap as BpfHashMap, MapData, PerCpuArray},
+    programs::uprobe::UProbeLinkId,
 };
 use background::BackgroundCalls;
 use conn_filter::ConnFilter;
@@ -35,8 +36,8 @@ use crate::probes::{
     DynamicProbe, IdentityResolver, Probe, ProcessInfo, TracepointConfig, attach_kprobe,
     attach_tracepoint, attach_uprobe, detach_uprobe,
     discovery::{
-        FileId, exe_link_target, exported_function_offsets, find_libraries_all,
-        find_process_executables, static_function_offsets,
+        DELETED, FileId, exe_link_target, exported_function_offsets, find_libraries_all,
+        find_process_executables, resolve_host_path, static_function_offsets,
     },
     load_uprobe,
     pinned::Pinned,
@@ -150,6 +151,21 @@ const AEAD_DENSE_SCANS: u32 = 8;
 const AEAD_SETTLE: Duration = Duration::from_millis(100);
 /// Processes waiting for a scan; a burst of short-lived processes beyond it is not scanned.
 const AEAD_PENDING: usize = 64;
+/// How often a JVM's mappings are read for a netty-tcnative it loads at its first TLS connection, which may
+/// come long after it started.
+const JVM_RECHECK: Duration = Duration::from_secs(10);
+/// JVMs watched at once; one beyond it is not.
+const JVM_WATCH_MAX: usize = 4096;
+/// JVMs watched per cgroup (a pod's container), so that no pod takes every slot.
+const JVM_WATCH_PER_GROUP: usize = 32;
+/// netty-tcnative mappings resolved per JVM check.
+const TCNATIVE_MAPS_MAX: usize = 8;
+/// Most connections followed at once, and per process once many are followed; the bytes of another one are
+/// dropped. A process can forge any number of its own connections (SSL objects), and one process must neither
+/// grow the map without end nor keep other processes' new connections out.
+const MAX_STREAMS: usize = 65_536;
+const BUSY_STREAMS: usize = 8_192;
+const MAX_STREAMS_PER_PROCESS: usize = 1_024;
 /// How long a process outside the namespace scope waits for its pod to join it before it is dropped.
 const SCOPE_WAIT: Duration = Duration::from_secs(30);
 
@@ -174,18 +190,40 @@ const GNUTLS_FUNCTIONS: [(&str, &str); 3] = [
     ("gnutls_deinit", "SSL_free"),
 ];
 
-/// Whether the file at `path` is a GnuTLS library, by its name.
-fn is_gnutls(path: &str) -> bool {
-    std::path::Path::new(path)
-        .file_name()
-        .and_then(|f| f.to_str())
-        .is_some_and(|f| f.starts_with("libgnutls.so"))
+/// A TLS library a process maps, told apart by its file name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TlsLibrary {
+    OpenSsl,
+    GnuTls,
+    /// The BoringSSL that Netty unpacks and loads (netty-tcnative, also shaded in gRPC): its SSL functions
+    /// are only in `.symtab`, and the file is often deleted once loaded.
+    Tcnative,
+}
+
+/// The TLS library at `path`, by its name; a deleted library reached through `/proc/<pid>/map_files` is
+/// named by that link's target.
+fn tls_library(path: &str) -> Option<TlsLibrary> {
+    let target = path
+        .contains("/map_files/")
+        .then(|| std::fs::read_link(path).ok())
+        .flatten();
+    let path = target.as_deref().unwrap_or(std::path::Path::new(path));
+    let name = path.file_name()?.to_str()?;
+    if name.starts_with("libssl.so") {
+        Some(TlsLibrary::OpenSsl)
+    } else if name.starts_with("libgnutls.so") {
+        Some(TlsLibrary::GnuTls)
+    } else if name.contains("netty_tcnative") {
+        Some(TlsLibrary::Tcnative)
+    } else {
+        None
+    }
 }
 
 /// Attach the SSL probes to `libssl_path`; `Ok(false)` if it does not export SSL_read and SSL_write.
 pub fn attach_probes_to_path(bpf: &mut Ebpf, libssl_path: &str) -> Result<bool> {
     let offsets = exported_function_offsets(libssl_path, &PROBED_FUNCTIONS)?;
-    attach_ssl_probes(bpf, libssl_path, &offsets)
+    Ok(attach_ssl_probes(bpf, libssl_path, &offsets)?.is_some())
 }
 
 /// Attach the SSL probes to the GnuTLS functions of `path`; `Ok(false)` if it does not export them.
@@ -196,27 +234,42 @@ fn attach_gnutls(bpf: &mut Ebpf, path: &str) -> Result<bool> {
         .iter()
         .filter_map(|(gnutls, ssl)| Some((*ssl, *found.get(gnutls)?)))
         .collect();
-    attach_ssl_probes(bpf, path, &offsets)
+    Ok(attach_ssl_probes(bpf, path, &offsets)?.is_some())
+}
+
+/// Attach the SSL probes to netty-tcnative, by its exported functions or else its `.symtab`: the links, kept so
+/// they can come off when its JVMs are gone.
+fn attach_tcnative(bpf: &mut Ebpf, path: &str) -> Result<Option<Vec<ProbeLink>>> {
+    let exported = exported_function_offsets(path, &PROBED_FUNCTIONS)?;
+    if let Some(links) = attach_ssl_probes(bpf, path, &exported)? {
+        return Ok(Some(links));
+    }
+    let listed = static_function_offsets(path, &PROBED_FUNCTIONS)?;
+    attach_ssl_probes(bpf, path, &listed)
 }
 
 /// Attach the SSL probes to an executable with OpenSSL linked in but not exported, found by its `.symtab`
 /// (Python builds of python-build-standalone, as uv installs); `Ok(false)` if it lists no SSL_read and SSL_write.
 fn attach_static_openssl(bpf: &mut Ebpf, path: &str) -> Result<bool> {
     let offsets = static_function_offsets(path, &PROBED_FUNCTIONS)?;
-    attach_ssl_probes(bpf, path, &offsets)
+    Ok(attach_ssl_probes(bpf, path, &offsets)?.is_some())
 }
 
+/// A program and the uprobe link it holds on a file.
+type ProbeLink = (&'static str, UProbeLinkId);
+
+/// Attach the SSL probes at `offsets` in `libssl_path`: the links, or `None` without SSL_read and SSL_write.
 fn attach_ssl_probes(
     bpf: &mut Ebpf,
     libssl_path: &str,
     offsets: &HashMap<&str, u64>,
-) -> Result<bool> {
+) -> Result<Option<Vec<ProbeLink>>> {
     let Some(required) = REQUIRED_PROBES
         .iter()
         .map(|&(enter, exit, func)| offsets.get(func).map(|&off| (enter, exit, func, off)))
         .collect::<Option<Vec<_>>>()
     else {
-        return Ok(false);
+        return Ok(None);
     };
 
     // Roll back on failure so a retry on the same file doesn't stack duplicate probes.
@@ -241,24 +294,29 @@ fn attach_ssl_probes(
         let Some(&offset) = offsets.get(func) else {
             continue;
         };
-        if let Ok(link) = attach_uprobe(bpf, enter, func, libssl_path, offset)
-            && attach_uprobe(bpf, exit, func, libssl_path, offset).is_err()
-        {
-            let _ = detach_uprobe(bpf, enter, link);
+        let Ok(link) = attach_uprobe(bpf, enter, func, libssl_path, offset) else {
+            continue;
+        };
+        match attach_uprobe(bpf, exit, func, libssl_path, offset) {
+            Ok(exit_link) => attached.extend([(enter, link), (exit, exit_link)]),
+            Err(_) => {
+                let _ = detach_uprobe(bpf, enter, link);
+            }
         }
     }
 
     // Without it a connection's stream is only dropped after CONNECTION_RETENTION_SECS idle.
     let (prog, func) = CLOSE_PROBE;
-    if let Err(e) = offsets
+    match offsets
         .get(func)
         .context("not exported")
         .and_then(|&offset| attach_uprobe(bpf, prog, func, libssl_path, offset))
     {
-        warn!("{func} not probed in {libssl_path}: {e}");
+        Ok(link) => attached.push((prog, link)),
+        Err(e) => warn!("{func} not probed in {libssl_path}: {e}"),
     }
 
-    Ok(true)
+    Ok(Some(attached))
 }
 
 /// Attach the Go `crypto/tls` probes to the Go executable at `path`: `Ok(None)` if it has no
@@ -344,6 +402,18 @@ pub struct LlmProbe {
     executables: bool,
     /// Set when executables are also scanned for the AEAD tables of a built-in BoringSSL or aws-lc.
     aead: Option<Mutex<AeadScans>>,
+    /// JVMs by PID, with when their mappings are next read for a netty-tcnative.
+    jvms: Mutex<HashMap<u32, Instant>>,
+    /// The cgroup of each watched JVM, for the per-pod limit.
+    jvm_groups: Mutex<HashMap<u32, String>>,
+    /// Each netty-tcnative file probed, with its probes and the JVMs that map it. Netty unpacks a file of its own
+    /// for each JVM, so its probes come off when those JVMs are gone; else probes and deleted files pile up.
+    tcnative: Mutex<HashMap<FileId, TcnativeProbes>>,
+}
+
+struct TcnativeProbes {
+    links: Vec<ProbeLink>,
+    jvms: HashSet<u32>,
 }
 
 /// A process whose executable no SSL or Go probe fits, scanned until its AEAD tables show.
@@ -430,6 +500,175 @@ impl LlmProbe {
                     ..AeadScans::default()
                 })
             }),
+            jvms: Mutex::new(HashMap::new()),
+            jvm_groups: Mutex::new(HashMap::new()),
+            tcnative: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Watch `pid` for a netty-tcnative if it runs a JVM.
+    fn watch_jvm(&self, pid: u32, libs: &HashSet<String>) {
+        let jvm = libs.iter().any(|p| {
+            std::path::Path::new(p)
+                .file_name()
+                .and_then(|f| f.to_str())
+                .is_some_and(|f| f.starts_with("libjvm.so"))
+        });
+        if jvm {
+            self.admit_jvm(pid, Instant::now());
+        }
+    }
+
+    /// Watch `pid` unless all slots, or its cgroup's share of them, are taken.
+    fn admit_jvm(&self, pid: u32, now: Instant) {
+        let mut jvms = self
+            .jvms
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if jvms.contains_key(&pid) || jvms.len() >= JVM_WATCH_MAX {
+            return;
+        }
+        let group = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+        let mut groups = self
+            .jvm_groups
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if groups.values().filter(|g| **g == group).count() < JVM_WATCH_PER_GROUP {
+            groups.insert(pid, group);
+            jvms.insert(pid, now);
+        }
+    }
+
+    /// Watch the JVMs already running, whose netty-tcnative may be loaded or deleted by now.
+    fn watch_running_jvms(&self) {
+        let Ok(procs) = procfs::process::all_processes() else {
+            return;
+        };
+        let now = Instant::now();
+        for process in procs.flatten() {
+            let jvm = std::fs::read_to_string(format!("/proc/{}/maps", process.pid))
+                .is_ok_and(|maps| maps.contains("/libjvm.so"));
+            if jvm {
+                self.admit_jvm(process.pid as u32, now);
+            }
+        }
+    }
+
+    /// Read the mappings of the JVMs due for it and attach to a netty-tcnative they loaded. A JVM stays
+    /// watched until it exits, as gRPC and Netty can each load their own copy.
+    fn check_jvms(&self, bpf: &mut Ebpf) {
+        let now = Instant::now();
+        let (due, alive): (Vec<u32>, HashSet<u32>) = {
+            let mut jvms = self
+                .jvms
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            jvms.retain(|pid, _| std::path::Path::new(&format!("/proc/{pid}")).exists());
+            self.jvm_groups
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .retain(|pid, _| jvms.contains_key(pid));
+            let due = jvms
+                .iter()
+                .filter(|&(_, &next)| next <= now)
+                .map(|(&pid, _)| pid)
+                .collect();
+            (due, jvms.keys().copied().collect())
+        };
+        self.release_tcnative(bpf, &alive);
+        for pid in due {
+            let tcnative = tcnative_mappings(pid);
+            if !tcnative.is_empty() {
+                let paths: Vec<&String> = tcnative.iter().collect();
+                self.attach_tcnative_of(bpf, pid, &paths);
+            }
+            self.jvms
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(pid, now + JVM_RECHECK);
+        }
+    }
+
+    /// Attach to the netty-tcnative files `pid` maps, and note that it maps them.
+    fn attach_tcnative_of(&self, bpf: &mut Ebpf, pid: u32, paths: &[&String]) {
+        {
+            let mut probed = self
+                .tcnative
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for id in paths.iter().filter_map(|p| Pinned::open(p).ok()?.id()) {
+                if let Some(entry) = probed.get_mut(&id) {
+                    entry.jvms.insert(pid);
+                }
+            }
+        }
+        let mut links = HashMap::new();
+        let results = attach_new_files(&self.known_targets, paths.iter().copied(), |path, id| {
+            let found = attach_tcnative(bpf, path)?;
+            let attached = found.is_some();
+            if let Some(found) = found {
+                links.insert(id, found);
+            }
+            Ok(attached)
+        });
+        {
+            let mut probed = self
+                .tcnative
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut attached = self
+                .attached
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for (id, links) in links {
+                attached.insert(id);
+                probed.insert(
+                    id,
+                    TcnativeProbes {
+                        links,
+                        jvms: HashSet::from([pid]),
+                    },
+                );
+            }
+        }
+        log_libraries(results, pid);
+    }
+
+    /// Take off the probes of each netty-tcnative file no live JVM maps any more, so the kernel can free it.
+    fn release_tcnative(&self, bpf: &mut Ebpf, alive: &HashSet<u32>) {
+        let released: Vec<(FileId, TcnativeProbes)> = {
+            let mut probed = self
+                .tcnative
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for entry in probed.values_mut() {
+                entry.jvms.retain(|pid| alive.contains(pid));
+            }
+            probed.extract_if(|_, e| e.jvms.is_empty()).collect()
+        };
+        for (id, entry) in released {
+            let mut detached = true;
+            for (prog, link) in entry.links {
+                if let Err(e) = detach_uprobe(bpf, prog, link) {
+                    warn!("{prog} not detached from a netty-tcnative file: {e:#}");
+                    detached = false;
+                }
+            }
+            // A file whose probes did not all come off stays known, so it is never probed twice.
+            let sets = if detached {
+                vec![&self.known_targets, &self.attached]
+            } else {
+                vec![&self.attached]
+            };
+            for set in sets {
+                set.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&id);
+            }
+            debug!(
+                "Probes taken off a netty-tcnative file whose JVMs exited (inode {})",
+                id.ino()
+            );
         }
     }
 
@@ -476,7 +715,15 @@ impl LlmProbe {
         I: IntoIterator<Item = &'a String> + Clone,
     {
         // Told apart by name: the file the attach reads is opened under another path.
-        let (gnutls, openssl): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| is_gnutls(p));
+        let of = |kind| {
+            paths
+                .clone()
+                .into_iter()
+                .filter(move |p| tls_library(p).unwrap_or(TlsLibrary::OpenSsl) == kind)
+                .collect::<Vec<_>>()
+        };
+        // netty-tcnative is left to the JVM watch, which also takes its probes off.
+        let (openssl, gnutls) = (of(TlsLibrary::OpenSsl), of(TlsLibrary::GnuTls));
         let mut results = attach_new_files(&self.known_targets, openssl, |path, _| {
             attach_probes_to_path(bpf, path)
         });
@@ -572,6 +819,55 @@ where
         out.push((path, id, result));
     }
     out
+}
+
+/// Paths to the netty-tcnative files `pid` maps, at most `TCNATIVE_MAPS_MAX`: only the mappings of that name are
+/// resolved, so a process with many mappings costs one read of its maps. A deleted file is reached through
+/// `/proc/<pid>/map_files`.
+fn tcnative_mappings(pid: u32) -> Vec<String> {
+    let Ok(maps) = std::fs::read_to_string(format!("/proc/{pid}/maps")) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<String> = Vec::new();
+    // Counted before any path is resolved, so a process naming many mappings costs no more.
+    for line in maps
+        .lines()
+        .filter(|l| l.contains("netty_tcnative"))
+        .take(TCNATIVE_MAPS_MAX)
+    {
+        // "start-end perms offset dev inode path"
+        let mut fields = line.splitn(6, char::is_whitespace);
+        let (Some(range), Some(path)) = (fields.next(), fields.nth(4).map(str::trim_start)) else {
+            continue;
+        };
+        let path = if path.ends_with(DELETED) {
+            format!("/proc/{pid}/map_files/{range}")
+        } else {
+            resolve_host_path(pid as i32, std::path::Path::new(path))
+                .to_string_lossy()
+                .into_owned()
+        };
+        if tls_library(&path) == Some(TlsLibrary::Tcnative) && !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+/// Log each library a process loaded after start, attached or not.
+fn log_libraries(results: Vec<(&str, FileId, Result<bool>)>, pid: u32) {
+    for (path, id, result) in results {
+        match result {
+            Ok(true) => audit::attach(
+                library_kind(path),
+                path,
+                id.ino(),
+                &format!("loaded later, PID {pid}"),
+            ),
+            Ok(false) => audit::attach_failed(path, &"SSL_read/SSL_write not exported"),
+            Err(e) => audit::attach_failed(path, &e),
+        }
+    }
 }
 
 /// Most executables have no TLS code to probe, so only an attach or an error gets a log line.
@@ -756,6 +1052,7 @@ impl AeadScans {
 
 impl DynamicProbe for LlmProbe {
     fn poll(&self, bpf: &mut Ebpf) {
+        self.check_jvms(bpf);
         if let Some(scans) = &self.aead {
             scans
                 .lock()
@@ -765,25 +1062,12 @@ impl DynamicProbe for LlmProbe {
     }
 
     fn on_exec(&self, bpf: &mut Ebpf, process_info: &ProcessInfo) -> Result<()> {
-        let ssl_libs = process_info.libs.iter().filter(|path| {
-            // Match against basename with a strict prefix check
-            std::path::Path::new(path)
-                .file_name()
-                .and_then(|f| f.to_str())
-                .is_some_and(|f| f.starts_with("libssl.so") || f.starts_with("libgnutls.so"))
-        });
-        for (path, id, result) in self.attach_new(bpf, ssl_libs) {
-            match result {
-                Ok(true) => audit::attach(
-                    library_kind(path),
-                    path,
-                    id.ino(),
-                    &format!("loaded later, PID {}", process_info.pid),
-                ),
-                Ok(false) => audit::attach_failed(path, &"SSL_read/SSL_write not exported"),
-                Err(e) => audit::attach_failed(path, &e),
-            }
-        }
+        let ssl_libs = process_info
+            .libs
+            .iter()
+            .filter(|path| tls_library(path).is_some());
+        log_libraries(self.attach_new(bpf, ssl_libs), process_info.pid);
+        self.watch_jvm(process_info.pid, &process_info.libs);
 
         let exe = process_info.exe.iter().filter(|_| self.executables);
         for (path, id, result) in self.attach_new_exes(bpf, exe) {
@@ -801,6 +1085,14 @@ type StreamKey = (u32, u64);
 type StreamMap = Arc<Mutex<HashMap<StreamKey, StreamProcessor>>>;
 /// Locked after the StreamMap whenever both are held.
 type BackgroundMap = Arc<Mutex<BackgroundCalls>>;
+
+/// Whether a new connection of `pid` is past the limits. Counting a process's connections walks the map, so it
+/// is done only once many are followed.
+fn over_stream_limit(streams: &HashMap<StreamKey, StreamProcessor>, pid: u32) -> bool {
+    streams.len() >= MAX_STREAMS
+        || streams.len() >= BUSY_STREAMS
+            && streams.keys().filter(|(p, _)| *p == pid).count() >= MAX_STREAMS_PER_PROCESS
+}
 
 /// Feed one ringbuf event to its connection's stream, or end the stream on SSL_free. A stream left unread is
 /// forgotten, and with `filter` the kernel drops its connection's later calls.
@@ -826,7 +1118,7 @@ fn route_event(
             _ => Outcome::Pending,
         };
     }
-    if data.is_empty() {
+    if data.is_empty() || (!streams.contains_key(&key) && over_stream_limit(streams, key.0)) {
         return Outcome::Pending;
     }
     let stream = streams.entry(key).or_default();
@@ -959,6 +1251,7 @@ impl Probe for LlmProbe {
             }
         }
 
+        self.watch_running_jvms();
         if self.executables {
             let processes = find_process_executables();
             let exes: HashSet<&String> = processes.iter().map(|(_, path)| path).collect();
@@ -1098,16 +1391,37 @@ pub fn find_all_targets() -> Result<HashSet<String>> {
 
 /// The audit kind of a probed TLS library.
 fn library_kind(path: &str) -> &'static str {
-    if is_gnutls(path) {
-        "libgnutls"
-    } else {
-        "libssl"
+    match tls_library(path) {
+        Some(TlsLibrary::GnuTls) => "libgnutls",
+        Some(TlsLibrary::Tcnative) => "tcnative",
+        Some(TlsLibrary::OpenSsl) | None => "libssl",
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Once many connections are followed, a process at its share is refused while another is not.
+    #[test]
+    fn one_process_cannot_take_every_stream() {
+        let mut streams: HashMap<StreamKey, StreamProcessor> = HashMap::new();
+        for ptr in 0..MAX_STREAMS_PER_PROCESS as u64 {
+            streams.insert((1, ptr), StreamProcessor::default());
+        }
+        assert!(
+            !over_stream_limit(&streams, 1),
+            "few streams in all: no per-process limit yet"
+        );
+        for i in 0..BUSY_STREAMS as u64 {
+            streams.insert((1000 + (i % 64) as u32, i), StreamProcessor::default());
+        }
+        assert!(over_stream_limit(&streams, 1), "process 1 is at its share");
+        assert!(
+            !over_stream_limit(&streams, 2),
+            "another process still gets a stream"
+        );
+    }
 
     /// A libgnutls takes the probes that recording needs, by its file name only.
     #[test]
@@ -1123,9 +1437,24 @@ mod tests {
                 .iter()
                 .any(|(_, ssl)| *ssl == CLOSE_PROBE.1)
         );
-        assert!(is_gnutls("/usr/lib/x86_64-linux-gnu/libgnutls.so.30"));
-        assert!(!is_gnutls("/usr/lib/x86_64-linux-gnu/libssl.so.3"));
-        assert!(!is_gnutls("/opt/libgnutls-dane.so.0/libssl.so.3"));
+        let kind = |p| tls_library(p);
+        assert_eq!(
+            kind("/usr/lib/x86_64-linux-gnu/libgnutls.so.30"),
+            Some(TlsLibrary::GnuTls)
+        );
+        assert_eq!(
+            kind("/usr/lib/x86_64-linux-gnu/libssl.so.3"),
+            Some(TlsLibrary::OpenSsl)
+        );
+        assert_eq!(
+            kind("/opt/libgnutls-dane.so.0/libssl.so.3"),
+            Some(TlsLibrary::OpenSsl)
+        );
+        assert_eq!(
+            kind("/tmp/libnetty_tcnative_linux_x86_641234.so"),
+            Some(TlsLibrary::Tcnative)
+        );
+        assert_eq!(kind("/usr/lib/jvm/lib/server/libjvm.so"), None);
         assert_eq!(library_kind("/lib/libgnutls.so.30"), "libgnutls");
         assert_eq!(library_kind("/lib/libssl.so.3"), "libssl");
     }
