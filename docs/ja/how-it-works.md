@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
+<!-- translated from docs/en/how-it-works.md, git blob 0620ba2234d5 -->
 
 # 仕組み { #how-it-works }
 
@@ -16,7 +16,7 @@ LLM プロバイダーを呼び出すアプリは、リクエストを平文の�
 | プロセスの種類 | エージェントのアタッチ先 |
 |---|---|
 | 共有ライブラリの `libssl.so` をマップしている (Python、ディストリビューションのパッケージの Node.js、curl) | そのライブラリ内の `SSL_read`、`SSL_write` と、それぞれの `_ex` 版 |
-| OpenSSL が実行ファイルに組み込まれている (公式の Node.js バイナリー) | 実行ファイル内の同じ関数 |
+| OpenSSL が実行ファイルに組み込まれている (公式の Node.js バイナリー、uv がインストールした Python) | 実行ファイル内の同じ関数 (エクスポートされたもの、またはシンボルテーブルにあるもの) |
 | Go 1.20 以降の実行ファイル | `crypto/tls` の `(*Conn).Write`、`Read`、および `Read` の各 return。Go の関数テーブルから見つけるため、strip されたバイナリーにも対応します |
 
 後から起動したプロセスにもアタッチします。`exec` と `libssl` ファイルのオープンに仕掛けたプローブによって、新しいプロセスを検知します。rustls や Java の JSSE など、別の TLS スタックを使うプログラムはまだ観測できません。こうしたプログラムは[カバレッジメトリクス](guides/coverage.md)で一覧できます。

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
+<!-- translated from docs/en/how-it-works.md, git blob 0620ba2234d5 -->
 
 # 동작 원리 { #how-it-works }
 
@@ -16,7 +16,7 @@ LLM 프로바이더를 호출하는 앱은 요청을 평문으로 TLS 라이브�
 | 프로세스 | 에이전트가 붙는 위치 |
 |---|---|
 | 공유 `libssl.so`를 매핑함(Python, 배포판 패키지의 Node.js, curl) | 그 라이브러리의 `SSL_read`, `SSL_write`와 각각의 `_ex` 변형 |
-| 실행 파일에 OpenSSL이 내장되어 있음(공식 Node.js 바이너리) | 실행 파일 안의 같은 함수 |
+| 실행 파일에 OpenSSL이 내장되어 있음(공식 Node.js 바이너리, uv가 설치한 Python) | 실행 파일 안의 같은 함수(내보낸 함수 또는 심볼 테이블에 있는 함수) |
 | Go 1.20+ 실행 파일임 | `crypto/tls` `(*Conn).Write`, `Read`, `Read`의 각 반환 지점. Go 함수 테이블에서 찾으며, 스트립된 바이너리도 포함 |
 
 나중에 시작하는 프로세스에도 붙습니다. `exec`와 `libssl` 파일 열기에 건 프로브가 새 프로세스를 알려 줍니다. rustls나 Java의 JSSE처럼 다른 TLS 스택을 쓰는 프로그램은 아직 보이지 않으며, [커버리지 메트릭](guides/coverage.md)이 그런 프로그램을 나열합니다.

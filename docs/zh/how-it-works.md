@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
+<!-- translated from docs/en/how-it-works.md, git blob 0620ba2234d5 -->
 
 # 工作原理 { #how-it-works }
 
@@ -16,7 +16,7 @@ agent 以 DaemonSet 方式运行，每个节点一个 Pod。它检查所在节�
 | 进程 | agent 挂载到 |
 |---|---|
 | 映射了共享的 `libssl.so`（Python、发行版软件包中的 Node.js、curl） | 该库中的 `SSL_read`、`SSL_write` 及其 `_ex` 变体 |
-| 可执行文件中内置了 OpenSSL（官方 Node.js 二进制文件） | 可执行文件中的同名函数 |
+| 可执行文件中内置了 OpenSSL（官方 Node.js 二进制文件、uv 安装的 Python） | 可执行文件中的同名函数（导出的或符号表中的） |
 | 是 Go 1.20+ 可执行文件 | `crypto/tls` 的 `(*Conn).Write`、`Read` 以及 `Read` 的每个返回点，通过 Go 函数表定位，已剥离符号的二进制文件同样适用 |
 
 之后启动的进程同样会被挂载：agent 在 `exec` 和打开 `libssl` 文件处设有探针，借此发现新进程。使用其他 TLS 栈（如 rustls 或 Java 的 JSSE）的程序目前还观测不到；[覆盖率指标](guides/coverage.md)会列出它们。

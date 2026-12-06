@@ -74,9 +74,11 @@ Also checked in pods on k3s: `python:3.12-slim`, `python:3.13-alpine`, `node:24-
 | Runtime | TLS library | Seen |
 |---|---|:-:|
 | Python (CPython: slim, Alpine, distro) | shared `libssl` | ✅ |
+| Python that uv installs (python-build-standalone) | OpenSSL inside the `python` executable, in its symbol table | ✅ |
 | Node.js official binaries and `node:` images | OpenSSL inside the `node` executable | ✅ |
 | Node.js from distro packages | shared `libssl` | ✅ |
 | curl and other programs linked to `libssl` | shared `libssl` | ✅ |
+| .NET, Ruby, PHP (curl), Rust with native-tls | shared `libssl` | ✅ |
 | Go 1.20+, stripped or not, amd64 and arm64 | `crypto/tls` inside the executable | ✅ |
 | Go before 1.20, `crypto/tls` forks (uTLS), rustls, Java (JSSE), GnuTLS, NSS | not probed | ❌ |
 

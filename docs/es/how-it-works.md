@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
+<!-- translated from docs/en/how-it-works.md, git blob 0620ba2234d5 -->
 
 # Cómo funciona { #how-it-works }
 
@@ -16,7 +16,7 @@ El agente se ejecuta como DaemonSet, un Pod por nodo. Examina cada proceso de su
 | El proceso | El agente se conecta a |
 |---|---|
 | mapea una `libssl.so` compartida (Python, Node.js de los paquetes de la distribución, curl) | `SSL_read`, `SSL_write` y sus variantes `_ex` en esa biblioteca |
-| tiene OpenSSL integrado en su ejecutable (los binarios oficiales de Node.js) | las mismas funciones en el ejecutable |
+| tiene OpenSSL integrado en su ejecutable (los binarios oficiales de Node.js, el Python que instala uv) | las mismas funciones en el ejecutable, exportadas o en su tabla de símbolos |
 | es un ejecutable de Go 1.20+ | `crypto/tls` `(*Conn).Write`, `Read` y cada retorno de `Read`, localizados a partir de la tabla de funciones de Go, incluidos los binarios sin símbolos |
 
 También se conecta a los procesos que se inician más tarde: una sonda en `exec` y en la apertura de un archivo `libssl` le avisa de los nuevos. Los programas que usan otra pila TLS, como rustls o JSSE de Java, aún no se ven; la [métrica de cobertura](guides/coverage.md) los enumera.

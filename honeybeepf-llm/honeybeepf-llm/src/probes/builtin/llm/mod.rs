@@ -35,7 +35,7 @@ use crate::probes::{
     attach_tracepoint, attach_uprobe, detach_uprobe,
     discovery::{
         FileId, exe_link_target, exported_function_offsets, find_libraries_all,
-        find_process_executables,
+        find_process_executables, static_function_offsets,
     },
     load_uprobe,
     pinned::Pinned,
@@ -168,6 +168,21 @@ const PROBED_FUNCTIONS: [&str; 6] = [
 /// Attach the SSL probes to `libssl_path`; `Ok(false)` if it does not export SSL_read and SSL_write.
 pub fn attach_probes_to_path(bpf: &mut Ebpf, libssl_path: &str) -> Result<bool> {
     let offsets = exported_function_offsets(libssl_path, &PROBED_FUNCTIONS)?;
+    attach_ssl_probes(bpf, libssl_path, &offsets)
+}
+
+/// Attach the SSL probes to an executable with OpenSSL linked in but not exported, found by its `.symtab`
+/// (Python builds of python-build-standalone, as uv installs); `Ok(false)` if it lists no SSL_read and SSL_write.
+fn attach_static_openssl(bpf: &mut Ebpf, path: &str) -> Result<bool> {
+    let offsets = static_function_offsets(path, &PROBED_FUNCTIONS)?;
+    attach_ssl_probes(bpf, path, &offsets)
+}
+
+fn attach_ssl_probes(
+    bpf: &mut Ebpf,
+    libssl_path: &str,
+    offsets: &HashMap<&str, u64>,
+) -> Result<bool> {
     let Some(required) = REQUIRED_PROBES
         .iter()
         .map(|&(enter, exit, func)| offsets.get(func).map(|&off| (enter, exit, func, off)))
@@ -456,7 +471,8 @@ enum ExeTls {
 }
 
 impl LlmProbe {
-    /// Like `attach_new` for main executables: built-in OpenSSL first, then Go `crypto/tls`.
+    /// Like `attach_new` for main executables: exported OpenSSL first, then Go `crypto/tls`, then OpenSSL
+    /// listed only in `.symtab`.
     fn attach_new_exes<'a, I>(
         &self,
         bpf: &mut Ebpf,
@@ -470,12 +486,11 @@ impl LlmProbe {
             if attach_probes_to_path(bpf, path)? {
                 return Ok(true);
             }
-            let found = attach_go_tls(bpf, path)?;
-            let attached = found.is_some();
-            if let Some(info) = found {
+            if let Some(info) = attach_go_tls(bpf, path)? {
                 go.insert(id, info);
+                return Ok(true);
             }
-            Ok(attached)
+            attach_static_openssl(bpf, path)
         });
         let mut attached = self
             .attached

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
+<!-- translated from docs/en/how-it-works.md, git blob 0620ba2234d5 -->
 
 # Funktionsweise { #how-it-works }
 
@@ -16,7 +16,7 @@ Der Agent läuft als DaemonSet, ein Pod pro Node. Er untersucht jeden Prozess au
 | Der Prozess | Der Agent hängt sich an |
 |---|---|
 | lädt eine gemeinsam genutzte `libssl.so` (Python, Node.js aus Distributionspaketen, curl) | `SSL_read`, `SSL_write` und deren `_ex`-Varianten in dieser Bibliothek |
-| hat OpenSSL in seine ausführbare Datei einkompiliert (die offiziellen Node.js-Binaries) | dieselben Funktionen in der ausführbaren Datei |
+| hat OpenSSL in seine ausführbare Datei einkompiliert (die offiziellen Node.js-Binaries, von uv installiertes Python) | dieselben Funktionen in der ausführbaren Datei, exportiert oder in ihrer Symboltabelle |
 | ist ein Go-Binary ab Go 1.20 | `crypto/tls` `(*Conn).Write`, `Read` und jeden Rücksprung aus `Read`, gefunden über die Go-Funktionstabelle, auch bei gestrippten Binaries |
 
 Er hängt sich auch an Prozesse, die später starten: Eine Probe auf `exec` und auf das Öffnen einer `libssl`-Datei meldet ihm neue Prozesse. Programme mit einem anderen TLS-Stack, etwa rustls oder Javas JSSE, werden noch nicht erfasst; die [Abdeckungsmetrik](guides/coverage.md) listet sie auf.

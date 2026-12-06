@@ -245,9 +245,30 @@ pub fn exported_function_offsets<'n>(
     let cache = ReadCache::new(std::fs::File::open(path)?);
     let budget = super::elf_budget::Budget::default();
     let obj = object::File::parse(budget.over(&cache))?;
+    Ok(function_offsets(&obj, obj.dynamic_symbols(), names))
+}
+
+/// File offsets of the functions in `names` listed in the `.symtab` of the ELF file at `path`, which a
+/// program that links a library statically but is not stripped keeps without exporting them.
+pub fn static_function_offsets<'n>(path: &str, names: &[&'n str]) -> Result<HashMap<&'n str, u64>> {
+    let cache = ReadCache::new(std::fs::File::open(path)?);
+    let budget = super::elf_budget::Budget::default();
+    let obj = object::File::parse(budget.over(&cache))?;
+    Ok(function_offsets(&obj, obj.symbols(), names))
+}
+
+fn function_offsets<'d, 'n, O, S>(
+    obj: &O,
+    symbols: impl Iterator<Item = S>,
+    names: &[&'n str],
+) -> HashMap<&'n str, u64>
+where
+    O: Object<'d>,
+    S: ObjectSymbol<'d>,
+{
     let mut offsets = HashMap::new();
-    for sym in obj.dynamic_symbols() {
-        if !sym.is_definition() {
+    for sym in symbols {
+        if !sym.is_definition() || sym.kind() != object::SymbolKind::Text {
             continue;
         }
         let Some(name) = sym
@@ -271,7 +292,7 @@ pub fn exported_function_offsets<'n>(
             offsets.entry(*name).or_insert(file_offset + rel);
         }
     }
-    Ok(offsets)
+    offsets
 }
 
 /// Host path of a process's main executable. One removed or replaced since the process started (an
@@ -506,6 +527,41 @@ pub(crate) mod tests {
         let offsets = exported_function_offsets(&exe, &["malloc", "SSL_read"])?;
         assert!(offsets.is_empty(), "{offsets:?}");
         assert_eq!(file_identity(&exe), file_identity("/proc/self/exe"));
+        Ok(())
+    }
+
+    /// `_start` of the test executable is in its `.symtab` but not exported, like OpenSSL in a Python that uv
+    /// installs; it is found there at the offset the entry point (AT_ENTRY) is mapped from.
+    #[test]
+    fn test_static_function_offsets_find_unexported_functions() -> Result<()> {
+        const AT_ENTRY: u64 = 9;
+        let auxv = std::fs::read("/proc/self/auxv")?;
+        let (pairs, _) = auxv.as_chunks::<16>();
+        let entry = pairs
+            .iter()
+            .map(|kv| {
+                let word = |b: &[u8]| u64::from_ne_bytes(b.try_into().expect("8 bytes"));
+                (word(&kv[..8]), word(&kv[8..]))
+            })
+            .find_map(|(k, v)| (k == AT_ENTRY).then_some(v))
+            .ok_or_else(|| anyhow::anyhow!("no AT_ENTRY in /proc/self/auxv"))?;
+        let maps = procfs::process::Process::myself()?.maps()?;
+        let map = maps
+            .iter()
+            .find(|m| m.address.0 <= entry && entry < m.address.1)
+            .ok_or_else(|| anyhow::anyhow!("entry point {entry:#x} not mapped"))?;
+        let procfs::process::MMapPath::Path(path) = &map.pathname else {
+            anyhow::bail!("entry point not in a file mapping: {:?}", map.pathname);
+        };
+        let path = path.to_string_lossy();
+
+        assert!(exported_function_offsets(&path, &["_start"])?.is_empty());
+        let offsets = static_function_offsets(&path, &["_start", "hb_no_such_fn"])?;
+        assert_eq!(
+            offsets.get("_start"),
+            Some(&(entry - map.address.0 + map.offset))
+        );
+        assert!(!offsets.contains_key("hb_no_such_fn"));
         Ok(())
     }
 
