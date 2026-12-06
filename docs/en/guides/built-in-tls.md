@@ -41,7 +41,7 @@ Some tables are filled when the first connection uses their cipher, so a process
 | Limit | Effect |
 |---|---|
 | TLS 1.3 only | A connection over TLS 1.2, such as through an old TLS-inspecting proxy, is not recorded. Provider endpoints use TLS 1.3. |
-| Connections open before the probes attach | A connection that rustls opened earlier may lose its first request. |
+| The first process of a program on a node | Its cipher table is filled by its first TLS connection, so the probes attach after that connection opened, and calls on it are lost: one call over HTTP/1.1, or every call over HTTP/2, which keeps one connection for many calls (Deno, Rust clients, gRPC), until the program opens a new one. A program that makes one call and exits is not recorded. Later processes of the same program are recorded from their start. |
 | TCP kprobes | Once a table is found, every TCP send and receive on the node runs one map lookup. |
 | Function starts | On x86-64, a library built without both CET and frame pointers starts its functions otherwise, so its tables are skipped (debug log). |
 | Coverage metric | Pods of these programs still count as `tls="other"` in [coverage](coverage.md). |
