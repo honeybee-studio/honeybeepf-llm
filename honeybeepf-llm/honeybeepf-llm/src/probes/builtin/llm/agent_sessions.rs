@@ -168,6 +168,13 @@ impl AgentSessions {
         Self::grown(self.entry(id.into()), totals)
     }
 
+    /// The agent's model, from a `session.updated` event.
+    pub fn set_model(&mut self, id: &str, model: Box<str>) {
+        if let Some(session) = self.sessions.get_mut(id) {
+            session.model = Some(model);
+        }
+    }
+
     fn grown(session: &mut Session, totals: Totals) -> Option<(Growth, Option<Box<str>>)> {
         let growth = session.advance(totals);
         (growth != Growth::default()).then(|| (growth, session.model.clone()))

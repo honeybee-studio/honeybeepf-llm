@@ -1,12 +1,129 @@
-//! Managed Agents sessions over HTTP/1.1: the running totals a session starts with in its create response,
-//! recorded as what they grew by.
+//! Managed Agents sessions over HTTP/1.1: the totals a session starts with in its create response, and
+//! each report on its event stream, which stays open between turns, recorded as what the totals grew by.
 
 use crate::probes::builtin::llm::agent_sessions::{Growth, Total};
-use crate::probes::builtin::llm::http::agent_session;
+use crate::probes::builtin::llm::http::agent_session::{self, EventStream, SessionEvent, Start};
 
 use super::*;
 
+/// Most response head bytes kept before the event stream's body starts.
+const MAX_HEAD: usize = 64 * 1024;
+
+/// An open session event stream.
+pub(super) struct AgentStream {
+    session: Box<str>,
+    /// None until the response head has arrived; it is gathered in `head` meanwhile.
+    events: Option<EventStream>,
+    head: Vec<u8>,
+}
+
+impl AgentStream {
+    pub(super) fn new(session: Box<str>) -> Self {
+        Self {
+            session,
+            events: None,
+            head: Vec::new(),
+        }
+    }
+
+    /// Read a response fragment, `lost_before` or `lost_after` it a capture gap; false once nothing more can be read.
+    fn feed(
+        &mut self,
+        data: &[u8],
+        lost_before: bool,
+        lost_after: bool,
+        on_event: &mut impl FnMut(SessionEvent),
+    ) -> bool {
+        if let Some(events) = &mut self.events {
+            return (!lost_before || events.lost_bytes())
+                && events.feed(data, on_event)
+                && (!lost_after || events.lost_bytes());
+        }
+        if lost_before {
+            return false;
+        }
+        self.head.extend_from_slice(data);
+        match EventStream::start(&self.head, on_event) {
+            Start::Waiting => self.head.len() <= MAX_HEAD && !lost_after,
+            Start::Done => false,
+            Start::Events(mut events) => {
+                self.head = Vec::new();
+                let more = !lost_after || events.lost_bytes();
+                self.events = Some(events);
+                more
+            }
+        }
+    }
+
+    /// Whether the response has begun; client writes before it are the rest of the request.
+    fn answered(&self) -> bool {
+        self.events.is_some() || !self.head.is_empty()
+    }
+}
+
 impl StreamProcessor {
+    pub(super) fn is_agent_stream(&self) -> bool {
+        matches!(self.state, ProcessorState::AgentStream(_))
+    }
+
+    /// Feed one fragment of a session event stream. A client write once the response has begun starts a
+    /// new request, so None hands it back to request detection.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn feed_agent_stream(
+        &mut self,
+        direction: LlmDirection,
+        data: &[u8],
+        offset: u32,
+        len: u32,
+        truncated: bool,
+        background: &mut BackgroundCalls,
+        ctx: &CallContext,
+    ) -> Option<Outcome> {
+        let ProcessorState::AgentStream(stream) = &mut self.state else {
+            return None;
+        };
+        if direction != LlmDirection::Read {
+            if stream.answered() {
+                self.reset();
+                return None;
+            }
+            return Some(Outcome::Pending);
+        }
+        self.last_activity = Instant::now();
+        let end = offset.saturating_add(data.len() as u32);
+        let limit = match self.transport {
+            Transport::Tls => capture_limit(direction),
+            Transport::Plain => plain_capture_limit(direction),
+        };
+        let lost_before = offset != self.frag_next;
+        self.frag_next = if end as usize >= (len as usize).min(limit) {
+            0
+        } else {
+            end
+        };
+        self.frag_dir = direction;
+
+        let mut events = Vec::new();
+        let more = stream.feed(data, lost_before, truncated, &mut |e| events.push(e));
+        let session = stream.session.clone();
+        if !more {
+            self.state = ProcessorState::Finished;
+        }
+        let mut outcome = Outcome::Pending;
+        for event in events {
+            match event {
+                SessionEvent::Model(model) => background.sessions.set_model(&session, model),
+                SessionEvent::Usage(totals) => {
+                    if let Some((growth, model)) = background.sessions.report(&session, totals) {
+                        record_session(&growth, model.as_deref(), self.transport, ctx);
+                        outcome = Outcome::Recorded;
+                    }
+                }
+            }
+        }
+        Some(outcome)
+    }
+
     /// The session a whole create exchange made: its first totals count in full from here on.
     pub(super) fn note_created_session(&self, background: &mut BackgroundCalls, ctx: &CallContext) {
         let Some(created) = agent_session::created(self.request(), &self.read_buf) else {

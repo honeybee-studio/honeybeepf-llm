@@ -310,6 +310,128 @@ fn test_managed_agents_create_response_starts_its_session_totals() {
     assert_eq!(growth[Total::Input], 100);
 }
 
+const STREAM_REQUEST: &[u8] = b"GET /v1/sessions/sess_1/events/stream HTTP/1.1\r\nHost: api.anthropic.com\r\nAccept: text/event-stream\r\n\r\n";
+const STREAM_HEAD: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+
+/// One chunk carrying a `session.usage` report of the session's running totals.
+fn usage_report(input: u64, cents: u64) -> Vec<u8> {
+    let event = format!(
+        "data: {{\"type\":\"session.usage\",\"id\":\"sevt_{input}\",\"usage\":{{\"input_tokens\":{input},\"output_tokens\":1,\"list_cost\":{{\"amount\":\"{cents}\",\"currency\":\"USD\"}}}}}}\n\n"
+    );
+    format!("{:x}\r\n{event}\r\n", event.len()).into_bytes()
+}
+
+#[test]
+fn test_managed_agents_event_stream_records_each_report_as_growth() {
+    let mut bg = BackgroundCalls::default();
+    let mut p = StreamProcessor::new();
+    let created = r#"{"id":"sess_1","type":"session","agent":{"model":{"id":"claude-opus-5-5"}},"usage":{"input_tokens":0,"output_tokens":0}}"#;
+    let out = exchange_with(
+        &mut p,
+        &mut bg,
+        SESSION_REQUEST,
+        &h1("application/json", created),
+    );
+    assert_eq!(unparsed(&out), [UnparsedReason::AgentSession], "{out:?}");
+
+    // Created here, so the first report counts whole; a repeat of it adds nothing.
+    let mut stream = StreamProcessor::new();
+    let mut out = send_with(
+        &mut stream,
+        &mut bg,
+        LlmDirection::Write,
+        STREAM_REQUEST,
+        None,
+    );
+    out.extend(send_with(
+        &mut stream,
+        &mut bg,
+        LlmDirection::Read,
+        STREAM_HEAD,
+        None,
+    ));
+    assert!(out.iter().all(|o| *o == Outcome::Pending), "{out:?}");
+    for (report, want) in [
+        (usage_report(500, 2), Outcome::Recorded),
+        (usage_report(500, 2), Outcome::Pending),
+        (usage_report(800, 3), Outcome::Recorded),
+    ] {
+        let out = send_with(&mut stream, &mut bg, LlmDirection::Read, &report, None);
+        assert_eq!(out, [want]);
+    }
+    assert!(stream.is_long_lived());
+    // Closing the stream is not a call without usage.
+    assert_eq!(stream.close(&ctx()), Outcome::Pending);
+
+    // A stream of a session not created here: its first report is only a baseline.
+    let mut other = StreamProcessor::new();
+    let request =
+        b"GET /v1/sessions/sess_2/events/stream HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n";
+    send_with(&mut other, &mut bg, LlmDirection::Write, request, None);
+    send_with(&mut other, &mut bg, LlmDirection::Read, STREAM_HEAD, None);
+    let first = send_with(
+        &mut other,
+        &mut bg,
+        LlmDirection::Read,
+        &usage_report(900, 9),
+        None,
+    );
+    let second = send_with(
+        &mut other,
+        &mut bg,
+        LlmDirection::Read,
+        &usage_report(950, 10),
+        None,
+    );
+    assert_eq!(
+        (first, second),
+        (vec![Outcome::Pending], vec![Outcome::Recorded])
+    );
+}
+
+#[test]
+fn test_managed_agents_event_stream_reads_on_past_a_lost_read_and_ends_on_a_new_request() {
+    let mut bg = BackgroundCalls::default();
+    let mut p = StreamProcessor::new();
+    send_with(&mut p, &mut bg, LlmDirection::Write, STREAM_REQUEST, None);
+    send_with(&mut p, &mut bg, LlmDirection::Read, STREAM_HEAD, None);
+    // The session is unknown, so the first report is a baseline; then a read loses its second fragment.
+    send_with(
+        &mut p,
+        &mut bg,
+        LlmDirection::Read,
+        &usage_report(10, 1),
+        None,
+    );
+    let message = format!(
+        "data: {{\"type\":\"agent.message\",\"text\":\"{}\"}}\n\n",
+        "x".repeat(9000)
+    );
+    let message = format!("{:x}\r\n{message}\r\n", message.len()).into_bytes();
+    let big = [usage_report(20, 2), message, usage_report(30, 3)].concat();
+    let lost = send_with(&mut p, &mut bg, LlmDirection::Read, &big, Some(1));
+    assert_eq!(lost, [Outcome::Recorded, Outcome::Recorded]);
+    let next = send_with(
+        &mut p,
+        &mut bg,
+        LlmDirection::Read,
+        &usage_report(40, 4),
+        None,
+    );
+    assert_eq!(next, [Outcome::Recorded]);
+
+    // The stream's connection carries a new request: it is detected and recorded as usual.
+    let out = exchange_with(
+        &mut p,
+        &mut bg,
+        MESSAGES_REQUEST,
+        &h1("application/json", MESSAGES_RESPONSE),
+    );
+    assert_eq!(out.last(), Some(&Outcome::Recorded), "{out:?}");
+    assert!(!p.is_long_lived());
+}
+
 #[test]
 fn test_messages_after_count_tokens_is_recorded() {
     let mut p = StreamProcessor::new();
