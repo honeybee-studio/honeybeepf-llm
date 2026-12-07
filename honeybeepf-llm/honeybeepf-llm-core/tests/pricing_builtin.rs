@@ -11,7 +11,7 @@ const DEC_31: u32 = 20_818; // 2026-12-31
 #[test]
 fn test_builtin_prices_match_the_pricing_pages() {
     let table = PriceTable::builtin().expect("built-in table loads");
-    assert_eq!(table.version(), "2026-12-05");
+    assert_eq!(table.version(), "2026-12-07");
     let sources: Vec<_> = table
         .sources()
         .iter()
@@ -21,7 +21,7 @@ fn test_builtin_prices_match_the_pricing_pages() {
         sources,
         [
             ("anthropic", "2026-11-10"),
-            ("openai", "2026-11-30"),
+            ("openai", "2026-12-07"),
             ("gemini", "2026-12-05")
         ]
     );
@@ -92,9 +92,11 @@ fn test_builtin_prices_match_the_pricing_pages() {
         (NOV_21, sol(), Ok(0.4)),
         (NOV_30, sol(), Ok(0.4)),
         (NOV_30, sol().tier("flex"), Ok(0.2)),
-        (NOV_30 + 1, sol(), MISSING),
-        (NOV_30 + 1, sol().tier("flex"), MISSING),
-        (NOV_30 + 1, sol().tier("priority"), MISSING),
+        // After it, the list prices: 100000×$5, half on Flex, twice on Fast; over 272K, 300000×$10 + 1000×$45.
+        (NOV_30 + 1, sol(), Ok(0.5)),
+        (NOV_30 + 1, sol().tier("flex"), Ok(0.25)),
+        (NOV_30 + 1, sol().tier("priority"), Ok(1.0)),
+        (NOV_30 + 1, call("gpt-5.6-sol", 300_000, 1000), Ok(3.045)),
         // US inference is 1.1x from Claude 4.6 on; earlier models reject the setting.
         (NOV_30, million("claude-sonnet-4-6").geo("us"), Ok(3.3)),
         (NOV_30, million("claude-sonnet-4-5-20250929").geo("us"), UNSUPPORTED),
