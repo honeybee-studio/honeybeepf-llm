@@ -26,6 +26,7 @@ use tonic::transport::{Certificate, ClientTlsConfig};
 
 #[cfg(feature = "k8s")]
 use crate::k8s::{PodInfo, UNATTRIBUTED};
+use crate::probes::builtin::llm::agent_sessions::{Growth, Total};
 #[cfg(feature = "k8s")]
 use crate::probes::builtin::llm::coverage::Coverage;
 
@@ -110,6 +111,8 @@ pub struct HoneyBeeMetrics {
     pub llm_cost_usd_total: Counter<f64>,
     pub llm_cache_savings_ceiling_usd_total: Counter<f64>,
     pub llm_unpriced_tokens_total: Counter<u64>,
+    pub llm_agent_session_active_seconds_total: Counter<f64>,
+    pub llm_agent_session_tool_requests_total: Counter<u64>,
     /// Swapped whole when the user price file changes, so a call never waits on a reload. Shared by
     /// every provider generation, so a reload reaches the current one.
     prices: Arc<ArcSwapOption<Prices>>,
@@ -255,6 +258,20 @@ impl HoneyBeeMetrics {
             llm_cost_usd_total,
             llm_cache_savings_ceiling_usd_total,
             llm_unpriced_tokens_total,
+            // No unit: the Prometheus exporter would append it to a name that already ends in seconds.
+            llm_agent_session_active_seconds_total: meter
+                .f64_counter("llm_agent_session_active_seconds_total")
+                .with_description(
+                    "Seconds Claude Managed Agents sessions had a thread running, the runtime they are billed on",
+                )
+                .build(),
+            llm_agent_session_tool_requests_total: meter
+                .u64_counter("llm_agent_session_tool_requests_total")
+                .with_description(
+                    "Server-run tool requests of Claude Managed Agents sessions, by tool (web_search|web_fetch)",
+                )
+                .with_unit("requests")
+                .build(),
             prices,
             budget: rotate::SeriesBudget::default(),
         }
@@ -286,6 +303,7 @@ impl HoneyBeeMetrics {
             "llm_h2_midjoin_recorded_total" => &self.llm_h2_midjoin_recorded_total,
             "llm_usage_over_cap_total" => &self.llm_usage_over_cap_total,
             "llm_unpriced_tokens_total" => &self.llm_unpriced_tokens_total,
+            "llm_agent_session_tool_requests_total" => &self.llm_agent_session_tool_requests_total,
             _ => return None,
         })
     }
@@ -294,6 +312,9 @@ impl HoneyBeeMetrics {
         Some(match name {
             "llm_cost_usd_total" => &self.llm_cost_usd_total,
             "llm_cache_savings_ceiling_usd_total" => &self.llm_cache_savings_ceiling_usd_total,
+            "llm_agent_session_active_seconds_total" => {
+                &self.llm_agent_session_active_seconds_total
+            }
             _ => return None,
         })
     }
@@ -495,6 +516,46 @@ impl HoneyBeeMetrics {
         self.budget.note("llm_tokens_total", attrs, n.into());
         self.llm_tokens_total.add(n, attrs);
         attrs.pop();
+    }
+
+    /// What a Managed Agents session's totals grew by: its tokens, its list cost (model tokens, runtime and
+    /// server tools at list rates) as `cost_type="agent_session"`, its runtime and its server tool requests.
+    fn record_agent_session(
+        &self,
+        growth: &Growth,
+        model: &str,
+        transport: Transport,
+        mut attrs: Vec<KeyValue>,
+        mut base: Vec<KeyValue>,
+    ) {
+        let usage = growth.usage(model);
+        if usage.prompt_tokens > 0 || usage.completion_tokens > 0 {
+            self.record_tokens(&usage, transport, attrs.clone());
+        }
+        let usd = growth.list_cost_usd();
+        if usd > 0.0 {
+            attrs.push(KeyValue::new("cost_type", "agent_session"));
+            self.budget.note("llm_cost_usd_total", &attrs, usd.into());
+            self.llm_cost_usd_total.add(usd, &attrs);
+        }
+        let secs = growth.active_seconds();
+        if secs > 0.0 {
+            self.budget
+                .note("llm_agent_session_active_seconds_total", &base, secs.into());
+            self.llm_agent_session_active_seconds_total.add(secs, &base);
+        }
+        for (tool, n) in [
+            ("web_search", growth[Total::WebSearches]),
+            ("web_fetch", growth[Total::WebFetches]),
+        ] {
+            if n > 0 {
+                base.push(KeyValue::new("tool", tool));
+                self.budget
+                    .note("llm_agent_session_tool_requests_total", &base, n.into());
+                self.llm_agent_session_tool_requests_total.add(n, &base);
+                base.pop();
+            }
+        }
     }
 
     fn record_unparsed(&self, reason: &'static str, mut attrs: Vec<KeyValue>) {
@@ -779,6 +840,32 @@ fn llm_attrs(
     #[cfg(feature = "k8s")]
     push_pod_attrs(&mut attrs, pod_info);
     attrs
+}
+
+/// Record what a Claude Managed Agents session's running totals grew by; `model` is its agent's, if seen.
+pub fn record_agent_session(
+    growth: &Growth,
+    model: Option<&str>,
+    transport: Transport,
+    #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
+) {
+    let Some(m) = metrics() else {
+        return;
+    };
+    let model = model.unwrap_or("unknown");
+    let attrs = llm_attrs(
+        model,
+        "success",
+        Attempt::Served,
+        MatchedBy::Host,
+        #[cfg(feature = "k8s")]
+        pod_info,
+    );
+    #[allow(unused_mut)]
+    let mut base = vec![KeyValue::new("model", model.to_string())];
+    #[cfg(feature = "k8s")]
+    push_pod_attrs(&mut base, pod_info);
+    m.record_agent_session(growth, model, transport, attrs, base);
 }
 
 /// Count an LLM call that has no usage to record, by `reason`.

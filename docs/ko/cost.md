@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob bd6d71a711a4 -->
+<!-- translated from docs/en/cost.md, git blob dd230a8b8ed9 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -74,6 +74,7 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `cache_read` | 프로바이더 캐시에서 제공된 프롬프트 토큰 |
 | `cache_write` | 프로바이더 캐시에 쓴 프롬프트 토큰 |
 | `output` | 추론 토큰을 포함한 모든 출력(completion) 토큰 |
+| `agent_session` | [Managed Agents 세션](metrics.md#managed-agents-sessions)의 정가 비용이 늘어난 만큼: 세션이 보고하는, 모델 토큰·실행 시간·서버 도구를 Anthropic 정가로 계산한 값. 이 행에는 `price_table_version`이 없습니다 |
 
 ### `attempt`: 처리됨 또는 거절됨 { #attempt-served-or-declined }
 

@@ -1266,3 +1266,69 @@ fn gateway_calls_carry_hop_gateway_and_other_calls_no_hop_label() {
     assert_eq!(hop(MatchedBy::Host), None);
     assert_eq!(hop(MatchedBy::Shape), None);
 }
+
+#[test]
+fn llm_agent_session_growth_records_tokens_list_cost_runtime_and_tools() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    // The built-in table prices the model; the session's cost must still be its list cost alone.
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(None));
+    use crate::probes::builtin::llm::agent_sessions::{AgentSessions, Totals};
+    let usage = serde_json::json!({
+        "input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100,
+        "cache_creation": {"ephemeral_5m_input_tokens": 50}, "active_seconds": 420,
+        "server_tool_use": {"web_search_requests": 3}, "list_cost": {"amount": "31", "currency": "USD"},
+    });
+    let totals = Totals::from_usage(&usage).expect("usage");
+    let (growth, _) = AgentSessions::default()
+        .created("sesn_t".into(), None, totals)
+        .expect("grew");
+    let attrs = vec![KeyValue::new("model", "claude-opus-5-5")];
+    metrics.record_agent_session(
+        &growth,
+        "claude-opus-5-5",
+        Transport::Tls,
+        attrs.clone(),
+        attrs,
+    );
+
+    let rm = collect(&reader)?;
+    let label = |p: &[KeyValue], key: &str| {
+        p.iter()
+            .find(|kv| kv.key.as_str() == key)
+            .map(|kv| kv.value.to_string())
+    };
+    let tokens = rm.sum_u64("llm_tokens_total").expect("tokens");
+    let total: u64 = tokens.data_points.iter().map(|p| p.value).sum();
+    assert_eq!(total, 165);
+    assert!(
+        tokens
+            .data_points
+            .iter()
+            .all(|p| { label(&p.attributes, "operation").as_deref() == Some("agent_session") })
+    );
+    let cost = rm.sum_f64("llm_cost_usd_total").expect("cost");
+    assert_eq!(cost.data_points.len(), 1, "{:?}", cost.data_points);
+    assert_eq!(cost.data_points[0].value, 0.31);
+    assert_eq!(
+        label(&cost.data_points[0].attributes, "cost_type").as_deref(),
+        Some("agent_session")
+    );
+    assert!(rm.sum_u64("llm_unpriced_tokens_total").is_none());
+    let active = rm
+        .sum_f64("llm_agent_session_active_seconds_total")
+        .expect("active");
+    assert_eq!(active.data_points[0].value, 420.0);
+    let tools = rm
+        .sum_u64("llm_agent_session_tool_requests_total")
+        .expect("tools");
+    assert_eq!(tools.data_points.len(), 1);
+    assert_eq!(tools.data_points[0].value, 3);
+    assert_eq!(
+        label(&tools.data_points[0].attributes, "tool").as_deref(),
+        Some("web_search")
+    );
+    Ok(())
+}
