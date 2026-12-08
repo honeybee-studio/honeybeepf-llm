@@ -165,9 +165,44 @@ const PROBED_FUNCTIONS: [&str; 6] = [
     "SSL_free",
 ];
 
+/// GnuTLS functions and the OpenSSL function whose probes each takes: the same arguments (session, buffer,
+/// length) and the byte count returned. `gnutls_handshake` returns 0 on success, so it is not probed.
+const GNUTLS_FUNCTIONS: [(&str, &str); 3] = [
+    ("gnutls_record_recv", "SSL_read"),
+    ("gnutls_record_send", "SSL_write"),
+    ("gnutls_deinit", "SSL_free"),
+];
+
+/// Whether the file at `path` is a GnuTLS library, by its name.
+fn is_gnutls(path: &str) -> bool {
+    std::path::Path::new(path)
+        .file_name()
+        .and_then(|f| f.to_str())
+        .is_some_and(|f| f.starts_with("libgnutls.so"))
+}
+
 /// Attach the SSL probes to `libssl_path`; `Ok(false)` if it does not export SSL_read and SSL_write.
 pub fn attach_probes_to_path(bpf: &mut Ebpf, libssl_path: &str) -> Result<bool> {
     let offsets = exported_function_offsets(libssl_path, &PROBED_FUNCTIONS)?;
+    attach_ssl_probes(bpf, libssl_path, &offsets)
+}
+
+/// Attach the SSL probes to the GnuTLS functions of `path`; `Ok(false)` if it does not export them.
+fn attach_gnutls(bpf: &mut Ebpf, path: &str) -> Result<bool> {
+    let names = GNUTLS_FUNCTIONS.map(|(gnutls, _)| gnutls);
+    let found = exported_function_offsets(path, &names)?;
+    let offsets = GNUTLS_FUNCTIONS
+        .iter()
+        .filter_map(|(gnutls, ssl)| Some((*ssl, *found.get(gnutls)?)))
+        .collect();
+    attach_ssl_probes(bpf, path, &offsets)
+}
+
+fn attach_ssl_probes(
+    bpf: &mut Ebpf,
+    libssl_path: &str,
+    offsets: &HashMap<&str, u64>,
+) -> Result<bool> {
     let Some(required) = REQUIRED_PROBES
         .iter()
         .map(|&(enter, exit, func)| offsets.get(func).map(|&off| (enter, exit, func, off)))
@@ -431,9 +466,14 @@ impl LlmProbe {
     where
         I: IntoIterator<Item = &'a String> + Clone,
     {
-        let results = attach_new_files(&self.known_targets, paths, |path, _| {
+        // Told apart by name: the file the attach reads is opened under another path.
+        let (gnutls, openssl): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| is_gnutls(p));
+        let mut results = attach_new_files(&self.known_targets, openssl, |path, _| {
             attach_probes_to_path(bpf, path)
         });
+        results.extend(attach_new_files(&self.known_targets, gnutls, |path, _| {
+            attach_gnutls(bpf, path)
+        }));
         let mut attached = self
             .attached
             .lock()
@@ -721,12 +761,12 @@ impl DynamicProbe for LlmProbe {
             std::path::Path::new(path)
                 .file_name()
                 .and_then(|f| f.to_str())
-                .is_some_and(|f| f.starts_with("libssl.so"))
+                .is_some_and(|f| f.starts_with("libssl.so") || f.starts_with("libgnutls.so"))
         });
         for (path, id, result) in self.attach_new(bpf, ssl_libs) {
             match result {
                 Ok(true) => audit::attach(
-                    "libssl",
+                    library_kind(path),
                     path,
                     id.ino(),
                     &format!("loaded later, PID {}", process_info.pid),
@@ -904,7 +944,7 @@ impl Probe for LlmProbe {
         let ssl_libs = targets.iter().filter(|path| !path.contains("libcrypto"));
         for (path, id, result) in self.attach_new(bpf, ssl_libs) {
             match result {
-                Ok(true) => audit::attach("libssl", path, id.ino(), ""),
+                Ok(true) => audit::attach(library_kind(path), path, id.ino(), ""),
                 Ok(false) => audit::attach_failed(path, &"SSL_read/SSL_write not exported"),
                 Err(e) => audit::attach_failed(path, &e),
             }
@@ -1028,13 +1068,43 @@ fn start_stats_log_task(state: StreamMap) {
 
 /// Find all SSL libraries across running processes and system defaults.
 pub fn find_all_targets() -> Result<HashSet<String>> {
-    let ssl_pattern = Regex::new(r"libssl\.so\..*|libcrypto\.so\..*")?;
+    let ssl_pattern = Regex::new(r"libssl\.so\..*|libcrypto\.so\..*|libgnutls\.so\..*")?;
     find_libraries_all(&ssl_pattern, Some("libssl.so"))
+}
+
+/// The audit kind of a probed TLS library.
+fn library_kind(path: &str) -> &'static str {
+    if is_gnutls(path) {
+        "libgnutls"
+    } else {
+        "libssl"
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A libgnutls takes the probes that recording needs, by its file name only.
+    #[test]
+    fn gnutls_functions_take_the_required_probes() {
+        for (_, _, func) in REQUIRED_PROBES {
+            assert!(
+                GNUTLS_FUNCTIONS.iter().any(|(_, ssl)| *ssl == func),
+                "{func}"
+            );
+        }
+        assert!(
+            GNUTLS_FUNCTIONS
+                .iter()
+                .any(|(_, ssl)| *ssl == CLOSE_PROBE.1)
+        );
+        assert!(is_gnutls("/usr/lib/x86_64-linux-gnu/libgnutls.so.30"));
+        assert!(!is_gnutls("/usr/lib/x86_64-linux-gnu/libssl.so.3"));
+        assert!(!is_gnutls("/opt/libgnutls-dane.so.0/libssl.so.3"));
+        assert_eq!(library_kind("/lib/libgnutls.so.30"), "libgnutls");
+        assert_eq!(library_kind("/lib/libssl.so.3"), "libssl");
+    }
     use conn_filter::opens_foreign_request;
     use honeybeepf_llm_common::{EventMetadata, LlmEvent, MAX_SSL_BUF_SIZE};
 

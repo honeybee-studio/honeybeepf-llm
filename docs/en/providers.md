@@ -78,7 +78,8 @@ Also checked in pods on k3s: `python:3.12-slim`, `python:3.13-alpine`, `node:24-
 | Node.js from distro packages | shared `libssl` | ✅ |
 | curl and other programs linked to `libssl` | shared `libssl` | ✅ |
 | Go 1.20+, stripped or not, amd64 and arm64 | `crypto/tls` inside the executable | ✅ |
-| Go before 1.20, `crypto/tls` forks (uTLS), rustls, Java (JSSE), GnuTLS, NSS | not probed | ❌ |
+| Programs linked to GnuTLS | shared `libgnutls` | ✅ |
+| Go before 1.20, `crypto/tls` forks (uTLS), rustls, Java (JSSE), NSS | not probed | ❌ |
 
 To list the workloads in your cluster that are not seen, see [Find the workloads that are not seen](guides/coverage.md).
 

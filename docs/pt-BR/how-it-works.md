@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
+<!-- translated from docs/en/how-it-works.md, git blob b8559f7bcc8c -->
 
 # Como funciona { #how-it-works }
 
@@ -16,6 +16,7 @@ O agente roda como um DaemonSet, um Pod por nó. Ele examina todos os processos 
 | O processo | O agente se anexa a |
 |---|---|
 | mapeia uma `libssl.so` compartilhada (Python, Node.js de pacotes da distribuição, curl) | `SSL_read`, `SSL_write` e suas variantes `_ex` nessa biblioteca |
+| mapeia uma `libgnutls.so` compartilhada (programas ligados ao GnuTLS) | `gnutls_record_send`, `gnutls_record_recv` nessa biblioteca |
 | tem o OpenSSL embutido no executável (os binários oficiais do Node.js) | as mesmas funções no executável |
 | é um executável Go 1.20+ | `crypto/tls` `(*Conn).Write`, `Read` e cada retorno de `Read`, encontrados pela tabela de funções do Go, inclusive em binários sem símbolos |
 
