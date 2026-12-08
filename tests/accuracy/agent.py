@@ -20,7 +20,7 @@ class Agent:
 
     def __init__(self, binary: Path, workdir: Path) -> None:
         self.log = workdir / "agent.log"
-        env = dict(os.environ, BUILTIN_PROBES__LLM="true", BUILTIN_PROBES__INTERVAL="2", RUST_LOG="info")
+        env = dict(os.environ, BUILTIN_PROBES__LLM="true", RUST_LOG="info")
         if "KUBECONFIG" not in env:  # a build with the k8s feature needs a client config, not a cluster
             (workdir / "kubeconfig.yaml").write_text(KUBECONFIG)
             env["KUBECONFIG"] = str(workdir / "kubeconfig.yaml")

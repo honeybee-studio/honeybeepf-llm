@@ -21,9 +21,9 @@ const SCAN_INTERVAL_SECS: u64 = 60;
 /// What the probes can do with one process's TLS, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Tls {
-    /// Maps a libssl, or runs an executable, the probes are attached to.
+    /// Maps a libssl or libgnutls, or runs an executable, the probes are attached to.
     Hooked,
-    /// Maps a libssl the probes are not attached to (attach failed, or not seen yet).
+    /// Maps a libssl or libgnutls the probes are not attached to (attach failed, or not seen yet).
     OpensslNotHooked,
     /// A Go executable the probes are not attached to (Go before 1.20, or no crypto/tls).
     Go,
@@ -82,7 +82,7 @@ fn scan(
     resolver: &IdentityResolver,
     go_exes: &mut HashMap<FileId, bool>,
 ) -> Coverage {
-    let ssl = Regex::new(r"^libssl\.so").expect("static regex");
+    let ssl = Regex::new(r"^lib(ssl|gnutls)\.so").expect("static regex");
     let mut pods: HashMap<String, (Arc<PodInfo>, Tls)> = HashMap::new();
     let Ok(procs) = procfs::process::all_processes() else {
         return Coverage::new();

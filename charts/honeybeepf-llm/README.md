@@ -9,7 +9,8 @@ eBPF uprobes, and exports metrics over OpenTelemetry.
   OpenAI-compatible APIs of 25 hosted providers such as Groq, DeepSeek, Mistral, Qwen, Kimi and GLM. JSON and
   streaming, HTTP/1.1 and HTTP/2, cache and reasoning tokens.
 - **Priced** from a dated built-in table, with your own prices and discounts on top.
-- **Measured overhead:** about 55 µs of agent CPU per LLM call and 32 MB RSS plus 19 MB of BPF maps
+- **Measured overhead:** about 52 µs of agent CPU per LLM call; 29 MB RSS (4 MB of heap, the rest its binary mapped
+  from disk) plus 23 MB of BPF maps
   ([benchmark](https://honeybee-studio.github.io/honeybeepf-llm/benchmark/)).
 
 ## Requirements
@@ -45,6 +46,7 @@ a Collector and the Grafana cost dashboard, and covers uninstall.
 |---|---|---|
 | `output.otlp.endpoint` | `""` | Collector to send metrics to: `host:port`, `http://` or `https://` |
 | `output.otlp.caSecret`, `output.otlp.headersSecret` | empty | CA and auth headers for a collector outside the cluster |
+| `output.otlp.exportInterval` | `""` (30 s) | Milliseconds between metric exports |
 | `builtinProbes.llm.enabled` | `true` | Record LLM calls; `false` loads no eBPF program |
 | `builtinProbes.llm.namespaces` | `[]` | Record only the pods of these namespaces; other pods' TLS data never leaves the kernel ([guide](https://honeybee-studio.github.io/honeybeepf-llm/guides/namespace-scope/)) |
 | `builtinProbes.llm.podLabels` | `[]` | Pod labels copied onto the metrics, e.g. `team` or `cost-center` |

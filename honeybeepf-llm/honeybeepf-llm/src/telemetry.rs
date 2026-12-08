@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use arc_swap::ArcSwapOption;
 use honeybeepf_llm_core::pricing::PriceTable;
 use honeybeepf_llm_core::types::{ModalityTokens, Operation, UsageInfo};
-use log::info;
+use log::{info, warn};
 use opentelemetry::metrics::{Counter, Histogram, Meter, MeterProvider};
 use opentelemetry::{KeyValue, global};
 use opentelemetry_otlp::{WithExportConfig, WithTonicConfig};
@@ -233,24 +233,23 @@ impl HoneyBeeMetrics {
                 )
                 .with_unit("responses")
                 .build(),
+            // No unit on these three: the Prometheus exporter appends a unit the name lacks, which would
+            // store `llm_usage_over_cap_responses_total` instead of the name the alert and docs use.
             llm_h2_resynced_total: meter
                 .u64_counter("llm_h2_resynced_total")
                 .with_description("HTTP/2 directions re-anchored after a capture gap")
-                .with_unit("events")
                 .build(),
             llm_h2_midjoin_recorded_total: meter
                 .u64_counter("llm_h2_midjoin_recorded_total")
                 .with_description(
                     "LLM calls recorded on an HTTP/2 connection joined mid-stream (host unknown)",
                 )
-                .with_unit("responses")
                 .build(),
             llm_usage_over_cap_total: meter
                 .u64_counter("llm_usage_over_cap_total")
                 .with_description(
                     "LLM calls whose response reports more output tokens than the request allowed",
                 )
-                .with_unit("responses")
                 .build(),
             llm_cost_usd_total,
             llm_cache_savings_ceiling_usd_total,
@@ -604,8 +603,9 @@ fn build_provider(endpoint: &str) -> Result<SdkMeterProvider> {
         .build()
         .context("Failed to create OTLP metric exporter")?;
 
+    let interval = std::env::var("OTEL_METRIC_EXPORT_INTERVAL").ok();
     let reader = PeriodicReader::builder(exporter)
-        .with_interval(Duration::from_secs(METRIC_EXPORT_INTERVAL_SECS))
+        .with_interval(export_interval(interval.as_deref()))
         .build();
 
     // The default detectors keep the SDK attributes and OTEL_RESOURCE_ATTRIBUTES (node and pod names).
@@ -708,6 +708,24 @@ fn provider_config_labels(
         KeyValue::new("provider_count", count.to_string()),
         KeyValue::new("replaced_builtins", replaced.to_string()),
     ]
+}
+
+/// Time between metric exports: `OTEL_METRIC_EXPORT_INTERVAL` in milliseconds, else METRIC_EXPORT_INTERVAL_SECS.
+fn export_interval(value: Option<&str>) -> Duration {
+    let default = Duration::from_secs(METRIC_EXPORT_INTERVAL_SECS);
+    let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return default;
+    };
+    match value.parse::<u64>() {
+        Ok(ms) if ms > 0 => Duration::from_millis(ms),
+        _ => {
+            warn!(
+                "OTEL_METRIC_EXPORT_INTERVAL={value:?} is not a number of milliseconds; exporting every {}s",
+                default.as_secs()
+            );
+            default
+        }
+    }
 }
 
 pub fn metrics() -> Option<Arc<HoneyBeeMetrics>> {

@@ -28,6 +28,9 @@ output:
     headersSecret:
       name: ""
       key: ""
+    # Milliseconds between metric exports (OTEL_METRIC_EXPORT_INTERVAL); empty is 30000. More often than
+    # Prometheus scrapes the collector only adds work for both.
+    exportInterval: ""
 
 serviceAccount:
   create: true
