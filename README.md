@@ -17,8 +17,8 @@ Docs in: [English](https://honeybee-studio.github.io/honeybeepf-llm/) · [한국
 ![honeybeepf-llm: your LLM bill, split by team. A receipt of LLM calls with a subtotal per team: team-b $1.96, team-a $0.85, team-c $0.17, total $2.98](docs/assets/og.png)
 
 - **No app code changed.** SDKs keep calling the real provider; nothing to import, wrap or redeploy.
-- **Off the request path.** ~55 µs of agent CPU per LLM call at 200 calls/s, 32 MB RSS plus 19 MB of BPF maps, and
-  −6.6% throughput at ~11k calls/s, measured with and without the agent in v0.3.2
+- **Off the request path.** ~52 µs of agent CPU per LLM call at 200 calls/s, 19 MB PSS plus 23 MB of BPF maps, and
+  −6.4% throughput at ~11k calls/s, measured with and without the agent in v0.5.0
   ([benchmark](https://honeybee-studio.github.io/honeybeepf-llm/benchmark/)).
 - **The major providers built in:** OpenAI, Anthropic, Gemini, Amazon Bedrock, Azure OpenAI, Google Vertex AI and Meta,
   plus many OpenAI-compatible APIs such as Groq, DeepSeek, Mistral, Together and OpenRouter
