@@ -16,10 +16,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN rustup component add rust-src
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    # NOTE: bpf-linker is pinned to 0.9.15 for compatibility with the current Rust nightly
-    # and eBPF toolchain. If updating Rust or related dependencies, verify newer bpf-linker
-    # versions work before changing this pin.
-    cargo install bpf-linker --version 0.9.15 --locked && \
+    # The same bpf-linker as the kernel matrix and binary workflows, so the image ships the eBPF they test.
+    cargo install bpf-linker --version 0.10.3 --locked && \
     cargo install cargo-chef --version 0.1.78 --locked
 
 WORKDIR /app/honeybeepf-llm
