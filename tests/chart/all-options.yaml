@@ -2,6 +2,7 @@
 output:
   otlp:
     endpoint: collector:4317
+    exportInterval: 15000
 builtinProbes:
   llm:
     executables: true

@@ -16,6 +16,9 @@ data:
   OTEL_EXPORTER_OTLP_ENDPOINT: {{ printf "http://%s" $otlpEndpoint | quote }}
   {{- end }}
   OTEL_SERVICE_NAME: "honeybeepf-llm"
+  {{- with .Values.output.otlp.exportInterval }}
+  OTEL_METRIC_EXPORT_INTERVAL: {{ . | quote }}
+  {{- end }}
   {{- end }}
 
   # === LLM Probes ===

@@ -1310,3 +1310,13 @@ fn every_unit_is_already_a_word_of_its_metric_name() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn export_interval_is_the_variable_in_milliseconds_or_30_seconds() {
+    assert_eq!(export_interval(None), Duration::from_secs(30));
+    assert_eq!(export_interval(Some("")), Duration::from_secs(30));
+    assert_eq!(export_interval(Some(" 15000 ")), Duration::from_secs(15));
+    for bad in ["0", "15s", "-5"] {
+        assert_eq!(export_interval(Some(bad)), Duration::from_secs(30), "{bad}");
+    }
+}
