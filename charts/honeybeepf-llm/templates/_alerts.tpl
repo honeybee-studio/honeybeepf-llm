@@ -5,9 +5,9 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
 */}}
 {{- define "honeybeepf-llm.alertGroups" -}}
 {{- $a := .Values.alerts -}}
-{{- $cost := "honeybeepf_llm_llm_cost_usd_total" -}}
-{{- $reqs := "honeybeepf_llm_llm_requests_total" -}}
-{{- $dropped := "honeybeepf_llm_llm_responses_unparsed_total{reason!~\"agent_session|usage_absent\"}" -}}
+{{- $cost := "honeybeepf_llm_cost_usd_total" -}}
+{{- $reqs := "honeybeepf_llm_requests_total" -}}
+{{- $dropped := "honeybeepf_llm_responses_unparsed_total{reason!~\"agent_session|usage_absent\"}" -}}
 {{- if or $a.budgets (gt (float64 $a.defaultDailyBudgetUSD) 0.0) }}
 - name: honeybeepf-llm.budgets
   rules:
@@ -81,7 +81,7 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
       summary: {{`"LLM calls in {{ $labels.target_namespace }} are being seen but not recorded"`}}
       description: {{`"{{ $value | humanizePercentage }} of the LLM calls seen from {{ $labels.target_namespace }} in the last 15 minutes could not be recorded; llm_responses_unparsed_total has the reasons."`}}
   - alert: LLMTokensUnpriced
-    expr: sum by (target_namespace, reason) (increase(honeybeepf_llm_llm_unpriced_tokens_total[1h])) > 0
+    expr: sum by (target_namespace, reason) (increase(honeybeepf_llm_unpriced_tokens_total[1h])) > 0
     for: 30m
     labels:
       severity: info
@@ -89,14 +89,14 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
       summary: {{`"LLM tokens in {{ $labels.target_namespace }} have no price ({{ $labels.reason }})"`}}
       description: {{`"{{ $value | humanize }} tokens in the last hour were recorded without a price, so cost is under-reported. Add the model to a price file."`}}
   - alert: LLMUsageOverCap
-    expr: sum by (target_namespace, model) (increase(honeybeepf_llm_llm_usage_over_cap_total[1h])) > 0
+    expr: sum by (target_namespace, model) (increase(honeybeepf_llm_usage_over_cap_total[1h])) > 0
     labels:
       severity: warning
     annotations:
       summary: {{`"LLM responses in {{ $labels.target_namespace }} report more output than requested ({{ $labels.model }})"`}}
       description: {{`"{{ $value | humanize }} responses in the last hour reported more output tokens than their request allowed, and are billed that way. The agent's LLM USAGE OVER CAP log lines have the numbers."`}}
   - alert: LLMCaptureEventsDropped
-    expr: sum by (k8s_node_name) (rate(honeybeepf_llm_llm_events_total{stage="reserve_fail"}[5m])) > 0
+    expr: sum by (k8s_node_name) (rate(honeybeepf_llm_events_total{stage="reserve_fail"}[5m])) > 0
     for: 10m
     labels:
       severity: warning
@@ -104,7 +104,7 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
       summary: {{`"The agent on {{ $labels.k8s_node_name }} is dropping captured TLS data"`}}
       description: {{`"The ring buffer on {{ $labels.k8s_node_name }} was full {{ $value | humanize }} times per second, so some LLM calls there were lost."`}}
   - alert: LLMWorkloadNotHooked
-    expr: sum by (target_namespace, target_workload_name) (honeybeepf_llm_llm_tls_coverage_pods{tls="openssl_not_hooked"}) > 0
+    expr: sum by (target_namespace, target_workload_name) (honeybeepf_llm_tls_coverage_pods{tls="openssl_not_hooked"}) > 0
     for: 30m
     labels:
       severity: warning
@@ -113,9 +113,9 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
       description: {{`"{{ $value }} pods of this workload map a libssl the probes are not attached to, so their LLM calls are not recorded. The agent log has the attach error."`}}
   - alert: HoneybeepfAgentMissing
     expr: |
-      count by (k8s_node_name) (honeybeepf_llm_active_probes offset 1h)
+      count by (k8s_node_name) (honeybeepf_active_probes offset 1h)
       unless on (k8s_node_name)
-      count by (k8s_node_name) (honeybeepf_llm_active_probes)
+      count by (k8s_node_name) (honeybeepf_active_probes)
     for: 10m
     labels:
       severity: critical

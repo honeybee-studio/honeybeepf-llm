@@ -70,7 +70,9 @@ opentelemetry-collector:
     exporters:
       prometheus:
         endpoint: 0.0.0.0:8889
-        namespace: honeybeepf-llm
+        # Prefix of every stored metric name: honeybeepf_llm_requests_total. Set honeybeepf-llm to keep the
+        # names from before 0.7.0 (honeybeepf_llm_llm_requests_total).
+        namespace: honeybeepf
         const_labels:
           collector: otel
         resource_to_telemetry_conversion:
