@@ -1,8 +1,6 @@
 use config::{Config, ConfigError, Environment, Map};
 use serde::Deserialize;
 
-const DEFAULT_PROBE_INTERVAL_SECONDS: u32 = 60;
-
 fn split_comma_separated(s: &str) -> Vec<String> {
     s.split(',')
         .map(|p| p.trim().to_string())
@@ -32,17 +30,14 @@ pub struct BuiltinProbes {
     /// Namespaces whose pods' TLS calls are recorded (k8s feature); every pod and process when unset.
     #[serde(skip)]
     pub llm_namespaces: Option<Vec<String>>,
-    pub interval: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Clone, Default)]
 #[allow(unused)]
 pub struct Settings {
     pub otel_exporter_otlp_endpoint: Option<String>,
-    pub otel_exporter_otlp_protocol: Option<String>,
     #[serde(default)]
     pub builtin_probes: BuiltinProbes,
-    pub custom_probe_config: Option<String>,
     pub debug: Option<bool>,
 }
 
@@ -85,24 +80,6 @@ impl Settings {
         settings.builtin_probes.llm_namespaces = namespaces;
         Ok(settings)
     }
-
-    pub fn to_common_config(&self) -> honeybeepf_llm_common::CommonConfig {
-        // LLM probe
-        let probe_llm = self.builtin_probes.llm.unwrap_or(false);
-
-        let probe_interval = self
-            .builtin_probes
-            .interval
-            .unwrap_or(DEFAULT_PROBE_INTERVAL_SECONDS);
-
-        honeybeepf_llm_common::CommonConfig {
-            // LLM
-            probe_llm: u8::from(probe_llm),
-            // Interval
-            probe_interval,
-            _pad: [0; 7],
-        }
-    }
 }
 
 #[cfg(test)]
@@ -116,7 +93,6 @@ mod tests {
         dotenvy::dotenv().ok();
 
         unsafe {
-            std::env::set_var("BUILTIN_PROBES__INTERVAL", "42");
             std::env::set_var("BUILTIN_PROBES__LLM_EXECUTABLES", "false");
             std::env::set_var(
                 "BUILTIN_PROBES__LLM_POD_LABELS",
@@ -126,7 +102,6 @@ mod tests {
 
         let settings = Settings::new().expect("Failed to load settings");
 
-        assert_eq!(settings.builtin_probes.interval, Some(42));
         assert_eq!(settings.builtin_probes.llm_executables, Some(false));
         let pod_labels = settings.builtin_probes.llm_pod_labels.as_deref();
         assert_eq!(
@@ -134,9 +109,8 @@ mod tests {
             Some(&["variant", "app.kubernetes.io/Ver"].map(String::from)[..])
         );
 
-        // 환경변수 정리
+        // Clean up the variables set above.
         unsafe {
-            std::env::remove_var("BUILTIN_PROBES__INTERVAL");
             std::env::remove_var("BUILTIN_PROBES__LLM_EXECUTABLES");
             std::env::remove_var("BUILTIN_PROBES__LLM_POD_LABELS");
         }
@@ -181,28 +155,5 @@ mod tests {
             .builtin_probes
             .llm_aead_executables;
         assert_eq!(names, Some(vec!["claude".to_string(), "codex".to_string()]));
-    }
-
-    #[test]
-    fn test_to_common_config() {
-        let settings = Settings {
-            otel_exporter_otlp_endpoint: None,
-            otel_exporter_otlp_protocol: None,
-            builtin_probes: BuiltinProbes {
-                llm: None,
-                llm_executables: None,
-                llm_detect_by_shape: None,
-                llm_aead: None,
-                llm_aead_executables: None,
-                llm_pod_labels: None,
-                llm_namespaces: None,
-                interval: None,
-            },
-            custom_probe_config: None,
-            debug: None,
-        };
-
-        let _common = settings.to_common_config();
-        // Basic validation that it doesn't panic
     }
 }
