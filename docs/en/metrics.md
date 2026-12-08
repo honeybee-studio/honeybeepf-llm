@@ -1,6 +1,6 @@
 # Metrics
 
-The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_` prefix the bundled collector adds (before 0.7.0 it added `honeybeepf_llm_`, giving `honeybeepf_llm_llm_requests_total`; set the collector's `opentelemetry-collector.config.exporters.prometheus.namespace` to `honeybeepf-llm` to keep those names). Cost metrics are on [Cost and prices](cost.md).
+The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_` prefix the bundled collector adds. Cost metrics are on [Cost and prices](cost.md).
 
 ## The metrics
 

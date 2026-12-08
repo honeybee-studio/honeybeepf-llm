@@ -51,7 +51,7 @@ sum by (model, reason) (increase(honeybeepf_llm_unpriced_tokens_total[1d]))
 
 - `output.otlp.endpoint` is empty by default, and the agent then records calls in its log only. Set it to your Collector, as in [Install](install.md).
 - An `https://` endpoint is verified against the CA in `output.otlp.caSecret`, else the system roots. For a private CA, create the Secret as in [A collector outside the cluster](install.md#a-collector-outside-the-cluster).
-- Metric names in Prometheus carry the `honeybeepf_` prefix: `honeybeepf_llm_tokens_total`, not `llm_tokens_total`. Before 0.7.0 they were `honeybeepf_llm_llm_tokens_total`.
+- Metric names in Prometheus carry the `honeybeepf_` prefix: `honeybeepf_llm_tokens_total`, not `llm_tokens_total`.
 
 ## Spend is counted twice
 
