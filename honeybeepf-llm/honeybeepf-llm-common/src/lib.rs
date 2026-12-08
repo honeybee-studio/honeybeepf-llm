@@ -183,17 +183,6 @@ pub struct ConnectionEvent {
 #[cfg(feature = "user")]
 unsafe impl aya::Pod for ConnectionEvent {}
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct CommonConfig {
-    pub probe_llm: u8,
-    pub _pad: [u8; 7],
-    pub probe_interval: u32,
-}
-
-#[cfg(feature = "user")]
-unsafe impl aya::Pod for CommonConfig {}
-
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LlmDirection {
