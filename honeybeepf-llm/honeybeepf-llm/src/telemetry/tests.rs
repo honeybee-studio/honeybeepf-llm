@@ -1266,3 +1266,47 @@ fn gateway_calls_carry_hop_gateway_and_other_calls_no_hop_label() {
     assert_eq!(hop(MatchedBy::Host), None);
     assert_eq!(hop(MatchedBy::Shape), None);
 }
+
+#[test]
+fn every_unit_is_already_a_word_of_its_metric_name() -> Result<()> {
+    // The Prometheus exporter appends a unit the name lacks, renaming the series alerts and docs read.
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let m = HoneyBeeMetrics::new(&provider.meter("test"), None);
+    for counter in [
+        &m.llm_requests_total,
+        &m.llm_tokens_total,
+        &m.llm_cache_read_tokens_total,
+        &m.llm_cache_write_tokens_total,
+        &m.llm_reasoning_tokens_total,
+        &m.llm_responses_unparsed_total,
+        &m.llm_h2_resynced_total,
+        &m.llm_h2_midjoin_recorded_total,
+        &m.llm_usage_over_cap_total,
+        &m.llm_unpriced_tokens_total,
+    ] {
+        counter.add(1, &[]);
+    }
+    m.llm_cost_usd_total.add(1.0, &[]);
+    m.llm_cache_savings_ceiling_usd_total.add(1.0, &[]);
+    m.llm_latency_seconds.record(1.0, &[]);
+
+    let mut rm = ResourceMetrics::default();
+    reader.collect(&mut rm)?;
+    let metrics: Vec<_> = rm.scope_metrics().flat_map(|s| s.metrics()).collect();
+    assert_eq!(metrics.len(), 13);
+    for metric in metrics {
+        let unit = match metric.unit() {
+            "s" => "seconds",
+            unit => unit,
+        };
+        assert!(
+            unit.is_empty() || metric.name().split('_').any(|word| word == unit),
+            "{} has unit {unit}",
+            metric.name()
+        );
+    }
+    Ok(())
+}
