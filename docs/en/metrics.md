@@ -1,30 +1,30 @@
 # Metrics
 
-The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_llm_` prefix. Cost metrics are on [Cost and prices](cost.md).
+The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_` prefix the bundled collector adds (before 0.7.0 it added `honeybeepf_llm_`, giving `honeybeepf_llm_llm_requests_total`; set the collector's `opentelemetry-collector.config.exporters.prometheus.namespace` to `honeybeepf-llm` to keep those names). Cost metrics are on [Cost and prices](cost.md).
 
 ## The metrics
 
 | Metric (as stored by the bundled Prometheus) | Type | Labels |
 |---|---|---|
-| `honeybeepf_llm_llm_requests_total` | counter | `model`, `status`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
-| `honeybeepf_llm_llm_tokens_total` | counter | same, plus `token_type` (`prompt` / `completion`) |
-| `honeybeepf_llm_llm_cache_read_tokens_total` | counter | same as requests (subset of prompt tokens) |
-| `honeybeepf_llm_llm_cache_write_tokens_total` | counter | same as requests (subset of prompt tokens) |
-| `honeybeepf_llm_llm_reasoning_tokens_total` | counter | same as requests (subset of completion tokens) |
-| `honeybeepf_llm_llm_latency_seconds` | histogram | same as requests |
-| `honeybeepf_llm_llm_responses_unparsed_total` | counter | `reason`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
-| `honeybeepf_llm_llm_usage_over_cap_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_requests_total` | counter | `model`, `status`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_tokens_total` | counter | same, plus `token_type` (`prompt` / `completion`) |
+| `honeybeepf_llm_cache_read_tokens_total` | counter | same as requests (subset of prompt tokens) |
+| `honeybeepf_llm_cache_write_tokens_total` | counter | same as requests (subset of prompt tokens) |
+| `honeybeepf_llm_reasoning_tokens_total` | counter | same as requests (subset of completion tokens) |
+| `honeybeepf_llm_latency_seconds` | histogram | same as requests |
+| `honeybeepf_llm_responses_unparsed_total` | counter | `reason`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_usage_over_cap_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
 
 ## The agent's own metrics
 
 | Metric | Type | Labels | What it shows |
 |---|---|---|---|
-| `honeybeepf_llm_active_probes` | gauge | `probe` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
-| `honeybeepf_llm_llm_events_total` | counter | `stage` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
-| `honeybeepf_llm_llm_h2_resynced_total` | counter | the pod labels | HTTP/2 directions re-anchored after a capture gap |
-| `honeybeepf_llm_llm_h2_midjoin_recorded_total` | counter | the pod labels | calls recorded on an HTTP/2 connection the agent joined mid-stream, its host unknown |
-| `honeybeepf_llm_llm_provider_config_info` | gauge, always 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | the provider set the agent matches calls with |
-| `honeybeepf_llm_llm_tls_coverage_pods` | gauge | see [TLS coverage](guides/coverage.md) | pods by whether the TLS probes can read their calls |
+| `honeybeepf_active_probes` | gauge | `probe` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
+| `honeybeepf_llm_events_total` | counter | `stage` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_llm_h2_resynced_total` | counter | the pod labels | HTTP/2 directions re-anchored after a capture gap |
+| `honeybeepf_llm_h2_midjoin_recorded_total` | counter | the pod labels | calls recorded on an HTTP/2 connection the agent joined mid-stream, its host unknown |
+| `honeybeepf_llm_provider_config_info` | gauge, always 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | the provider set the agent matches calls with |
+| `honeybeepf_llm_tls_coverage_pods` | gauge | see [TLS coverage](guides/coverage.md) | pods by whether the TLS probes can read their calls |
 
 ## Labels
 
@@ -76,13 +76,13 @@ A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on 
 For an alert, unparsed calls per minute by reason, leaving out `agent_session` (counted on purpose) and `usage_absent` (some providers cause it on every call). The chart's [alert rules](alerts.md) use these counters.
 
 ```promql
-sum by (target_namespace, reason) (rate(honeybeepf_llm_llm_responses_unparsed_total{reason!~"agent_session|usage_absent"}[5m])) * 60
+sum by (target_namespace, reason) (rate(honeybeepf_llm_responses_unparsed_total{reason!~"agent_session|usage_absent"}[5m])) * 60
 ```
 
 For a panel, calls whose response had no usage:
 
 ```promql
-sum by (target_namespace) (rate(honeybeepf_llm_llm_responses_unparsed_total{reason="usage_absent"}[5m])) * 60
+sum by (target_namespace) (rate(honeybeepf_llm_responses_unparsed_total{reason="usage_absent"}[5m])) * 60
 ```
 
 ## Output over the request's cap
@@ -103,7 +103,7 @@ The cap is `max_completion_tokens` or `max_output_tokens` (OpenAI; reasoning cou
 Tokens per minute by namespace, from the [bundled Prometheus](install.md) (the `honeybeepf-llm-prometheus-server` service, port 80, in the `honeybeepf` namespace):
 
 ```promql
-sum by (target_namespace, token_type) (rate(honeybeepf_llm_llm_tokens_total[5m])) * 60
+sum by (target_namespace, token_type) (rate(honeybeepf_llm_tokens_total[5m])) * 60
 ```
 
 On the [demo](demo.md) cluster:

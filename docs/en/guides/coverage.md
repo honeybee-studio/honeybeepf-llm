@@ -2,7 +2,7 @@
 
 A workload with no recorded calls may make none, or may make calls the agent cannot read. One metric tells them apart.
 
-`honeybeepf_llm_llm_tls_coverage_pods` (gauge, Kubernetes builds) counts the pods on each node by whether the TLS probes can read their calls, so a workload with no recorded calls can be told apart from one the agent cannot see. Labels: `target_namespace`, `target_workload_kind`, `target_workload_name` and `tls`. Every minute the agent looks at each pod's processes and counts the pod under its best one:
+`honeybeepf_llm_tls_coverage_pods` (gauge, Kubernetes builds) counts the pods on each node by whether the TLS probes can read their calls, so a workload with no recorded calls can be told apart from one the agent cannot see. Labels: `target_namespace`, `target_workload_kind`, `target_workload_name` and `tls`. Every minute the agent looks at each pod's processes and counts the pod under its best one:
 
 | `tls` | The pod has a process that |
 |---|---|
@@ -15,7 +15,7 @@ A workload with no recorded calls may make none, or may make calls the agent can
 A workload that is gone reads 0. Workloads whose calls the agent cannot see:
 
 ```promql
-sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_llm_tls_coverage_pods{tls!="hooked"}) > 0
+sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_tls_coverage_pods{tls!="hooked"}) > 0
 ```
 
 ## What to do about each

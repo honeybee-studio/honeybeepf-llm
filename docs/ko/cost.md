@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 6a1d93144420 -->
+<!-- translated from docs/en/cost.md, git blob 146551654aee -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -33,7 +33,7 @@
 ## 워크로드별 지출 { #spend-per-workload }
 
 ```promql
-sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_usd_total[5m])) * 60
+sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_cost_usd_total[5m])) * 60
 ```
 
 네임스페이스와 워크로드별 분당 USD입니다.
@@ -50,7 +50,7 @@ sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_us
 각 워크로드의 시리즈는 그 워크로드 자신의 호출이므로, 네임스페이스별이나 워크로드별 지출에는 필터가 필요 없고, 게이트웨이는 워크로드 하나로 더 나타납니다. 모든 워크로드에 걸친 합계는 게이트웨이 홉을 빼면 각 호출을 한 번씩만 셉니다.
 
 ```promql
-sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
+sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 ```
 
 함께 제공되는 비용 대시보드는 합계 패널과 모델별, 모달리티별, 작업별 패널에서 이렇게 계산합니다.
@@ -62,9 +62,9 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 
 | 메트릭 | 세는 대상 | 추가 레이블 |
 |---|---|---|
-| `honeybeepf_llm_llm_cost_usd_total` | 각 호출의 비용(USD) | `cost_type`, `price_table_version` |
-| `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | 프롬프트 캐싱으로 절약할 수 있었던 최대 금액 | `cache_price`, `price_table_version` |
-| `honeybeepf_llm_llm_unpriced_tokens_total` | 가격을 매길 수 없었던 호출의 토큰 | `reason`, `price_table_version` |
+| `honeybeepf_llm_cost_usd_total` | 각 호출의 비용(USD) | `cost_type`, `price_table_version` |
+| `honeybeepf_llm_cache_savings_ceiling_usd_total` | 프롬프트 캐싱으로 절약할 수 있었던 최대 금액 | `cache_price`, `price_table_version` |
+| `honeybeepf_llm_unpriced_tokens_total` | 가격을 매길 수 없었던 호출의 토큰 | `reason`, `price_table_version` |
 
 세 메트릭 모두 호출별 레이블(`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`)을 갖지만, `transport`와 `operation`은 갖지 않습니다. USD 카운터에는 단위가 없으므로 익스포터가 이름에 단위를 덧붙이지 않습니다.
 
