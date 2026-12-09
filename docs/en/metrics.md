@@ -17,6 +17,17 @@ The agent exports OpenTelemetry metrics; the names below are as Prometheus store
 | `honeybeepf_llm_llm_agent_session_active_seconds_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` ([Managed Agents sessions](#managed-agents-sessions)) |
 | `honeybeepf_llm_llm_agent_session_tool_requests_total` | counter | same, plus `tool` (`web_search` / `web_fetch`) |
 
+## The agent's own metrics
+
+| Metric | Type | Labels | What it shows |
+|---|---|---|---|
+| `honeybeepf_llm_active_probes` | gauge | `probe` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
+| `honeybeepf_llm_llm_events_total` | counter | `stage` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_llm_llm_h2_resynced_total` | counter | the pod labels | HTTP/2 directions re-anchored after a capture gap |
+| `honeybeepf_llm_llm_h2_midjoin_recorded_total` | counter | the pod labels | calls recorded on an HTTP/2 connection the agent joined mid-stream, its host unknown |
+| `honeybeepf_llm_llm_provider_config_info` | gauge, always 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | the provider set the agent matches calls with |
+| `honeybeepf_llm_llm_tls_coverage_pods` | gauge | see [TLS coverage](guides/coverage.md) | pods by whether the TLS probes can read their calls |
+
 ## Labels
 
 **Who made the call**

@@ -369,6 +369,45 @@ impl PodResolver {
             .collect()
     }
 
+    /// Container ids stored for a pod.
+    fn stored_ids(&self, namespace: &str, pod_name: &str) -> Vec<String> {
+        let Ok(store) = self.pod_store.read() else {
+            return Vec::new();
+        };
+        store
+            .iter()
+            .filter(|(_, i)| i.pod_name == pod_name && i.namespace == namespace)
+            .map(|(cid, _)| cid.clone())
+            .collect()
+    }
+
+    /// Drop containers that are gone: their stored pod, their place in the scope and their cgroups.
+    fn forget_containers(&self, namespace: &str, gone: &[String]) {
+        if gone.is_empty() {
+            return;
+        }
+        if let Ok(mut store) = self.pod_store.write() {
+            for cid in gone {
+                store.remove(cid);
+            }
+        }
+        let scope = self.scope_of(namespace);
+        if let Some(scope) = scope {
+            for cid in gone {
+                scope.containers.set(cid, false);
+            }
+        }
+        if let Ok(mut cache) = self.cgroup_cache.write() {
+            cache.retain(|cgroup_id, v| {
+                let kept = v.as_ref().is_none_or(|id| !gone.contains(id));
+                if !kept && let Some(scope) = scope {
+                    (scope.update)(*cgroup_id, false);
+                }
+                kept
+            });
+        }
+    }
+
     /// Process a pod event from the K8s API watcher.
     fn apply_pod_event(&self, pod: &Pod, is_delete: bool, cronjob: Option<String>) {
         let metadata = &pod.metadata;
@@ -380,30 +419,21 @@ impl PodResolver {
 
         // Extract container IDs from pod status
         let container_ids = extract_container_ids_from_pod(pod);
+        let stored = self.stored_ids(&namespace, &pod_name);
 
         if is_delete {
-            if let Ok(mut store) = self.pod_store.write() {
-                for cid in &container_ids {
-                    store.remove(cid);
-                }
-            }
-            if let Some(scope) = self.scope_of(&namespace) {
-                for cid in &container_ids {
-                    scope.containers.set(cid, false);
-                }
-            }
-            // Clean cgroup_cache entries that pointed to deleted containers
-            if let Ok(mut cache) = self.cgroup_cache.write() {
-                let scope = self.scope_of(&namespace);
-                cache.retain(|cgroup_id, v| {
-                    let kept = v.as_ref().is_none_or(|id| !container_ids.contains(id));
-                    if !kept && let Some(scope) = scope {
-                        (scope.update)(*cgroup_id, false);
-                    }
-                    kept
-                });
-            }
+            let mut gone = stored;
+            gone.extend(container_ids);
+            gone.sort_unstable();
+            gone.dedup();
+            self.forget_containers(&namespace, &gone);
         } else {
+            // A restarted container has a new id the status lists instead of the old one; a status listing none
+            // (still pending) says nothing. Dropped after the new ids are stored, as the old entry holds the workload.
+            let replaced: Vec<_> = stored
+                .into_iter()
+                .filter(|cid| !container_ids.is_empty() && !container_ids.contains(cid))
+                .collect();
             // Pre-warm cgroup_id cache: resolve cgroup_id from cgroup path on disk
             // so that short-lived processes (e.g. cat, curl) can be mapped to pods
             // even after they exit.
@@ -432,6 +462,7 @@ impl PodResolver {
                     store.insert(cid, Arc::clone(&info));
                 }
             }
+            self.forget_containers(&info.namespace, &replaced);
         }
     }
 
@@ -928,6 +959,58 @@ mod tests {
             !containers.contains(&cid),
             "a deleted pod's containers leave the scope"
         );
+    }
+
+    #[test]
+    fn test_a_restarted_container_leaves_the_store_and_the_scope() {
+        use k8s_openapi::api::core::v1::{ContainerStatus, PodStatus};
+        let updates = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = updates.clone();
+        let containers = Arc::new(ScopeContainers::default());
+        let resolver = PodResolver {
+            cgroup_v2: false,
+            ..PodResolver::new().with_scope(Scope::new(
+                ["team-a".to_string()],
+                containers.clone(),
+                move |id, add| {
+                    seen.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push((id, add));
+                },
+            ))
+        };
+        let pod = |hex: Option<&str>| Pod {
+            metadata: pod_meta(vec![], None),
+            status: Some(PodStatus {
+                container_statuses: Some(vec![ContainerStatus {
+                    container_id: hex.map(|h| format!("containerd://{}", h.repeat(32))),
+                    ..Default::default()
+                }]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let (old, new) = ("ab".repeat(6), "cd".repeat(6));
+        resolver.apply_pod_event(&pod(Some("ab")), false, None);
+        resolver.note_cgroup("team-a", &old, 7);
+        let stored = || resolver.stored_ids("team-a", "p-1");
+
+        // Waiting to restart, the status lists no id: nothing is dropped yet.
+        resolver.apply_pod_event(&pod(None), false, None);
+        assert_eq!(stored(), std::slice::from_ref(&old));
+        // Restarted under a new id: the old one leaves the store, the scope and the kernel set.
+        resolver.apply_pod_event(&pod(Some("cd")), false, None);
+        assert_eq!(stored(), std::slice::from_ref(&new));
+        assert!(!containers.contains(&old));
+        let taken = updates
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        assert_eq!(taken, [(7, true), (7, false)]);
+
+        // A delete whose status still names the old id drops every id stored for the pod.
+        resolver.apply_pod_event(&pod(Some("ab")), true, None);
+        assert!(stored().is_empty());
     }
 
     /// An API server that refuses every request (RBAC removed) must not be hammered with re-lists.

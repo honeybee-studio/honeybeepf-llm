@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e9a8185f0942 -->
+<!-- translated from docs/en/how-it-works.md, git blob b8559f7bcc8c -->
 
 # 仕組み { #how-it-works }
 
@@ -16,6 +16,7 @@ LLM プロバイダーを呼び出すアプリは、リクエストを平文の�
 | プロセスの種類 | エージェントのアタッチ先 |
 |---|---|
 | 共有ライブラリの `libssl.so` をマップしている (Python、ディストリビューションのパッケージの Node.js、curl) | そのライブラリ内の `SSL_read`、`SSL_write` と、それぞれの `_ex` 版 |
+| 共有ライブラリの `libgnutls.so` をマップしている (GnuTLS を使うプログラム) | そのライブラリ内の `gnutls_record_send`、`gnutls_record_recv` |
 | OpenSSL が実行ファイルに組み込まれている (公式の Node.js バイナリー) | 実行ファイル内の同じ関数 |
 | Go 1.20 以降の実行ファイル | `crypto/tls` の `(*Conn).Write`、`Read`、および `Read` の各 return。Go の関数テーブルから見つけるため、strip されたバイナリーにも対応します |
 

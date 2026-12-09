@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob dd230a8b8ed9 -->
+<!-- translated from docs/en/cost.md, git blob bd904082f1b8 -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -25,6 +25,10 @@ Compare el costo con `llm_unpriced_tokens_total` antes de confiar en un total.
 
 !!! note
     Las métricas de costo solo aparecen si se cargó una tabla de precios. Si se rechaza la tabla integrada, solo se registra una advertencia y el agente sigue funcionando sin ellas.
+
+## Comparar con su factura { #comparing-with-your-bill }
+
+El costo es el precio de lista por los tokens, antes de lo que su cuenta descuente: créditos, descuentos por uso comprometido o por volumen y niveles gratuitos. Compárelo con el importe de la factura antes de créditos y descuentos, o ponga sus precios de contrato en [sus propios precios](guides/prices.md). Las llamadas que el agente no ve, como las hechas desde fuera del clúster con la misma clave, están en la factura pero no en las métricas.
 
 ## Gasto por carga de trabajo { #spend-per-workload }
 

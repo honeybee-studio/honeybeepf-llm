@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob dd230a8b8ed9 -->
+<!-- translated from docs/en/cost.md, git blob bd904082f1b8 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -25,6 +25,10 @@ Bevor Sie einer Summe vertrauen, vergleichen Sie die Kosten mit `llm_unpriced_to
 
 !!! note
     Kostenmetriken erscheinen nur, wenn eine Preistabelle geladen wurde. Eine abgelehnte eingebaute Tabelle erzeugt nur eine Warnung im Log, und der Agent läuft dann ohne sie.
+
+## Vergleich mit Ihrer Rechnung { #comparing-with-your-bill }
+
+Die Kosten sind Listenpreis mal Token, vor allem, was Ihr Konto abzieht: Guthaben, Rabatte für zugesagte Nutzung oder Volumen und kostenlose Kontingente. Vergleichen Sie sie mit dem Rechnungsbetrag vor Guthaben und Rabatten, oder tragen Sie Ihre Vertragspreise als [eigene Preise](guides/prices.md) ein. Aufrufe, die der Agent nicht sieht, etwa von außerhalb des Clusters mit demselben Schlüssel, stehen auf der Rechnung, aber nicht in den Metriken.
 
 ## Ausgaben pro Workload { #spend-per-workload }
 

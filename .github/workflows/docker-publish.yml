@@ -114,7 +114,7 @@ jobs:
             libclang-dev llvm-dev zlib1g-dev
 
       - name: Install bpf-linker (pinned)
-        run: cargo install bpf-linker --version 0.9.15 --locked
+        run: cargo install bpf-linker --version 0.10.3 --locked
 
       - name: Build eBPF
         working-directory: ./honeybeepf-llm/honeybeepf-llm-ebpf

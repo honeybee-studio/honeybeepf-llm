@@ -21,6 +21,10 @@ Compare the cost with `llm_unpriced_tokens_total` before trusting a total.
 !!! note
     Cost metrics appear only when a price table loaded. A rejected built-in table only logs a warning, and the agent then runs without them.
 
+## Comparing with your bill
+
+The cost is list price times tokens, before anything your account takes off: credits, committed-use or volume discounts and free tiers. Compare it with the bill's amount before credits and discounts, or put your contract prices in [your own prices](guides/prices.md). Calls the agent does not see, such as those made from outside the cluster with the same key, are on the bill but not in the metrics.
+
 ## Spend per workload
 
 ```promql

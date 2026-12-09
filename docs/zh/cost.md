@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob dd230a8b8ed9 -->
+<!-- translated from docs/en/cost.md, git blob bd904082f1b8 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -25,6 +25,10 @@
 
 !!! note
     只有在价格表成功加载时才会出现成本指标。内置价格表被拒绝时只会记录一条警告，agent 随后照常运行，只是没有成本指标。
+
+## 与账单对比 { #comparing-with-your-bill }
+
+成本是标价乘以 token 数，未扣除账户的任何减免：赠金、承诺用量或用量折扣、免费额度。请与账单中扣除赠金和折扣之前的金额对比，或把合同价格写进[自定义价格](guides/prices.md)。代理看不到的调用（例如用同一个密钥从集群外发起的调用）会出现在账单上，但不在指标里。
 
 ## 每个工作负载的支出 { #spend-per-workload }
 

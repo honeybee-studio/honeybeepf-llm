@@ -5,13 +5,13 @@ The agent is a Rust workspace with eBPF programs written in Rust ([Aya](https://
 ## Prerequisites
 
 - The Rust **nightly** toolchain with the `rust-src` component: the eBPF programs are built with `-Z build-std=core`.
-- `bpf-linker` 0.9.15, the version the `Dockerfile` and the image workflow pin.
+- `bpf-linker` 0.10.3, the version the `Dockerfile` and the workflows pin.
 - A C toolchain (`build-essential` on Debian and Ubuntu) for native dependencies.
 
 ```bash
 rustup install nightly
 rustup component add rust-src --toolchain nightly
-cargo install bpf-linker --version 0.9.15 --locked
+cargo install bpf-linker --version 0.10.3 --locked
 ```
 
 Run every `cargo` command from the `honeybeepf-llm/` workspace directory, where the `xtask` alias is defined, and keep the `+nightly`: `build.rs` builds the eBPF programs with the same `cargo`, so a stable toolchain fails with ``the `-Z` flag is only accepted on the nightly channel of Cargo``.

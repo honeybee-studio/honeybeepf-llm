@@ -159,14 +159,14 @@ Kernel-side classification in `ssl_class.rs` and `conn_filter.rs`; exported seri
 
 ## 4. Resource use per node
 
-From the [benchmark](benchmark.md)'s v0.3.2 run: a 4-vCPU VM on kernel 7.0, Python clients against a local mock, plaintext capture off, no OTLP export.
+From the [benchmark](benchmark.md)'s v0.5.0 run: a 4-vCPU VM on kernel 7.0, Python clients against a local mock, plaintext capture off, no OTLP export.
 
 | Measure | Value |
 |---|---|
-| Agent CPU | 0.055 CPU-seconds per 1,000 LLM calls; 0.006 at the saturating rate |
-| Memory | about 4.4 MB anonymous and 27.3 MB file-backed RSS; PSS about 21.4 MB |
-| BPF maps | about 18.8 MB with plaintext capture off |
-| Application | −6.6% throughput at the saturating rate; p99 +0.1 to +0.4 ms at 200 requests/s |
+| Agent CPU | 0.052 CPU-seconds per 1,000 LLM calls; 0.006 at the saturating rate |
+| Memory | about 4.3 MB anonymous and 25 MB file-backed RSS; PSS about 19 MB |
+| BPF maps | about 22.5 MB with plaintext capture off |
+| Application | −6.4% throughput at the saturating rate; p99 +0.0 to +0.9 ms at 200 requests/s |
 | Chart | requests 50m CPU and 128Mi, limits 1 CPU and 1Gi |
 
 - **Kernel memory is fixed by the map sizes**: ring buffers of 8 MB for TLS, 4 MB for plaintext when on (4 KB off), 64 KB each for exec and libssl opens, plus hash maps of up to 65,536 entries. The extra memory with plaintext on has not been measured.

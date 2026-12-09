@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob dd230a8b8ed9 -->
+<!-- translated from docs/en/cost.md, git blob bd904082f1b8 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -25,6 +25,10 @@
 
 !!! note
     비용 메트릭은 가격표가 로드되었을 때만 나타납니다. 내장 가격표가 거부되면 경고만 로그에 남기고, 에이전트는 비용 메트릭 없이 실행됩니다.
+
+## 청구서와 비교하기 { #comparing-with-your-bill }
+
+비용은 정가 × 토큰 수로, 계정에서 빠지는 것(크레딧, 약정·볼륨 할인, 무료 사용량)을 빼기 전 금액입니다. 청구서에서 크레딧과 할인을 빼기 전 금액과 비교하거나, 계약 가격을 [직접 정한 가격](guides/prices.md)으로 넣으세요. 에이전트가 보지 못하는 호출(같은 키로 클러스터 밖에서 한 호출 등)은 청구서에는 있지만 메트릭에는 없습니다.
 
 ## 워크로드별 지출 { #spend-per-workload }
 
