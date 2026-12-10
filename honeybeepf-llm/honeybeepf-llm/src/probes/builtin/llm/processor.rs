@@ -198,6 +198,9 @@ pub struct StreamProcessor {
     not_http_windows: u8,
     /// Either side has spoken HTTP on this connection, so it is never skipped as not HTTP.
     spoke_http: bool,
+    /// The connection's pod, so a call cut short when the connection is swept as idle is counted under it.
+    #[cfg(feature = "k8s")]
+    pod_info: Option<std::sync::Arc<crate::k8s::PodInfo>>,
 }
 
 impl Default for StreamProcessor {
@@ -228,6 +231,8 @@ impl StreamProcessor {
             skip: false,
             not_http_windows: 0,
             spoke_http: false,
+            #[cfg(feature = "k8s")]
+            pod_info: None,
         }
     }
 
@@ -269,6 +274,10 @@ impl StreamProcessor {
         background: &mut BackgroundCalls,
         ctx: &CallContext,
     ) -> Outcome {
+        #[cfg(feature = "k8s")]
+        if self.pod_info.is_none() {
+            self.pod_info.clone_from(&ctx.pod_info);
+        }
         if self.is_websocket() {
             return self.feed_websocket(direction, data, offset, len, truncated, ctx);
         }
@@ -366,6 +375,18 @@ impl StreamProcessor {
             return self.end_websocket(Some(UnparsedReason::ConnectionClosed), false, ctx);
         }
         self.drop_response(UnparsedReason::ConnectionClosed, ctx)
+    }
+
+    /// End a connection swept as idle (its process killed before SSL_free): a call still waiting for usage
+    /// is counted as when the connection closes.
+    pub fn close_idle(&mut self, pid: u32) -> Outcome {
+        let ctx = CallContext {
+            pid,
+            #[cfg(feature = "k8s")]
+            pod_info: self.pod_info.clone(),
+            matched: MatchedBy::Host,
+        };
+        self.close(&ctx)
     }
 
     /// Whether a whole HTTP/1.1 response without usage is buffered, so the next Write starts a new request.

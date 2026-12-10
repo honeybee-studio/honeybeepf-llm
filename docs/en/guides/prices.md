@@ -29,7 +29,7 @@ builtinProbes:
 | a model it does not have | adds it |
 | `price_multiplier` on a provider | scales that provider's built-in prices (`0.8` = pay 80%), not the models you list; a provider with only a multiplier still needs `source`, `checked` and `models: {}` |
 
-With the built-in table `2026-12-07`, the example above gives (USD per million tokens, input / output / cache read):
+With the built-in table `2026-12-09`, the example above gives (USD per million tokens, input / output / cache read):
 
 | Model | Built-in | After | Why |
 |---|---|---|---|
@@ -64,7 +64,7 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 - Models that had no price should stop counting as unpriced:
 
 ```promql
-sum by (model, price_table_version) (increase(honeybeepf_llm_llm_unpriced_tokens_total{reason="unknown_model"}[1h]))
+sum by (model, price_table_version) (increase(honeybeepf_llm_unpriced_tokens_total{reason="unknown_model"}[1h]))
 ```
 
 Tokens that still have no price are counted in `llm_unpriced_tokens_total` with a `reason`; see [Cost and prices](../cost.md).

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob bd904082f1b8 -->
+<!-- translated from docs/en/cost.md, git blob da81c3aae6e6 -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -33,7 +33,7 @@
 ## ワークロードごとの支出 { #spend-per-workload }
 
 ```promql
-sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_usd_total[5m])) * 60
+sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_cost_usd_total[5m])) * 60
 ```
 
 Namespace とワークロードごとの、1 分あたりの USD です。
@@ -50,7 +50,7 @@ Namespace とワークロードごとの、1 分あたりの USD です。
 各ワークロードの時系列はそのワークロード自身の呼び出しなので、Namespace やワークロードごとの支出にはフィルターは不要で、ゲートウェイはワークロードの 1 つとして表示されます。すべてのワークロードを合計するときは、ゲートウェイのホップを除けば各呼び出しを 1 回だけ数えられます。
 
 ```promql
-sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
+sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 ```
 
 同梱のコストダッシュボードは、合計と、モデル別、モダリティ別、オペレーション別のパネルでこの除外を適用しています。
@@ -62,9 +62,9 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 
 | メトリクス | 数える対象 | 追加のラベル |
 |---|---|---|
-| `honeybeepf_llm_llm_cost_usd_total` | 各呼び出しのコスト (USD) | `cost_type`、`price_table_version` |
-| `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | プロンプトキャッシュで節約できた可能性のある最大額 | `cache_price`、`price_table_version` |
-| `honeybeepf_llm_llm_unpriced_tokens_total` | 価格を付けられなかった呼び出しのトークン数 | `reason`、`price_table_version` |
+| `honeybeepf_llm_cost_usd_total` | 各呼び出しのコスト (USD) | `cost_type`、`price_table_version` |
+| `honeybeepf_llm_cache_savings_ceiling_usd_total` | プロンプトキャッシュで節約できた可能性のある最大額 | `cache_price`、`price_table_version` |
+| `honeybeepf_llm_unpriced_tokens_total` | 価格を付けられなかった呼び出しのトークン数 | `reason`、`price_table_version` |
 
 3 つとも呼び出しごとのラベル (`model`、`status`、`attempt`、`target_namespace`、`target_pod_name`、`target_workload_kind`、`target_workload_name`) を持ちますが、`transport` と `operation` は持ちません。USD のカウンターには単位がないため、エクスポーターは名前に単位を付加しません。
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob bd904082f1b8 -->
+<!-- translated from docs/en/cost.md, git blob da81c3aae6e6 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -33,7 +33,7 @@ Die Kosten sind Listenpreis mal Token, vor allem, was Ihr Konto abzieht: Guthabe
 ## Ausgaben pro Workload { #spend-per-workload }
 
 ```promql
-sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_usd_total[5m])) * 60
+sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_cost_usd_total[5m])) * 60
 ```
 
 USD pro Minute, nach Namespace und Workload.
@@ -50,7 +50,7 @@ Ein Aufruf, der über ein Gateway im Cluster läuft (LiteLLM, ein Firmen-Proxy),
 Die Zeitreihen eines Workloads enthalten nur dessen eigene Aufrufe. Für Ausgaben pro Namespace oder Workload ist daher kein Filter nötig, und das Gateway erscheint als ein weiterer Workload. Eine Summe über alle Workloads ohne den Gateway-Hop zählt jeden Aufruf genau einmal:
 
 ```promql
-sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
+sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 ```
 
 Das mitgelieferte Kosten-Dashboard wendet das in seinen Gesamtsummen und in seinen Panels pro Modell, pro Modalität und pro Operation an.
@@ -62,9 +62,9 @@ Das mitgelieferte Kosten-Dashboard wendet das in seinen Gesamtsummen und in sein
 
 | Metrik | Was sie zählt | Zusätzliche Labels |
 |---|---|---|
-| `honeybeepf_llm_llm_cost_usd_total` | die Kosten jedes Aufrufs in USD | `cost_type`, `price_table_version` |
-| `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | wie viel Prompt-Caching höchstens hätte einsparen können | `cache_price`, `price_table_version` |
-| `honeybeepf_llm_llm_unpriced_tokens_total` | Token von Aufrufen, die nicht bepreist werden konnten | `reason`, `price_table_version` |
+| `honeybeepf_llm_cost_usd_total` | die Kosten jedes Aufrufs in USD | `cost_type`, `price_table_version` |
+| `honeybeepf_llm_cache_savings_ceiling_usd_total` | wie viel Prompt-Caching höchstens hätte einsparen können | `cache_price`, `price_table_version` |
+| `honeybeepf_llm_unpriced_tokens_total` | Token von Aufrufen, die nicht bepreist werden konnten | `reason`, `price_table_version` |
 
 Alle drei tragen die Labels pro Aufruf (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), aber nicht `transport` oder `operation`. Die USD-Zähler haben keine Einheit, daher hängt der Exporter keine an den Namen an.
 

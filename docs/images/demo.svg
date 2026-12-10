@@ -133,21 +133,21 @@
 <text class="f124" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf</tspan></text>
 <text class="f125" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_ll</tspan></text>
 <text class="f126" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_l</tspan></text>
-<text class="f127" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_</tspan></text>
-<text class="f128" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cos</tspan></text>
-<text class="f129" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_u</tspan></text>
-<text class="f130" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_</tspan></text>
-<text class="f131" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_tot</tspan></text>
-<text class="f132" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total)</tspan></text>
-<text class="f133" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0</tspan></text>
-<text class="f134" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01</tspan></text>
-<text class="f135" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01))'</tspan></text>
-<text class="f136" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01))'   </tspan></text>
-<text class="f137" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01))'   # U</tspan></text>
-<text class="f138" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01))'   # USD </tspan></text>
-<text class="f139" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01))'   # USD per</tspan></text>
-<text class="f140" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01))'   # USD per te</tspan></text>
-<text class="f141" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_llm_cost_usd_total), 0.01))'   # USD per team</tspan></text>
+<text class="f127" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_</tspan></text>
+<text class="f128" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cos</tspan></text>
+<text class="f129" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_u</tspan></text>
+<text class="f130" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_</tspan></text>
+<text class="f131" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_tot</tspan></text>
+<text class="f132" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total)</tspan></text>
+<text class="f133" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0</tspan></text>
+<text class="f134" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01</tspan></text>
+<text class="f135" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01))'</tspan></text>
+<text class="f136" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01))'   </tspan></text>
+<text class="f137" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01))'   # U</tspan></text>
+<text class="f138" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01))'   # USD </tspan></text>
+<text class="f139" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01))'   # USD per</tspan></text>
+<text class="f140" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01))'   # USD per te</tspan></text>
+<text class="f141" x="16" y="647" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">Q='sort_desc(round(sum by (target_namespace) (honeybeepf_llm_cost_usd_total), 0.01))'   # USD per team</tspan></text>
 <text class="f142" x="16" y="666" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">ku</tspan></text>
 <text class="f143" x="16" y="666" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">kubec</tspan></text>
 <text class="f144" x="16" y="666" xml:space="preserve"><tspan class="p">$</tspan> <tspan class="c">kubectl </tspan></text>

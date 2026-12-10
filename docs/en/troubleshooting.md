@@ -20,7 +20,7 @@ Work down this list; most cases are one of the first three.
 2. **Check that the workload is seen.** With metrics on, the coverage metric says whether the agent can read a workload's TLS; see [Find the workloads that are not seen](guides/coverage.md).
 
     ```promql
-    sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_llm_tls_coverage_pods{tls!="hooked"}) > 0
+    sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_tls_coverage_pods{tls!="hooked"}) > 0
     ```
 
 3. **Check that the provider is known.** The agent records calls to the hosts it knows; see [What is supported](providers.md). A self-hosted server, a company gateway or a provider that is not listed needs an entry: [Add a provider](guides/custom-providers.md), or a [plain-HTTP provider](guides/plaintext.md) for a server called without TLS.
@@ -44,14 +44,14 @@ The chart's `LLMCallsNotRecorded` [alert](alerts.md) fires when the share of suc
 A model that is not in the price table is not costed as $0: its tokens are counted in `llm_unpriced_tokens_total` with `reason="unknown_model"`. Add its price in the values; see [Add your own prices](guides/prices.md).
 
 ```promql
-sum by (model, reason) (increase(honeybeepf_llm_llm_unpriced_tokens_total[1d]))
+sum by (model, reason) (increase(honeybeepf_llm_unpriced_tokens_total[1d]))
 ```
 
 ## No metrics in Prometheus
 
 - `output.otlp.endpoint` is empty by default, and the agent then records calls in its log only. Set it to your Collector, as in [Install](install.md).
 - An `https://` endpoint is verified against the CA in `output.otlp.caSecret`, else the system roots. For a private CA, create the Secret as in [A collector outside the cluster](install.md#a-collector-outside-the-cluster).
-- Metric names in Prometheus carry the `honeybeepf_llm_` prefix: `honeybeepf_llm_llm_tokens_total`, not `llm_tokens_total`.
+- Metric names in Prometheus carry the `honeybeepf_` prefix: `honeybeepf_llm_tokens_total`, not `llm_tokens_total`.
 
 ## Spend is counted twice
 

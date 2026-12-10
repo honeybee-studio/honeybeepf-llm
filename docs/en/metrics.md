@@ -1,32 +1,32 @@
 # Metrics
 
-The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_llm_` prefix. Cost metrics are on [Cost and prices](cost.md).
+The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_` prefix the bundled collector adds. Cost metrics are on [Cost and prices](cost.md).
 
 ## The metrics
 
 | Metric (as stored by the bundled Prometheus) | Type | Labels |
 |---|---|---|
-| `honeybeepf_llm_llm_requests_total` | counter | `model`, `status`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
-| `honeybeepf_llm_llm_tokens_total` | counter | same, plus `token_type` (`prompt` / `completion`) |
-| `honeybeepf_llm_llm_cache_read_tokens_total` | counter | same as requests (subset of prompt tokens) |
-| `honeybeepf_llm_llm_cache_write_tokens_total` | counter | same as requests (subset of prompt tokens) |
-| `honeybeepf_llm_llm_reasoning_tokens_total` | counter | same as requests (subset of completion tokens) |
-| `honeybeepf_llm_llm_latency_seconds` | histogram | same as requests |
-| `honeybeepf_llm_llm_responses_unparsed_total` | counter | `reason`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
-| `honeybeepf_llm_llm_usage_over_cap_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
-| `honeybeepf_llm_llm_agent_session_active_seconds_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` ([Managed Agents sessions](#managed-agents-sessions)) |
-| `honeybeepf_llm_llm_agent_session_tool_requests_total` | counter | same, plus `tool` (`web_search` / `web_fetch`) |
+| `honeybeepf_llm_requests_total` | counter | `model`, `status`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_tokens_total` | counter | same, plus `token_type` (`prompt` / `completion`) |
+| `honeybeepf_llm_cache_read_tokens_total` | counter | same as requests (subset of prompt tokens) |
+| `honeybeepf_llm_cache_write_tokens_total` | counter | same as requests (subset of prompt tokens) |
+| `honeybeepf_llm_reasoning_tokens_total` | counter | same as requests (subset of completion tokens) |
+| `honeybeepf_llm_latency_seconds` | histogram | same as requests |
+| `honeybeepf_llm_responses_unparsed_total` | counter | `reason`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_usage_over_cap_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_agent_session_active_seconds_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` ([Managed Agents sessions](#managed-agents-sessions)) |
+| `honeybeepf_llm_agent_session_tool_requests_total` | counter | same, plus `tool` (`web_search` / `web_fetch`) |
 
 ## The agent's own metrics
 
 | Metric | Type | Labels | What it shows |
 |---|---|---|---|
-| `honeybeepf_llm_active_probes` | gauge | `probe` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
-| `honeybeepf_llm_llm_events_total` | counter | `stage` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
-| `honeybeepf_llm_llm_h2_resynced_total` | counter | the pod labels | HTTP/2 directions re-anchored after a capture gap |
-| `honeybeepf_llm_llm_h2_midjoin_recorded_total` | counter | the pod labels | calls recorded on an HTTP/2 connection the agent joined mid-stream, its host unknown |
-| `honeybeepf_llm_llm_provider_config_info` | gauge, always 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | the provider set the agent matches calls with |
-| `honeybeepf_llm_llm_tls_coverage_pods` | gauge | see [TLS coverage](guides/coverage.md) | pods by whether the TLS probes can read their calls |
+| `honeybeepf_active_probes` | gauge | `probe` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
+| `honeybeepf_llm_events_total` | counter | `stage` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_llm_h2_resynced_total` | counter | the pod labels | HTTP/2 directions re-anchored after a capture gap |
+| `honeybeepf_llm_h2_midjoin_recorded_total` | counter | the pod labels | calls recorded on an HTTP/2 connection the agent joined mid-stream, its host unknown |
+| `honeybeepf_llm_provider_config_info` | gauge, always 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | the provider set the agent matches calls with |
+| `honeybeepf_llm_tls_coverage_pods` | gauge | see [TLS coverage](guides/coverage.md) | pods by whether the TLS probes can read their calls |
 
 ## Labels
 
@@ -76,7 +76,7 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 |---|---|
 | `capture_lost` | part of a response read was lost in capture (ring buffer full after its first 4 KB, or one read over 16 KB) |
 | `next_request` | a complete HTTP/1.1 response had no usage when the next request started |
-| `connection_closed` | the connection closed before usage was found |
+| `connection_closed` | the connection closed before usage was found, or was left idle until the agent dropped it |
 | `request_too_large` | the captured request bytes (the first 4 KB of each write) passed the 8 MB buffer limit |
 | `response_too_large` | the response passed the 16 MB buffer limit and is neither an uncompressed JSON body with usage in its first or last 64 KB (for a JSON array, in its last element) nor an uncompressed SSE stream (compressed responses always count here) |
 | `background_unfinished` | an OpenAI Responses call made with `"background": true` had no usage in any poll the node saw: not polled for an hour, more than 4096 such calls waiting, or ended without usage |
@@ -87,20 +87,20 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 | `parser_failed` | the parser failed on a connection's data (a bug in the agent): that connection is dropped and no longer read, while every other connection on the node goes on being recorded |
 | `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so the call is counted here on purpose and the totals are recorded as [what they grew by](#managed-agents-sessions) — not a dropped call |
 
-Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`), and a connection left idle for 300 s without being closed (for example a killed process).
+Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`). A connection left idle for 300 s without being closed (for example a killed process; a WebSocket after an hour) is dropped, and a call on it still waiting for usage is counted as `connection_closed`.
 
 A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one is counted under `llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its usage is read only when it falls in the first 64 KB.
 
 For an alert, unparsed calls per minute by reason, leaving out `agent_session` (counted on purpose) and `usage_absent` (some providers cause it on every call). The chart's [alert rules](alerts.md) use these counters.
 
 ```promql
-sum by (target_namespace, reason) (rate(honeybeepf_llm_llm_responses_unparsed_total{reason!~"agent_session|usage_absent"}[5m])) * 60
+sum by (target_namespace, reason) (rate(honeybeepf_llm_responses_unparsed_total{reason!~"agent_session|usage_absent"}[5m])) * 60
 ```
 
 For a panel, calls whose response had no usage:
 
 ```promql
-sum by (target_namespace) (rate(honeybeepf_llm_llm_responses_unparsed_total{reason="usage_absent"}[5m])) * 60
+sum by (target_namespace) (rate(honeybeepf_llm_responses_unparsed_total{reason="usage_absent"}[5m])) * 60
 ```
 
 ## Output over the request's cap
@@ -121,7 +121,7 @@ The cap is `max_completion_tokens` or `max_output_tokens` (OpenAI; reasoning cou
 Tokens per minute by namespace, from the [bundled Prometheus](install.md) (the `honeybeepf-llm-prometheus-server` service, port 80, in the `honeybeepf` namespace):
 
 ```promql
-sum by (target_namespace, token_type) (rate(honeybeepf_llm_llm_tokens_total[5m])) * 60
+sum by (target_namespace, token_type) (rate(honeybeepf_llm_tokens_total[5m])) * 60
 ```
 
 On the [demo](demo.md) cluster:

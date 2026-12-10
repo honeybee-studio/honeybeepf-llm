@@ -12,5 +12,5 @@ Spend per version of one workload:
 
 ```promql
 sum by (target_pod_label_app_kubernetes_io_version) (
-  increase(honeybeepf_llm_llm_cost_usd_total{target_workload_name="support-bot"}[1d]))
+  increase(honeybeepf_llm_cost_usd_total{target_workload_name="support-bot"}[1d]))
 ```
