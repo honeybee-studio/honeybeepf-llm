@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 6a1d93144420 -->
+<!-- translated from docs/en/cost.md, git blob 146551654aee -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -33,7 +33,7 @@ El costo es el precio de lista por los tokens, antes de lo que su cuenta descuen
 ## Gasto por carga de trabajo { #spend-per-workload }
 
 ```promql
-sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_usd_total[5m])) * 60
+sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_cost_usd_total[5m])) * 60
 ```
 
 USD por minuto, por espacio de nombres y carga de trabajo.
@@ -50,7 +50,7 @@ Una llamada que pasa por un gateway dentro del clúster (LiteLLM, un proxy de la
 Las series de cada carga de trabajo solo contienen sus propias llamadas, así que el gasto por espacio de nombres o carga de trabajo no necesita filtro, y el gateway aparece como una carga de trabajo más. Para sumar todas las cargas de trabajo contando cada llamada una sola vez, excluya el salto por el gateway:
 
 ```promql
-sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
+sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 ```
 
 El dashboard de costos incluido hace esto en sus totales y en sus paneles por modelo, por modalidad y por operación.
@@ -62,9 +62,9 @@ El dashboard de costos incluido hace esto en sus totales y en sus paneles por mo
 
 | Métrica | Qué cuenta | Etiquetas adicionales |
 |---|---|---|
-| `honeybeepf_llm_llm_cost_usd_total` | el costo de cada llamada, en USD | `cost_type`, `price_table_version` |
-| `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | cuánto podría haber ahorrado como máximo el almacenamiento en caché de prompts | `cache_price`, `price_table_version` |
-| `honeybeepf_llm_llm_unpriced_tokens_total` | tokens de las llamadas a las que no se pudo asignar precio | `reason`, `price_table_version` |
+| `honeybeepf_llm_cost_usd_total` | el costo de cada llamada, en USD | `cost_type`, `price_table_version` |
+| `honeybeepf_llm_cache_savings_ceiling_usd_total` | cuánto podría haber ahorrado como máximo el almacenamiento en caché de prompts | `cache_price`, `price_table_version` |
+| `honeybeepf_llm_unpriced_tokens_total` | tokens de las llamadas a las que no se pudo asignar precio | `reason`, `price_table_version` |
 
 Las tres llevan las etiquetas por llamada (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), pero no `transport` ni `operation`. Los contadores en USD no llevan unidad, así que el exportador no añade ninguna al nombre.
 

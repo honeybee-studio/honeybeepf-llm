@@ -64,7 +64,7 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 - Models that had no price should stop counting as unpriced:
 
 ```promql
-sum by (model, price_table_version) (increase(honeybeepf_llm_llm_unpriced_tokens_total{reason="unknown_model"}[1h]))
+sum by (model, price_table_version) (increase(honeybeepf_llm_unpriced_tokens_total{reason="unknown_model"}[1h]))
 ```
 
 Tokens that still have no price are counted in `llm_unpriced_tokens_total` with a `reason`; see [Cost and prices](../cost.md).

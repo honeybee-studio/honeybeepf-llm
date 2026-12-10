@@ -9,9 +9,9 @@ tests:
   # team-a spends $0.05/min ($72/day) against its $50 budget; team-b $0.01/min ($14.40/day) against the $20 default.
   - interval: 1m
     input_series:
-      - series: 'honeybeepf_llm_llm_cost_usd_total{target_namespace="team-a",model="m"}'
+      - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-a",model="m"}'
         values: '0+0.05x1500'
-      - series: 'honeybeepf_llm_llm_cost_usd_total{target_namespace="team-b",model="m"}'
+      - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-b",model="m"}'
         values: '0+0.01x1500'
     alert_rule_test:
       - eval_time: 25h
@@ -30,9 +30,9 @@ tests:
   # team-c goes from $0.01/min to $0.20/min after a day; team-d stays flat.
   - interval: 1m
     input_series:
-      - series: 'honeybeepf_llm_llm_cost_usd_total{target_namespace="team-c",model="m"}'
+      - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-c",model="m"}'
         values: '0+0.01x1440 14.4+0.2x120'
-      - series: 'honeybeepf_llm_llm_cost_usd_total{target_namespace="team-d",model="m"}'
+      - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-d",model="m"}'
         values: '0+0.2x1560'
     alert_rule_test:
       - eval_time: 25h30m
@@ -43,9 +43,9 @@ tests:
   # team-e made 60 calls an hour yesterday and stops; team-f made 6 an hour and stops.
   - interval: 1m
     input_series:
-      - series: 'honeybeepf_llm_llm_requests_total{target_namespace="team-e",model="m",status="200"}'
+      - series: 'honeybeepf_llm_requests_total{target_namespace="team-e",model="m",status="200"}'
         values: '0+1x1440 1440x150'
-      - series: 'honeybeepf_llm_llm_requests_total{target_namespace="team-f",model="m",status="200"}'
+      - series: 'honeybeepf_llm_requests_total{target_namespace="team-f",model="m",status="200"}'
         values: '0+0.1x1440 144x150'
     alert_rule_test:
       - eval_time: 26h
@@ -59,15 +59,15 @@ tests:
   # team-g loses 1 call in 11; team-h has only usage_absent calls, which do not count as lost.
   - interval: 1m
     input_series:
-      - series: 'honeybeepf_llm_llm_requests_total{target_namespace="team-g",model="m",status="200"}'
+      - series: 'honeybeepf_llm_requests_total{target_namespace="team-g",model="m",status="200"}'
         values: '0+10x60'
-      - series: 'honeybeepf_llm_llm_responses_unparsed_total{target_namespace="team-g",reason="connection_closed"}'
+      - series: 'honeybeepf_llm_responses_unparsed_total{target_namespace="team-g",reason="connection_closed"}'
         values: '0+1x60'
-      - series: 'honeybeepf_llm_llm_requests_total{target_namespace="team-h",model="m",status="200"}'
+      - series: 'honeybeepf_llm_requests_total{target_namespace="team-h",model="m",status="200"}'
         values: '0+10x60'
-      - series: 'honeybeepf_llm_llm_responses_unparsed_total{target_namespace="team-h",reason="usage_absent"}'
+      - series: 'honeybeepf_llm_responses_unparsed_total{target_namespace="team-h",reason="usage_absent"}'
         values: '0+5x60'
-      - series: 'honeybeepf_llm_llm_responses_unparsed_total{target_namespace="team-i",reason="capture_lost"}'
+      - series: 'honeybeepf_llm_responses_unparsed_total{target_namespace="team-i",reason="capture_lost"}'
         values: '0+1x60'
     alert_rule_test:
       - eval_time: 45m
@@ -79,20 +79,20 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: 'honeybeepf_llm_llm_unpriced_tokens_total{target_namespace="team-j",reason="unknown_model",model="new-model"}'
+      - series: 'honeybeepf_llm_unpriced_tokens_total{target_namespace="team-j",reason="unknown_model",model="new-model"}'
         values: '0+100x90'
-      - series: 'honeybeepf_llm_llm_usage_over_cap_total{target_namespace="team-l",model="gpt-5.6"}'
+      - series: 'honeybeepf_llm_usage_over_cap_total{target_namespace="team-l",model="gpt-5.6"}'
         values: '0x30 1x60'
       # A count from before the last hour no longer fires.
-      - series: 'honeybeepf_llm_llm_usage_over_cap_total{target_namespace="team-m",model="gpt-5.6"}'
+      - series: 'honeybeepf_llm_usage_over_cap_total{target_namespace="team-m",model="gpt-5.6"}'
         values: '1x90'
-      - series: 'honeybeepf_llm_llm_events_total{stage="reserve_fail",k8s_node_name="node-1"}'
+      - series: 'honeybeepf_llm_events_total{stage="reserve_fail",k8s_node_name="node-1"}'
         values: '0+5x90'
-      - series: 'honeybeepf_llm_llm_events_total{stage="reserve_fail",k8s_node_name="node-2"}'
+      - series: 'honeybeepf_llm_events_total{stage="reserve_fail",k8s_node_name="node-2"}'
         values: '0x90'
-      - series: 'honeybeepf_llm_llm_tls_coverage_pods{target_namespace="team-k",target_workload_name="api",tls="openssl_not_hooked"}'
+      - series: 'honeybeepf_llm_tls_coverage_pods{target_namespace="team-k",target_workload_name="api",tls="openssl_not_hooked"}'
         values: '2x90'
-      - series: 'honeybeepf_llm_llm_tls_coverage_pods{target_namespace="team-k",target_workload_name="gw",tls="go"}'
+      - series: 'honeybeepf_llm_tls_coverage_pods{target_namespace="team-k",target_workload_name="gw",tls="go"}'
         values: '3x90'
     alert_rule_test:
       - eval_time: 60m
@@ -115,9 +115,9 @@ tests:
   # node-1's agent stops reporting after an hour; node-2 keeps reporting.
   - interval: 1m
     input_series:
-      - series: 'honeybeepf_llm_active_probes{k8s_node_name="node-1",probe="llm"}'
+      - series: 'honeybeepf_active_probes{k8s_node_name="node-1",probe="llm"}'
         values: '1x60 stale'
-      - series: 'honeybeepf_llm_active_probes{k8s_node_name="node-2",probe="llm"}'
+      - series: 'honeybeepf_active_probes{k8s_node_name="node-2",probe="llm"}'
         values: '1x100'
     alert_rule_test:
       - eval_time: 80m

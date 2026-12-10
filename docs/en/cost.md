@@ -28,7 +28,7 @@ The cost is list price times tokens, before anything your account takes off: cre
 ## Spend per workload
 
 ```promql
-sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_usd_total[5m])) * 60
+sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_cost_usd_total[5m])) * 60
 ```
 
 USD per minute, by namespace and workload.
@@ -45,7 +45,7 @@ A call that goes through a gateway inside the cluster (LiteLLM, a company proxy)
 Each workload's series are its own calls, so spend per namespace or workload needs no filter, and the gateway shows as one more workload. A sum over all workloads counts each call once without the gateway hop:
 
 ```promql
-sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
+sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 ```
 
 The bundled cost dashboard does this in its totals and its per-model, per-modality and per-operation panels.
@@ -57,9 +57,9 @@ The bundled cost dashboard does this in its totals and its per-model, per-modali
 
 | Metric | What it counts | Extra labels |
 |---|---|---|
-| `honeybeepf_llm_llm_cost_usd_total` | the cost of each call, in USD | `cost_type`, `price_table_version` |
-| `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | at most how much prompt caching could have saved | `cache_price`, `price_table_version` |
-| `honeybeepf_llm_llm_unpriced_tokens_total` | tokens of calls that could not be priced | `reason`, `price_table_version` |
+| `honeybeepf_llm_cost_usd_total` | the cost of each call, in USD | `cost_type`, `price_table_version` |
+| `honeybeepf_llm_cache_savings_ceiling_usd_total` | at most how much prompt caching could have saved | `cache_price`, `price_table_version` |
+| `honeybeepf_llm_unpriced_tokens_total` | tokens of calls that could not be priced | `reason`, `price_table_version` |
 
 All three carry the per-call labels (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), but not `transport` or `operation`. The USD counters carry no unit, so the exporter does not append one to the name.
 

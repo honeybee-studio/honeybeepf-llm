@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 6a1d93144420 -->
+<!-- translated from docs/en/cost.md, git blob 146551654aee -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -33,7 +33,7 @@
 ## 每个工作负载的支出 { #spend-per-workload }
 
 ```promql
-sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_usd_total[5m])) * 60
+sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_cost_usd_total[5m])) * 60
 ```
 
 按命名空间和工作负载统计，单位为美元/分钟。
@@ -50,7 +50,7 @@ sum by (target_namespace, target_workload_name) (rate(honeybeepf_llm_llm_cost_us
 每个工作负载的序列只包含它自己发起的调用，因此按命名空间或工作负载统计支出时无需过滤，网关只是多出的一个工作负载。对所有工作负载求和时，排除网关这一跳，每次调用就只计一次：
 
 ```promql
-sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
+sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 ```
 
 随附的成本仪表板在总计面板以及按模型、按模态、按操作的面板中都做了这种处理。
@@ -62,9 +62,9 @@ sum(increase(honeybeepf_llm_llm_cost_usd_total{hop!="gateway"}[1d]))
 
 | 指标 | 统计内容 | 额外标签 |
 |---|---|---|
-| `honeybeepf_llm_llm_cost_usd_total` | 每次调用的成本，以 USD 计 | `cost_type`、`price_table_version` |
-| `honeybeepf_llm_llm_cache_savings_ceiling_usd_total` | 提示缓存最多能节省多少 | `cache_price`、`price_table_version` |
-| `honeybeepf_llm_llm_unpriced_tokens_total` | 无法计价的调用的 token | `reason`、`price_table_version` |
+| `honeybeepf_llm_cost_usd_total` | 每次调用的成本，以 USD 计 | `cost_type`、`price_table_version` |
+| `honeybeepf_llm_cache_savings_ceiling_usd_total` | 提示缓存最多能节省多少 | `cache_price`、`price_table_version` |
+| `honeybeepf_llm_unpriced_tokens_total` | 无法计价的调用的 token | `reason`、`price_table_version` |
 
 这三个指标都带有调用级标签（`model`、`status`、`attempt`、`target_namespace`、`target_pod_name`、`target_workload_kind`、`target_workload_name`），但不带 `transport` 或 `operation`。USD 计数器不带单位，因此导出器不会在名称后附加单位。
 

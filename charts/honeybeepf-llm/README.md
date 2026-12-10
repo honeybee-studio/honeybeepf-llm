@@ -67,6 +67,6 @@ Every value is commented in
 ## Metrics
 
 `llm_requests_total`, `llm_tokens_total`, `llm_cost_usd_total` and `llm_latency_seconds` (in Prometheus with the
-`honeybeepf_llm_` prefix), labelled by model and by the calling pod's namespace, name and owner workload.
+`honeybeepf_` prefix: `honeybeepf_llm_requests_total`), labelled by model and by the calling pod's namespace, name and owner workload.
 `llm_responses_unparsed_total` counts calls the agent saw but could not record, with a reason, and
 `llm_tls_coverage_pods` counts pods it cannot see. The full list is in [the metrics reference](https://honeybee-studio.github.io/honeybeepf-llm/metrics/).
