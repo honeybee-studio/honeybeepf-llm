@@ -16,13 +16,13 @@ prometheus:
   alertmanager:
     enabled: false
 
-  pushgateway:
+  prometheus-pushgateway:
     enabled: false
 
-  nodeExporter:
+  prometheus-node-exporter:
     enabled: false
 
-  kubeStateMetrics:
+  kube-state-metrics:
     enabled: false
 
   # The chart's alert rules (charts/honeybeepf-llm/templates/_alerts.tpl rendered with its defaults; no budget is set).
