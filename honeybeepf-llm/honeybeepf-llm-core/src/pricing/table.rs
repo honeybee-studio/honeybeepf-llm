@@ -227,7 +227,12 @@ impl RawProvider {
         let mut geos = self.geo.values().flat_map(HashMap::keys);
         self.tiers
             .keys()
-            .find(|t| matches!(t.as_str(), "default" | "auto" | "standard" | "fast"))
+            .find(|t| {
+                matches!(
+                    t.as_str(),
+                    "default" | "auto" | "standard" | "on_demand" | "fast"
+                )
+            })
             .or_else(|| speeds.find(|s| *s == "standard"))
             .or_else(|| geos.find(|g| *g == "global"))
     }
