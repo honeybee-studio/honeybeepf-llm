@@ -14,7 +14,8 @@ pub fn startup(version: &str) {
     info!(target: TARGET, event = "startup", version, kernel, "honeybeepf-llm starting");
 }
 
-/// LLM probes were attached to a library or executable; `kind` is `libssl`, `exe_openssl` or `exe_go`.
+/// LLM probes were attached to a library or executable; `kind` is `libssl`, `libgnutls`, `exe_openssl`, `exe_go`
+/// or `exe_aead`.
 pub fn attach(kind: &str, path: &str, ino: u64, detail: &str) {
     info!(target: TARGET, event = "attach", kind, path, ino, detail, "LLM probes attached");
 }

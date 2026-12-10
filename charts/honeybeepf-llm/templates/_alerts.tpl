@@ -109,8 +109,8 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
     labels:
       severity: warning
     annotations:
-      summary: {{`"{{ $labels.target_namespace }}/{{ $labels.target_workload_name }} uses OpenSSL the agent could not hook"`}}
-      description: {{`"{{ $value }} pods of this workload map a libssl the probes are not attached to, so their LLM calls are not recorded. The agent log has the attach error."`}}
+      summary: {{`"{{ $labels.target_namespace }}/{{ $labels.target_workload_name }} uses OpenSSL or GnuTLS the agent could not hook"`}}
+      description: {{`"{{ $value }} pods of this workload map a libssl or libgnutls the probes are not attached to, so their LLM calls are not recorded. The agent log has the attach error."`}}
   - alert: HoneybeepfAgentMissing
     expr: |
       count by (k8s_node_name) (honeybeepf_active_probes offset 1h)
