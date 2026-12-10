@@ -43,7 +43,7 @@ The agent also runs as a plain binary on a Linux host, such as a VM that runs yo
     ```bash
     cargo +nightly xtask package --output dist
     scp dist/honeybeepf-llm-*.tar.gz <user>@<server>:/tmp/
-    ssh <user>@<server> 'cd /tmp && tar xzf honeybeepf-llm-*.tar.gz && cd honeybeepf-llm-* && sudo ./install.sh'
+    ssh <user>@<server> 'cd /tmp && tar xzf honeybeepf-llm-*.tar.gz && cd honeybeepf-llm-*/ && sudo ./install.sh'
     ```
 
 ## 2. Try it

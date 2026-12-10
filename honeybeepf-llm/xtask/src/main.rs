@@ -282,6 +282,14 @@ fn install_service(host: &str, config: Option<&str>) -> Result<()> {
 const AGENT_CAPABILITIES: &str =
     "CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_NET_ADMIN CAP_SYS_RESOURCE";
 
+/// Write a script the package's instructions run as `./name`, so it is executable.
+fn write_script(path: &Path, script: &str) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, script)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    Ok(())
+}
+
 fn generate_systemd_service(config: Option<&str>) -> String {
     // The binary attaches no probe unless BUILTIN_PROBES__LLM is set; an EnvironmentFile line comes later and wins.
     let env_line = config
@@ -380,7 +388,7 @@ echo "To install as a systemd service, run:"
 echo "  sudo ./install-service.sh"
 "#;
 
-    fs::write(package_dir.join("install.sh"), install_script)?;
+    write_script(&package_dir.join("install.sh"), install_script)?;
 
     // Generate service install script
     let service_script = format!(
@@ -401,7 +409,7 @@ echo "   Start with: sudo systemctl start honeybeepf-llm"
         generate_systemd_service(Some("/etc/honeybeepf-llm/honeybeepf-llm.env"))
     );
 
-    fs::write(package_dir.join("install-service.sh"), service_script)?;
+    write_script(&package_dir.join("install-service.sh"), &service_script)?;
 
     // Create tarball
     let tarball = output_path.join(format!("{}.tar.gz", package_name));
@@ -427,6 +435,17 @@ echo "   Start with: sudo systemctl start honeybeepf-llm"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_scripts_are_executable() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("hb-xtask-script-{}.sh", std::process::id()));
+        write_script(&path, "#!/bin/sh\n")?;
+        let mode = fs::metadata(&path)?.permissions().mode() & 0o777;
+        fs::remove_file(&path)?;
+        assert_eq!(mode, 0o755);
+        Ok(())
+    }
 
     #[test]
     fn service_turns_the_llm_probe_on_without_a_config_file() {
