@@ -69,6 +69,10 @@ fn test_builtin_prices_match_the_pricing_pages() {
         // Gemini 2.5 Pro above 200k: 110000×$2.50 + 100000×$0.25 + 4000×$15.
         (NOV_30, call("gemini-2.5-pro", 210_000, 4000).read(100_000), Ok(0.36)),
         (NOV_30, million("claude-sonnet-4-5-20250929"), Ok(3.0)),
+        // A Bedrock Converse call names the model by its Bedrock ID: priced as Anthropic's own API.
+        (NOV_30, million("anthropic.claude-sonnet-4-5-20250929-v1:0"), Ok(3.0)),
+        (NOV_30, million("us.anthropic.claude-opus-4-6-v1:0"), Ok(5.0)),
+        (NOV_30, million("meta.llama3-70b-instruct-v1:0"), UNKNOWN),
         (NOV_30, million("gpt-4o-2024-05-13").tier("priority"), Ok(8.75)),
         (NOV_30, million("gemini-4-argon"), Ok(2.0)),
         (NOV_30 + 1, million("gemini-4-argon"), Ok(4.0)),

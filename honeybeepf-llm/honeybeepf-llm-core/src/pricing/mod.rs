@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::Error as _;
 
 use crate::types::{ModalityTokens, UsageInfo};
-use model_name::without_date;
+use model_name::{from_bedrock, without_date};
 use table::{Modalities, ModalityRate, Rates, RawTable};
 
 struct ModelPrices {
@@ -241,10 +241,15 @@ impl PriceTable {
     /// The rates and price factor for a call, after service tier, the prompt-size threshold and date.
     fn resolve(&self, usage: &UsageInfo, day: u32) -> Result<(&Rates, f64), Unpriced> {
         let name = usage.model.as_deref().ok_or(Unpriced::UnknownModel)?;
-        let model = self
-            .models
-            .get(name)
-            .or_else(|| without_date(name).and_then(|n| self.models.get(n)))
+        // A Converse path names the model by its Bedrock ID; the call is priced as the provider's own API.
+        let model = [Some(name), from_bedrock(name)]
+            .into_iter()
+            .flatten()
+            .find_map(|n| {
+                self.models
+                    .get(n)
+                    .or_else(|| without_date(n).and_then(|n| self.models.get(n)))
+            })
             .ok_or(Unpriced::UnknownModel)?;
         let rates = match usage.service_tier.as_deref() {
             None | Some("default" | "auto" | "standard") => Some(&model.standard),
