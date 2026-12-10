@@ -588,15 +588,16 @@ impl StreamProcessor {
                             self.check_output_cap(u, &ctx.with_match(self.matched));
                         }
                         let state = self.read_progress.take_background();
-                        // A framed 2xx response that ended with no usage is the provider omitting it, not
-                        // capture loss, so count it apart from the next-request and close reasons. An
-                        // error body, SSE and background polls are left to their existing paths.
+                        // A framed 2xx response or SSE stream that ended with no usage is the provider omitting
+                        // it, not capture loss, so count it apart from the next-request and close reasons. An
+                        // error body and background polls are left to their existing paths.
                         let framed_no_usage = usage.is_none()
                             && state.is_none()
                             && self.continuation.is_none()
                             && self.past_limit.is_none()
                             && !parser.writes_during_response()
-                            && http::Http11Parser::is_complete_success_response(&self.read_buf);
+                            && (http::Http11Parser::is_complete_success_response(&self.read_buf)
+                                || self.read_progress.sse_ended_cleanly(&self.read_buf));
                         if framed_no_usage {
                             self.state = ProcessorState::ProcessingResponse { start_time, parser };
                             return self.drop_response(UnparsedReason::UsageAbsent, ctx);

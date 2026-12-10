@@ -50,6 +50,26 @@ impl ResponseProgress {
     pub fn stream_errored(&self) -> bool {
         self.sse.errored()
     }
+
+    /// Whether `buffer` is a whole 2xx SSE response read event by event to its end marker or `[DONE]`,
+    /// its framing followed without a gap, so a stream with no usage is the provider omitting it.
+    pub fn sse_ended_cleanly(&self, buffer: &[u8]) -> bool {
+        final_head(buffer).is_some_and(|head| {
+            let framed_end = match head.framing {
+                Framing::Length(len) => head.body.len() >= len,
+                Framing::Chunked => {
+                    !self.chunks.raw && self.chunks.walk.state() == ChunkState::Ended
+                }
+                Framing::UntilClose => false,
+            };
+            (200..300).contains(&head.status)
+                && head.is_sse
+                && !encoding::is_encoded(head.headers())
+                && framed_end
+                && self.sse.ended()
+                && !self.sse.errored()
+        })
+    }
 }
 
 #[cfg(test)]

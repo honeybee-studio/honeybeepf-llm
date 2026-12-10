@@ -458,6 +458,31 @@ fn test_framed_success_without_usage_is_usage_absent() {
     assert_eq!(count(&out, Outcome::Recorded), 0, "{out:?}");
 }
 
+// A chat stream sent without `stream_options.include_usage` ends with no usage: usage_absent, as over
+// HTTP/2, not the next request's reason. Cut short before its terminating chunk, it stays unclassified.
+#[test]
+fn test_sse_stream_without_usage_is_usage_absent() {
+    let events = concat!(
+        "data: {\"model\":\"gpt-4o\",\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"model\":\"gpt-4o\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let chunk = format!("{:x}\r\n{events}\r\n", events.len());
+    let head =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let mut p = StreamProcessor::new();
+    let whole = format!("{head}{chunk}0\r\n\r\n");
+    let out = exchange(&mut p, REQUEST, whole.as_bytes());
+    assert_eq!(unparsed(&out), [UnparsedReason::UsageAbsent], "{out:?}");
+
+    let mut p = StreamProcessor::new();
+    let cut = format!("{head}{chunk}");
+    let mut out = exchange(&mut p, REQUEST, cut.as_bytes());
+    assert_eq!(unparsed(&out), [], "{out:?}");
+    out.extend(send(&mut p, LlmDirection::Write, REQUEST, None));
+    assert_ne!(unparsed(&out), [UnparsedReason::UsageAbsent], "{out:?}");
+}
+
 // A response still short of its Content-Length has no usage yet but must not be called usage_absent;
 // the reader keeps waiting for the rest.
 #[test]
@@ -583,7 +608,8 @@ fn test_unparsed_response_after_100_continue_frees_next_request() {
         MESSAGES_REQUEST,
         &h1("application/json", MESSAGES_RESPONSE),
     ));
-    assert_eq!(unparsed(&out), [UnparsedReason::NextRequest], "{out:?}");
+    // The stream ended cleanly with no usage, so it is usage_absent as soon as it ends.
+    assert_eq!(unparsed(&out), [UnparsedReason::UsageAbsent], "{out:?}");
     assert_eq!(out.last(), Some(&Outcome::Recorded), "{out:?}");
 }
 
