@@ -58,7 +58,7 @@ The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k
 |---|---|
 | `capture_lost` | part of a response read was lost in capture (ring buffer full after its first 4 KB, or one read over 16 KB) |
 | `next_request` | a complete HTTP/1.1 response had no usage when the next request started |
-| `connection_closed` | the connection closed before usage was found |
+| `connection_closed` | the connection closed before usage was found, or was left idle until the agent dropped it |
 | `request_too_large` | the captured request bytes (the first 4 KB of each write) passed the 8 MB buffer limit |
 | `response_too_large` | the response passed the 16 MB buffer limit and is neither an uncompressed JSON body with usage in its first or last 64 KB (for a JSON array, in its last element) nor an uncompressed SSE stream (compressed responses always count here) |
 | `background_unfinished` | an OpenAI Responses call made with `"background": true` had no usage in any poll the node saw: not polled for an hour, more than 4096 such calls waiting, or ended without usage |
@@ -69,7 +69,7 @@ The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k
 | `parser_failed` | the parser failed on a connection's data (a bug in the agent): that connection is dropped and no longer read, while every other connection on the node goes on being recorded |
 | `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so it is counted here on purpose and not read as one call's tokens — not a dropped call |
 
-Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`), and a connection left idle for 300 s without being closed (for example a killed process).
+Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`). A connection left idle for 300 s without being closed (for example a killed process; a WebSocket after an hour) is dropped, and a call on it still waiting for usage is counted as `connection_closed`.
 
 A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one is counted under `llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its usage is read only when it falls in the first 64 KB.
 

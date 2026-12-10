@@ -1018,18 +1018,16 @@ fn start_cleanup_task(state: StreamMap, background: BackgroundMap) {
         while !shutdown.load(std::sync::atomic::Ordering::Relaxed) {
             std::thread::sleep(Duration::from_secs(CLEANUP_INTERVAL_SECS));
             let now = std::time::Instant::now();
-            state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .retain(|_, v| {
-                    let keep = if v.is_websocket() {
-                        WEBSOCKET_RETENTION_SECS
-                    } else {
-                        CONNECTION_RETENTION_SECS
-                    };
-                    now.duration_since(v.last_activity()).as_secs() < keep
-                });
+            let idle = take_idle(
+                &mut state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                now,
+            );
             // Counted after both locks are released: the ringbuf handler waits on them.
+            for ((pid, _), mut stream) in idle {
+                stream.close_idle(pid);
+            }
             let expired: Vec<_> = background
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1040,6 +1038,23 @@ fn start_cleanup_task(state: StreamMap, background: BackgroundMap) {
             }
         }
     });
+}
+
+/// The streams idle past their retention at `now`, taken out of the map.
+fn take_idle(
+    streams: &mut HashMap<StreamKey, StreamProcessor>,
+    now: std::time::Instant,
+) -> Vec<(StreamKey, StreamProcessor)> {
+    streams
+        .extract_if(|_, v| {
+            let keep = if v.is_websocket() {
+                WEBSOCKET_RETENTION_SECS
+            } else {
+                CONNECTION_RETENTION_SECS
+            };
+            now.duration_since(v.last_activity()).as_secs() >= keep
+        })
+        .collect()
 }
 
 /// Log the kernel event counters and the open stream count every STATS_LOG_INTERVAL_SECS when they changed.
@@ -1164,6 +1179,42 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn test_a_stream_swept_as_idle_counts_its_unfinished_call() {
+        let mut streams = HashMap::new();
+        let mut background = BackgroundCalls::default();
+        let health = b"GET /healthz HTTP/1.1\r\nHost: internal\r\n\r\n";
+        for e in [
+            call(1, OPENAI, LlmDirection::Write, OPENAI_REQUEST),
+            call(1, OPENAI, LlmDirection::Read, SSE_HEAD),
+            call(1, ANTHROPIC, LlmDirection::Write, health),
+        ] {
+            route_event(
+                &mut streams,
+                &mut background,
+                &e.header,
+                e.payload(),
+                Transport::Tls,
+                None,
+                #[cfg(feature = "k8s")]
+                || None,
+            );
+        }
+        assert!(take_idle(&mut streams, std::time::Instant::now()).is_empty());
+        let later = std::time::Instant::now() + Duration::from_secs(CONNECTION_RETENTION_SECS);
+        let closed: Vec<_> = take_idle(&mut streams, later)
+            .into_iter()
+            .map(|((pid, _), mut stream)| stream.close_idle(pid))
+            .filter(|o| *o != Outcome::Pending)
+            .collect();
+        // The streaming call never got its usage; the health check was no LLM call.
+        assert_eq!(
+            closed,
+            [Outcome::Unparsed(UnparsedReason::ConnectionClosed)]
+        );
+        assert!(streams.is_empty());
     }
 
     fn recorded(out: &[Outcome]) -> usize {
