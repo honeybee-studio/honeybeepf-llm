@@ -29,6 +29,19 @@ pub(super) fn parse_sse_body(body: &[u8]) -> Option<UsageInfo> {
     cursor.usage()
 }
 
+/// Whether `line` holds end marker `marker`. OpenAI-shaped chunks carry `"finish_reason":null` until the
+/// last one, so a finish reason ends the stream only with a value other than null.
+fn ends_stream(line: &str, marker: &str) -> bool {
+    if marker != "\"finish_reason\"" && marker != "\"finishReason\"" {
+        return line.contains(marker);
+    }
+    line.match_indices(marker).any(|(at, _)| {
+        let value = line[at + marker.len()..].trim_start();
+        let value = value.strip_prefix(':').unwrap_or(value).trim_start();
+        !value.starts_with("null")
+    })
+}
+
 fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
     let text = String::from_utf8_lossy(bytes);
     for line in text.lines() {
@@ -42,7 +55,7 @@ fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
             // an `event: error` frame on an otherwise 200 response; later events are no longer trusted,
             // so nothing is recorded and the call is counted as a stream error.
             cursor.aborted = true;
-        } else if !cursor.ended && SSE_END_MARKERS.iter().any(|m| line.contains(m)) {
+        } else if !cursor.ended && SSE_END_MARKERS.iter().any(|m| ends_stream(line, m)) {
             cursor.ended = true;
         }
         if cursor.done || cursor.aborted || !line.starts_with("data: ") {
