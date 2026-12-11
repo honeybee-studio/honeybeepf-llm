@@ -1,5 +1,5 @@
 use super::super::test_support::{GEMINI_ZERO_USAGE, RESPONSES_CREATED, tokens};
-use super::super::{Http2Parser, Http11Parser, ProtocolParser};
+use super::super::{Http2Parser, Http11Parser, ProtocolParser, ResponseProgress};
 use super::*;
 
 const ANTHROPIC_SSE: &str = concat!(
@@ -620,4 +620,56 @@ fn groq_sse_without_x_groq_usage_stays_unparsed() {
         tokens(Http11Parser.parse_response(&http11_sse(&body))),
         None
     );
+}
+
+// vLLM or SGLang with `stream_options.continuous_usage_stats`: cumulative usage on every chunk, and
+// `"finish_reason":null` until the last one.
+const CONTINUOUS_USAGE_SSE: &str = concat!(
+    "data: {\"model\":\"qwen3\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}],",
+    "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":0,\"total_tokens\":12}}\n\n",
+    "data: {\"model\":\"qwen3\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\": null}],",
+    "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":5,\"total_tokens\":17}}\n\n",
+    "data: {\"model\":\"qwen3\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],",
+    "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":9,\"total_tokens\":21}}\n\n",
+    "data: [DONE]\n\n",
+);
+
+#[test]
+fn a_null_finish_reason_does_not_end_a_stream_with_usage_on_every_chunk() {
+    let response = http11_sse(CONTINUOUS_USAGE_SSE);
+    let head = response.len() - CONTINUOUS_USAGE_SSE.len();
+    // Read as it streams: no usage until the chunk that really finishes, then its final counts.
+    let mut progress = ResponseProgress::default();
+    let mut seen = Vec::new();
+    for end in (head..=response.len()).step_by(7).chain([response.len()]) {
+        seen.push(tokens(
+            Http11Parser.parse_response_from(&response[..end], &mut progress),
+        ));
+    }
+    assert!(
+        seen.iter().all(|t| t.is_none() || *t == Some((12, 9))),
+        "{seen:?}"
+    );
+    assert_eq!(seen.last(), Some(&Some((12, 9))));
+}
+
+#[test]
+fn ends_stream_takes_a_finish_reason_only_with_a_value() {
+    for (line, ends) in [
+        (r#"data: {"choices":[{"finish_reason":null}]}"#, false),
+        (r#"data: {"choices":[{"finish_reason" :  null}]}"#, false),
+        (r#"data: {"choices":[{"finish_reason":"stop"}]}"#, true),
+        (r#"data: {"candidates":[{"finishReason":"STOP"}]}"#, true),
+        (
+            r#"data: {"a":{"finish_reason":null},"b":{"finish_reason":"length"}}"#,
+            true,
+        ),
+    ] {
+        let marker = if line.contains("finishReason") {
+            "\"finishReason\""
+        } else {
+            "\"finish_reason\""
+        };
+        assert_eq!(ends_stream(line, marker), ends, "{line}");
+    }
 }
