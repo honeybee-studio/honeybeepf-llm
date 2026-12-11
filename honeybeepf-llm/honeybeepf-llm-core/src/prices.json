@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-09",
+  "version": "2026-12-11",
   "providers": [
     {
       "name": "anthropic",
@@ -209,7 +209,7 @@
     {
       "name": "gemini",
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
-      "checked": "2026-12-09",
+      "checked": "2026-12-11",
       "models": {
         "gemini-4-neon": {"input": 3, "output": 15, "cache_read": 0.15},
         "gemini-nano-banana-3": {"input": 1.5, "output": 7.5, "modalities": {"image": {"output": 30}}},
@@ -239,6 +239,8 @@
         "gemini-4-live": {"input": 0.75, "output": 4.5, "modalities": {"audio": {"input": 3, "output": 12}, "image": {"input": 1}, "video": {"input": 1}}},
         "gemini-4-live-translate": {"modalities": {"audio": {"input": 3.5, "output": 21}}},
         "gemini-3.5-live-translate-preview": {"modalities": {"audio": {"input": 3.5, "output": 21}}},
+        "gemini-transcribe-1": {"output": 7.5, "modalities": {"audio": {"input": 1.25}}},
+        "gemini-transcribe-live-1": {"output": 15, "modalities": {"audio": {"input": 2.5}}},
         "gemini-3.1-flash-live-preview": {"input": 0.75, "output": 4.5, "modalities": {"audio": {"input": 3, "output": 12}, "image": {"input": 1}, "video": {"input": 1}}},
         "gemini-2.5-flash-native-audio-preview-12-2025": {"input": 0.5, "output": 2,
           "modalities": {"audio": {"input": 3, "output": 12}, "video": {"input": 3}}},
