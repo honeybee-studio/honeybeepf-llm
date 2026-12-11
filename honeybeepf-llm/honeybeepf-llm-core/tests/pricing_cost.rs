@@ -179,3 +179,16 @@ fn cache_savings_ceiling_uses_the_model_cache_price_or_a_conservative_bound() {
             .is_ok_and(|(usd, _)| usd.is_finite() && usd >= 0.0)
     );
 }
+
+#[test]
+fn groq_on_demand_tier_is_priced_as_standard() {
+    // Groq reports its default tier as `on_demand`; it is the standard price, not an unknown tier.
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let standard = call("gpt-5.5", 10000, 1000);
+    let on_demand = call("gpt-5.5", 10000, 1000).tier("on_demand");
+    assert_eq!(
+        table.cost(&on_demand).map(total),
+        table.cost(&standard).map(total)
+    );
+    assert!(table.cost(&standard).is_ok());
+}

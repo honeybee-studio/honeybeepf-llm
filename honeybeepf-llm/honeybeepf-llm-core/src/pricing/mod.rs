@@ -252,7 +252,8 @@ impl PriceTable {
             })
             .ok_or(Unpriced::UnknownModel)?;
         let rates = match usage.service_tier.as_deref() {
-            None | Some("default" | "auto" | "standard") => Some(&model.standard),
+            // Groq reports its default tier as `on_demand`.
+            None | Some("default" | "auto" | "standard" | "on_demand") => Some(&model.standard),
             // OpenAI's Fast tier is reported as `priority`; accept either name.
             Some("fast") => model.tiers.get("priority"),
             Some(tier) => model.tiers.get(tier),
