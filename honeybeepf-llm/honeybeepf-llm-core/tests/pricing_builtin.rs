@@ -11,7 +11,7 @@ const DEC_31: u32 = 20_818; // 2026-12-31
 #[test]
 fn test_builtin_prices_match_the_pricing_pages() {
     let table = PriceTable::builtin().expect("built-in table loads");
-    assert_eq!(table.version(), "2026-12-09");
+    assert_eq!(table.version(), "2026-12-11");
     let sources: Vec<_> = table
         .sources()
         .iter()
@@ -22,7 +22,7 @@ fn test_builtin_prices_match_the_pricing_pages() {
         [
             ("anthropic", "2026-11-10"),
             ("openai", "2026-12-07"),
-            ("gemini", "2026-12-09")
+            ("gemini", "2026-12-11")
         ]
     );
     // Opus 5.5 fast in the US: (10000×$4 + 500×$5 + 1500×$8 + 2000×$20) × 2 × 1.1.
@@ -181,6 +181,10 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
         (NOV_30, call("gemini-4-live-translate", 18000, 42000).in_modalities(audio(18000)).out_modalities(audio(42000)), Ok(0.945)),
         (NOV_30, call("gemini-3.5-live-translate-preview", 18000, 42000).in_modalities(audio(18000)).out_modalities(audio(42000)), Ok(0.945)),
         (NOV_30, call("gemini-4-live-translate", 1000, 0), MISSING),
+        // Transcribe is priced for audio input and text output: 60000×$1.25 + 2000×$7.50, live 60000×$2.50 + 2000×$15.
+        (DEC_31, call("gemini-transcribe-1", 60000, 2000).in_modalities(audio(60000)), Ok(0.09)),
+        (DEC_31, call("gemini-transcribe-live-1", 60000, 2000).in_modalities(audio(60000)), Ok(0.18)),
+        (DEC_31, call("gemini-transcribe-1", 1000, 100), MISSING),
         // The 2.5 native-audio preview: 100×$3 + 20×$0.50 + 40×$12.
         (NOV_30, gemini_voice("gemini-2.5-flash-native-audio-preview-12-2025"), Ok(0.00079)),
         (NOV_30, million("gemini-3.1-flash-live-preview").in_modalities(video(1_000_000)), Ok(1.0)),
