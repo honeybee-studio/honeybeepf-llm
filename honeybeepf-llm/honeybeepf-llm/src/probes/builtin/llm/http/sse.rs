@@ -184,6 +184,11 @@ impl SseCursor {
 
     /// The stream ended on a provider `event: error` frame, so the call is counted as a stream error
     /// rather than a generic no-usage end.
+    /// An end marker or `[DONE]` was read.
+    pub(super) fn ended(&self) -> bool {
+        self.ended
+    }
+
     pub(super) fn errored(&self) -> bool {
         self.aborted
     }
