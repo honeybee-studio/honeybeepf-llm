@@ -245,9 +245,93 @@ pub fn exported_function_offsets<'n>(
     let cache = ReadCache::new(std::fs::File::open(path)?);
     let budget = super::elf_budget::Budget::default();
     let obj = object::File::parse(budget.over(&cache))?;
+    Ok(function_offsets(&obj, obj.dynamic_symbols(), names))
+}
+
+/// Longest `.symtab` or `.strtab` read; a larger table, as in a crafted file, is not read.
+const MAX_SYMBOL_TABLE: u64 = 64 << 20;
+
+/// File offsets of the functions in `names` listed in the `.symtab` of the ELF file at `path`, which a
+/// program that links a library statically but is not stripped keeps without exporting them.
+pub fn static_function_offsets<'n>(path: &str, names: &[&'n str]) -> Result<HashMap<&'n str, u64>> {
+    use object::{
+        LittleEndian as LE, SectionIndex,
+        elf::{SHN_LORESERVE, SHN_UNDEF, STT_FUNC, STT_GNU_IFUNC, Sym64},
+    };
+
+    let cache = ReadCache::new(std::fs::File::open(path)?);
+    let budget = super::elf_budget::Budget::default();
+    let obj = object::File::parse(budget.over(&cache))?;
+    let (Some(symtab), Some(strtab)) = (
+        obj.section_by_name(".symtab"),
+        obj.section_by_name(".strtab"),
+    ) else {
+        return Ok(HashMap::new());
+    };
+    if !obj.is_64()
+        || !obj.is_little_endian()
+        || symtab.size().max(strtab.size()) > MAX_SYMBOL_TABLE
+    {
+        return Ok(HashMap::new());
+    }
+    // Each table in one read: going through the object crate reads every name on its own.
+    let strings = strtab.data()?;
+    // Most files that keep a `.symtab` list none of these, which one pass over the names shows.
+    if !strings
+        .split(|&b| b == 0)
+        .any(|name| names.iter().any(|n| n.as_bytes() == name))
+    {
+        return Ok(HashMap::new());
+    }
+    let symbols: &[Sym64<LE>] = object::pod::slice_from_all_bytes(symtab.data()?)
+        .map_err(|()| anyhow::anyhow!("{path}: .symtab is not a whole number of entries"))?;
     let mut offsets = HashMap::new();
-    for sym in obj.dynamic_symbols() {
-        if !sym.is_definition() {
+    for sym in symbols {
+        let (kind, index) = (sym.st_info & 0xf, sym.st_shndx.get(LE));
+        if !matches!(kind, STT_FUNC | STT_GNU_IFUNC) || index == SHN_UNDEF || index >= SHN_LORESERVE
+        {
+            continue;
+        }
+        let Some(name) = names
+            .iter()
+            .find(|n| name_is(strings, sym.st_name.get(LE) as usize, n))
+        else {
+            continue;
+        };
+        let Ok(section) = obj.section_by_index(SectionIndex(index.into())) else {
+            continue;
+        };
+        if let (Some((file_offset, _)), Some(rel)) = (
+            section.file_range(),
+            sym.st_value.get(LE).checked_sub(section.address()),
+        ) {
+            offsets.entry(*name).or_insert(file_offset + rel);
+        }
+    }
+    Ok(offsets)
+}
+
+/// Whether the string at `at` in a string table is `name`: only its bytes and the NUL after them are read, so a
+/// table without NULs costs no more per symbol.
+fn name_is(strings: &[u8], at: usize, name: &str) -> bool {
+    let name = name.as_bytes();
+    strings
+        .get(at..)
+        .is_some_and(|s| s.starts_with(name) && s.get(name.len()) == Some(&0))
+}
+
+fn function_offsets<'d, 'n, O, S>(
+    obj: &O,
+    symbols: impl Iterator<Item = S>,
+    names: &[&'n str],
+) -> HashMap<&'n str, u64>
+where
+    O: Object<'d>,
+    S: ObjectSymbol<'d>,
+{
+    let mut offsets = HashMap::new();
+    for sym in symbols {
+        if !sym.is_definition() || sym.kind() != object::SymbolKind::Text {
             continue;
         }
         let Some(name) = sym
@@ -271,7 +355,7 @@ pub fn exported_function_offsets<'n>(
             offsets.entry(*name).or_insert(file_offset + rel);
         }
     }
-    Ok(offsets)
+    offsets
 }
 
 /// Host path of a process's main executable. One removed or replaced since the process started (an
@@ -507,6 +591,64 @@ pub(crate) mod tests {
         assert!(offsets.is_empty(), "{offsets:?}");
         assert_eq!(file_identity(&exe), file_identity("/proc/self/exe"));
         Ok(())
+    }
+
+    /// `_start` of the test executable is in its `.symtab` but not exported, like OpenSSL in a Python that uv
+    /// installs; it is found there at the offset the entry point (AT_ENTRY) is mapped from.
+    #[test]
+    fn test_static_function_offsets_find_unexported_functions() -> Result<()> {
+        const AT_ENTRY: u64 = 9;
+        let auxv = std::fs::read("/proc/self/auxv")?;
+        let (pairs, _) = auxv.as_chunks::<16>();
+        let entry = pairs
+            .iter()
+            .map(|kv| {
+                let word = |b: &[u8]| u64::from_ne_bytes(b.try_into().expect("8 bytes"));
+                (word(&kv[..8]), word(&kv[8..]))
+            })
+            .find_map(|(k, v)| (k == AT_ENTRY).then_some(v))
+            .ok_or_else(|| anyhow::anyhow!("no AT_ENTRY in /proc/self/auxv"))?;
+        let maps = procfs::process::Process::myself()?.maps()?;
+        let map = maps
+            .iter()
+            .find(|m| m.address.0 <= entry && entry < m.address.1)
+            .ok_or_else(|| anyhow::anyhow!("entry point {entry:#x} not mapped"))?;
+        let procfs::process::MMapPath::Path(path) = &map.pathname else {
+            anyhow::bail!("entry point not in a file mapping: {:?}", map.pathname);
+        };
+        let path = path.to_string_lossy();
+
+        assert!(exported_function_offsets(&path, &["_start"])?.is_empty());
+        let offsets = static_function_offsets(&path, &["_start", "hb_no_such_fn"])?;
+        assert_eq!(
+            offsets.get("_start"),
+            Some(&(entry - map.address.0 + map.offset))
+        );
+        assert!(!offsets.contains_key("hb_no_such_fn"));
+        Ok(())
+    }
+
+    /// A name is read up to its own length: a table with no NUL costs a short compare per symbol, not a scan.
+    #[test]
+    fn a_string_table_name_is_read_up_to_its_length() {
+        let table = b"\0SSL_read\0SSL_write_ex\0";
+        assert!(name_is(table, 1, "SSL_read"));
+        assert!(
+            !name_is(table, 10, "SSL_write"),
+            "SSL_write_ex is not SSL_write"
+        );
+        assert!(name_is(table, 10, "SSL_write_ex"));
+        assert!(!name_is(table, 100, "SSL_read"), "past the end");
+        let no_nul = vec![b'A'; 64 << 20];
+        let started = std::time::Instant::now();
+        for _ in 0..100_000 {
+            assert!(!name_is(&no_nul, 0, "SSL_read"));
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     /// Absolute symlinks and `..` stay inside the root, like the container's loader saw them.

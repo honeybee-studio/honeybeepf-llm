@@ -12,7 +12,7 @@ The agent runs as a DaemonSet, one pod per node. It looks at every process on it
 |---|---|
 | maps a shared `libssl.so` (Python, Node.js from distro packages, curl) | `SSL_read`, `SSL_write` and their `_ex` variants in that library |
 | maps a shared `libgnutls.so` (programs linked to GnuTLS) | `gnutls_record_send`, `gnutls_record_recv` in that library |
-| has OpenSSL built into its executable (the official Node.js binaries) | the same functions in the executable |
+| has OpenSSL built into its executable (the official Node.js binaries, Python that uv installs) | the same functions in the executable, exported or listed in its symbol table |
 | is a Go 1.20+ executable | `crypto/tls` `(*Conn).Write`, `Read` and each return of `Read`, found from the Go function table, stripped binaries included |
 
 It attaches to processes that start later too: a probe on `exec` and on opening a `libssl` file tells it about new ones. Programs that use another TLS stack, such as rustls or Java's JSSE, are not seen yet; the [coverage metric](guides/coverage.md) lists them.
