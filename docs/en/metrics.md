@@ -14,6 +14,8 @@ The agent exports OpenTelemetry metrics; the names below are as Prometheus store
 | `honeybeepf_llm_latency_seconds` | histogram | same as requests |
 | `honeybeepf_llm_responses_unparsed_total` | counter | `reason`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
 | `honeybeepf_llm_usage_over_cap_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_agent_session_active_seconds_total` | counter | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` ([Managed Agents sessions](#managed-agents-sessions)) |
+| `honeybeepf_llm_agent_session_tool_requests_total` | counter | same, plus `tool` (`web_search` / `web_fetch`) |
 
 ## The agent's own metrics
 
@@ -42,13 +44,29 @@ The agent exports OpenTelemetry metrics; the names below are as Prometheus store
 |---|---|
 | `model` | the model the response names; if none (Gemini Decisions, Bedrock Converse), the request's top-level `model` or the model ID in a Bedrock `/model/{id}/...` path (an inference profile ARN is left out); with neither, `unknown`. A value is taken only if it is 1 to 128 printable ASCII characters (no spaces) |
 | `transport` | `tls`, or `plain` for a call captured at the socket ([plain HTTP](guides/plaintext.md)); on requests, tokens and latency only |
-| `operation` | `chat` or `embeddings`; on requests, tokens and latency |
+| `operation` | `chat`, `embeddings`, or `agent_session` for the tokens of a [Managed Agents session](#managed-agents-sessions); on requests, tokens and latency |
 | `modality` | `text`, `image`, `audio` or `video`, on tokens; text is what remains after the others |
 | `attempt` | `served`, or `declined` for an earlier fallback attempt the provider billed but routed away from (tokens and cost, no request count); see [Cost and prices](cost.md#attempt-served-or-declined) |
 | `match` | `shape` for a call to an unlisted host matched by its [shape](guides/detect-by-shape.md); absent for a call matched by its host, so `{match!="shape"}` keeps only those |
 | `hop` | `gateway` for a call to a provider entry with `gateway: true`; absent otherwise, so `{hop!="gateway"}` counts a call through an in-cluster gateway once ([Calls through a gateway](cost.md#calls-through-a-gateway)) |
 
 The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those name the agent's pod and node and the collector's namespace, not the caller.
+
+## Managed Agents sessions
+
+A Claude Managed Agents session runs its model calls on Anthropic's side, so they never cross the node. What crosses it is the session's running totals, first in the response that creates the session (`POST /v1/sessions`, read over HTTP/1.1). The agent keeps each session's last totals and records only what they grew by, under the pod that made the call.
+
+| Recorded | From the session's |
+|---|---|
+| `llm_tokens_total`, `llm_cache_read_tokens_total` and `llm_cache_write_tokens_total`, with `operation="agent_session"` | input, output, cache read and cache write tokens |
+| `llm_cost_usd_total{cost_type="agent_session"}` | list cost: model tokens, runtime and server tools at Anthropic's list prices ([Cost and prices](cost.md#cost_type-how-the-cost-is-split)) |
+| `llm_agent_session_active_seconds_total` | seconds with at least one thread running, the duration its runtime is billed on |
+| `llm_agent_session_tool_requests_total` | web searches and fetches run by the server |
+
+- `model` is the agent's model as the create response names it, and `unknown` if the agent did not see it. A multi-agent session's tokens all go under its main agent's model.
+- A session the agent did not see created (before a restart, or created by a pod on another node) starts from a baseline: its first report is not counted, so earlier usage is missed rather than counted twice. With more than 4,096 sessions on a node, the one reported least recently is dropped and starts over from a baseline if it reports again.
+- A report seen twice adds nothing.
+- A report is not a call: it adds no `llm_requests_total` or latency.
 
 ## Calls seen but not recorded
 
@@ -67,7 +85,7 @@ The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k
 | `stream_error` | a response stream ended on a provider `event: error` frame (Gemini Interactions, Anthropic Messages or OpenAI Responses, on an otherwise 200 response) instead of its final usage, so no exact token count reached the wire |
 | `too_many_websockets` | a Realtime, Responses or Gemini Live WebSocket opened while 1024 others were being read on the node; counted once per connection, whose calls are then not read |
 | `parser_failed` | the parser failed on a connection's data (a bug in the agent): that connection is dropped and no longer read, while every other connection on the node goes on being recorded |
-| `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so it is counted here on purpose and not read as one call's tokens — not a dropped call |
+| `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so the call is counted here on purpose and the totals are recorded as [what they grew by](#managed-agents-sessions) — not a dropped call |
 
 Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`). A connection left idle for 300 s without being closed (for example a killed process; a WebSocket after an hour) is dropped, and a call on it still waiting for usage is counted as `connection_closed`.
 

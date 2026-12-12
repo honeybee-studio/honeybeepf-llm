@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob da81c3aae6e6 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -78,6 +78,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `cache_read` | 由服务商缓存提供的提示 token |
 | `cache_write` | 写入服务商缓存的提示 token |
 | `output` | 全部补全 token，包括推理 token |
+| `agent_session` | [Managed Agents 会话](metrics.md#managed-agents-sessions)的标价成本增加的部分：会话自己报告的、按 Anthropic 标价计算的模型 token、运行时间和服务器端工具。这些行没有 `price_table_version` |
 
 ### `attempt`：已处理或已放弃 { #attempt-served-or-declined }
 

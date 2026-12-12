@@ -282,6 +282,20 @@ pub(super) fn plain_sse_body(buffer: &[u8]) -> Option<(Framing, &[u8])> {
     (head.is_sse && !encoding::is_encoded(head.headers())).then_some((head.framing, head.body))
 }
 
+/// Status and decoded body of a whole response; None until its framing ended, or if it cannot be decoded.
+pub(super) fn whole_body(buffer: &[u8]) -> Option<(u16, std::borrow::Cow<'_, [u8]>)> {
+    let head = final_head(buffer)?;
+    if !head.framing.ended(head.body) {
+        return None;
+    }
+    let body = if head.framing == Framing::Chunked {
+        byte_utils::decode_chunked_body(head.body)
+    } else {
+        std::borrow::Cow::Borrowed(head.body)
+    };
+    Some((head.status, encoding::decode(body, head.headers())?))
+}
+
 /// Framing, body and the single content coding of an SSE response sent under one content coding.
 type EncodedSse<'a> = (Framing, &'a [u8], Box<[u8]>);
 

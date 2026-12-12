@@ -73,6 +73,7 @@ Like a provider's bill. A part that is zero is not added, so a call only has the
 | `cache_read` | prompt tokens served from the provider cache |
 | `cache_write` | prompt tokens written to the provider cache |
 | `output` | all completion tokens, reasoning tokens included |
+| `agent_session` | what a [Managed Agents session's](metrics.md#managed-agents-sessions) list cost grew by: its model tokens, runtime and server tools at Anthropic's list prices, as the session reports it. These rows carry no `price_table_version` |
 
 ### `attempt`: served or declined
 

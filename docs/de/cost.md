@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob da81c3aae6e6 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -78,6 +78,7 @@ Wie auf der Rechnung eines Anbieters. Anteile mit dem Wert null werden nicht add
 | `cache_read` | Prompt-Token, die aus dem Cache des Anbieters bedient wurden |
 | `cache_write` | Prompt-Token, die in den Cache des Anbieters geschrieben wurden |
 | `output` | alle Completion-Token, einschließlich Reasoning-Token |
+| `agent_session` | um wie viel die Listenkosten einer [Managed-Agents-Sitzung](metrics.md#managed-agents-sessions) gewachsen sind: ihre Modell-Token, Laufzeit und Server-Tools zu den Listenpreisen von Anthropic, wie die Sitzung sie meldet. Diese Zeilen haben kein `price_table_version` |
 
 ### `attempt`: bedient oder abgelehnt { #attempt-served-or-declined }
 

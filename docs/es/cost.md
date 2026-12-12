@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob da81c3aae6e6 -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -78,6 +78,7 @@ Como en la factura de un proveedor. Una parte que vale cero no se añade, así q
 | `cache_read` | tokens de prompt servidos desde la caché del proveedor |
 | `cache_write` | tokens de prompt escritos en la caché del proveedor |
 | `output` | todos los tokens de completion, incluidos los de razonamiento |
+| `agent_session` | cuánto creció el costo de lista de una [sesión de Managed Agents](metrics.md#managed-agents-sessions): sus tokens de modelo, tiempo de ejecución y herramientas del servidor a los precios de lista de Anthropic, según lo informa la sesión. Estas filas no llevan `price_table_version` |
 
 ### `attempt`: servida o rechazada { #attempt-served-or-declined }
 
