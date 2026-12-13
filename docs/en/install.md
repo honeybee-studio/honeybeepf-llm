@@ -35,6 +35,19 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 The bundled Prometheus is the `honeybeepf-llm-prometheus-server` service (port 80) in the `honeybeepf` namespace; the [metrics reference](metrics.md) has example queries, and [Grafana dashboards](grafana/README.md) shows how to load the cost dashboard.
 
+### See the cost per namespace
+
+A few minutes after the first calls (the agent exports every 60 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour:
+
+```bash
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
+curl -s localhost:9090/api/v1/query --data-urlencode \
+  'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
+  | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
+```
+
+Each line is a namespace and its spend in USD at the list prices of the [price table](cost.md). Calls to models with no price are counted in `honeybeepf_llm_unpriced_tokens_total` instead.
+
 ## A collector outside the cluster
 
 To send metrics to a collector outside the cluster, use TLS and, if the collector requires it, an auth header:
