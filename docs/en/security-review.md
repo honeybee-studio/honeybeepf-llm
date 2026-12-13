@@ -80,7 +80,7 @@ CI loads and attaches the agent with exactly these capabilities on every kernel 
 | User | uid 0: no `USER` in the image, no `runAsUser` or `runAsNonRoot` in the chart |
 | `allowPrivilegeEscalation` | true in effect, because `SYS_ADMIN` is added |
 | AppArmor | `Unconfined` for the agent container: Ubuntu's containerd profile blocks `/proc/<pid>/root`, and then only pods that share the agent image's libssl are recorded |
-| SELinux | `spc_t` only with `debug: true` (off by default) |
+| SELinux | the runtime's default type; set `securityContext.seLinuxOptions` if your policy needs another |
 | Service account token | mounted |
 | `privileged`, `hostNetwork`, `hostIPC` | not set |
 

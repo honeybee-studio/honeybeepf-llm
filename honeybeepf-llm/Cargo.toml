@@ -16,11 +16,9 @@ edition = "2024"
 # [workspace.dependencies]
 # aya = { git = "https://github.com/aya-rs/aya", default-features = false }
 # aya-ebpf = { git = "https://github.com/aya-rs/aya", default-features = false }
-# aya-log = { git = "https://github.com/aya-rs/aya", default-features = false }
 [workspace.dependencies]
 aya = "0.13"
 aya-ebpf = "0.1.0"
-aya-log = "0.2"
 
 anyhow = { version = "1", default-features = false }
 # `std` feature is currently required to build `clap`.
