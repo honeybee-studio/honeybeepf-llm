@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob 399e16e712c2 -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -94,7 +94,7 @@ El campo `version` de la tabla integrada, con `+custom-<hash>` añadido cuando s
 
 ### Techo de ahorro por caché { #cache-savings-ceiling }
 
-Los tokens de entrada no cacheados de la llamada, calculados al precio de lectura de caché del modelo en lugar de a su precio de entrada: un límite superior de lo que podría ahorrar el almacenamiento en caché de prompts. Solo se emite para llamadas con precio que no son de embeddings, y solo cuando es mayor que cero.
+Los tokens de entrada no cacheados de la llamada, calculados al precio de lectura de caché del modelo en lugar de a su precio de entrada, cada modalidad (texto, audio, imagen, vídeo) a sus propios precios: un límite superior de lo que podría ahorrar el almacenamiento en caché de prompts. Solo se emite para llamadas con precio que no son de embeddings, y solo cuando es mayor que cero.
 
 | `cache_price` | Significado |
 |---|---|

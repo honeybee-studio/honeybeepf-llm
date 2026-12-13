@@ -230,11 +230,20 @@ impl PriceTable {
     ) -> Result<(f64, bool), Unpriced> {
         let (rates, factor) = self.resolve(usage, day)?;
         let uncached = uncached_input(usage)?;
-        let input = rates.input.ok_or(Unpriced::MissingPrice)?;
-        let usd = |rate: f64| uncached as f64 * rate * factor / 1_000_000.0;
+        // Split by modality like the input cost, so audio or image input is rebilled at its own rates.
+        let split = usage
+            .input_modalities
+            .saturating_sub(usage.cache_read_modalities);
+        let at = |base: Option<f64>, rate_of: fn(&ModalityRate) -> Option<f64>| {
+            direction_cost(uncached, split, base, &rates.modalities, rate_of, factor)
+        };
+        let input = at(rates.input, |rate| rate.input)?;
         match rates.cache_read {
-            Some(cache_read) => Ok(((usd(input) - usd(cache_read)).max(0.0), true)),
-            None => Ok((usd(input), false)),
+            Some(_) => Ok((
+                (input - at(rates.cache_read, |rate| rate.cache_read)?).max(0.0),
+                true,
+            )),
+            None => Ok((input, false)),
         }
     }
 
