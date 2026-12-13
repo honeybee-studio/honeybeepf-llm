@@ -116,13 +116,11 @@ impl HoneyBeeEngine {
         if settings.builtin_probes.llm.unwrap_or(false) {
             let executables = settings.builtin_probes.llm_executables.unwrap_or(true);
             let detect_by_shape = settings.builtin_probes.llm_detect_by_shape.unwrap_or(false);
-            let aead = settings.builtin_probes.llm_aead.unwrap_or(false).then(|| {
-                settings
-                    .builtin_probes
-                    .llm_aead_executables
-                    .clone()
-                    .unwrap_or_default()
-            });
+            let aead = aead_scan(
+                settings.builtin_probes.llm_aead.unwrap_or(false),
+                executables,
+                &settings.builtin_probes.llm_aead_executables,
+            );
             if let Some(on) = experimental_on(detect_by_shape, aead.is_some()) {
                 info!("{on}");
             }
@@ -538,6 +536,15 @@ fn tail_call_allowed(kernel: KernelVersion) -> bool {
 }
 
 /// The startup line naming the experimental features that are on, by their chart names; none when all are off.
+/// The executable names the AEAD scan takes (empty: any), or None when it is off. The scan runs on the
+/// executables the executable probes look at, so it stays off without them.
+fn aead_scan(on: bool, executables: bool, names: &Option<Vec<String>>) -> Option<Vec<String>> {
+    if on && !executables {
+        warn!("aead needs builtinProbes.llm.executables: the AEAD probes stay off");
+    }
+    (on && executables).then(|| names.clone().unwrap_or_default())
+}
+
 fn experimental_on(detect_by_shape: bool, aead: bool) -> Option<String> {
     let on: Vec<&str> = [("detectByShape", detect_by_shape), ("aead", aead)]
         .into_iter()
@@ -590,6 +597,15 @@ mod tests {
         Ok(())
     }
     use crate::{probes::POLL_INTERVAL_MS, settings::BuiltinProbes};
+
+    #[test]
+    fn aead_stays_off_without_the_executable_probes() {
+        let names = Some(vec!["claude".to_owned()]);
+        assert_eq!(aead_scan(true, true, &names), names);
+        assert_eq!(aead_scan(true, true, &None), Some(vec![]));
+        assert_eq!(aead_scan(true, false, &names), None);
+        assert_eq!(aead_scan(false, true, &names), None);
+    }
 
     #[test]
     fn experimental_features_that_are_on_are_named_at_startup() {
