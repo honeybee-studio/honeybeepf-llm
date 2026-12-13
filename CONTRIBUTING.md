@@ -41,7 +41,7 @@ Enhancement suggestions are tracked as GitHub issues. Create an issue and provid
 
 ### Pre-PR Checklist
 
-Before submitting a pull request, please run the following commands:
+Before submitting a pull request, run these from the `honeybeepf-llm/` directory (they need Linux, nightly and bpf-linker; see [Build from source](docs/en/build.md)):
 
 ```bash
 # Format code
@@ -103,8 +103,8 @@ every change you submit. The following rules apply:
 
 ### Prerequisites
 
-- Rust toolchain (see `rust-toolchain.toml`)
-- Linux kernel 5.10+, or a RHEL 8.10 / 9.6 / 9.7 kernel (see Kernels in the README)
+- Rust nightly with `rust-src`, and `bpf-linker` 0.10.3 (see [Build from source](docs/en/build.md))
+- Linux kernel 5.10+, or a RHEL 8.10 / 9.6 / 9.7 kernel (see [Install](docs/en/install.md))
 - bpf-linker for eBPF compilation
 
 ### Building
