@@ -51,7 +51,7 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
   | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
 ```
 
-每行是一个命名空间及其按[价格表](cost.md)标价计算的 USD 支出。调用无价格模型的 token 会计入 `honeybeepf_llm_unpriced_tokens_total`。
+每行是一个命名空间及其按[价格表](cost.md)标价计算的 USD 支出。调用无价格模型的 token 改为计入 `honeybeepf_llm_unpriced_tokens_total`。
 
 ## 集群外部的收集器 { #a-collector-outside-the-cluster }
 
