@@ -331,7 +331,8 @@ pub struct LlmProbe {
     known_targets: Arc<Mutex<HashSet<FileId>>>,
     /// Files the SSL probes are attached to, for the per-pod TLS coverage.
     attached: Arc<Mutex<HashSet<FileId>>>,
-    /// Also probe main executables with OpenSSL built in (official Node.js builds).
+    /// Also probe main executables with OpenSSL built in (official Node.js builds) or Go crypto/tls; the AEAD
+    /// scan runs only on these.
     executables: bool,
     /// Set when executables are also scanned for the AEAD tables of a built-in BoringSSL or aws-lc.
     aead: Option<Mutex<AeadScans>>,
