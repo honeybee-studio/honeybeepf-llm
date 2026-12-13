@@ -125,6 +125,15 @@ sed -i 's/--branch v0.1.0/--branch v0.0.9/' "$root/docs/en/install.md"
 expect "install guide clones another tag" fail "file=docs/en/install.md::pins release 0.0.9, not the agent crate's 0.1.0"
 
 setup
+mkdir -p "$root/docs/ko"
+echo 'git clone --branch v0.0.9 https://github.com/honeybee-studio/honeybeepf-llm.git' >"$root/docs/ko/install.md"
+expect "translated install guide clones another tag" fail "file=docs/ko/install.md::pins release 0.0.9, not the agent crate's 0.1.0"
+
+setup
+echo 'These steps install the latest release, v0.0.9, with a bundled Prometheus.' >>"$root/docs/en/install.md"
+expect "install guide names another latest release" fail "file=docs/en/install.md::pins release 0.0.9"
+
+setup
 echo 'helm install x charts/honeybeepf-llm' >"$root/README.md"
 expect "README installs the local chart" fail "Quickstart does not install"
 
