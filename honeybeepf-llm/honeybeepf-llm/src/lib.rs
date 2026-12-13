@@ -172,17 +172,14 @@ impl HoneyBeeEngine {
         {
             use std::sync::Arc;
 
-            // In restrictive enterprise environments, the Downward API might be blocked or missing.
-            // Fall back to HOSTNAME or reading the system hostname directly (since agent runs with hostNetwork: true).
-            let resolved_node_name = std::env::var("K8S_NODE_NAME")
-                .or_else(|_| std::env::var("HOSTNAME"))
-                .or_else(|_| std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()))
-                .or_else(|_| {
-                    std::fs::read_to_string("/proc/sys/kernel/hostname")
-                        .map(|s| s.trim().to_string())
-                });
+            let in_pod = std::env::var_os("KUBERNETES_SERVICE_HOST").is_some();
+            let resolved_node_name = node_name(std::env::var("K8S_NODE_NAME").ok(), in_pod, || {
+                std::fs::read_to_string("/proc/sys/kernel/hostname")
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+            });
 
-            if let Ok(node_name) = resolved_node_name {
+            if let Some(node_name) = resolved_node_name {
                 info!("Starting K8s pod watcher for node: {node_name}");
                 let pod_labels = self.settings.builtin_probes.llm_pod_labels.as_deref();
                 let mut pod_resolver =
@@ -212,10 +209,15 @@ impl HoneyBeeEngine {
                         }
                     }
                 }
-            } else {
-                info!(
-                    "K8S_NODE_NAME and hostname not found. Pod resolution disabled (running outside K8s?)."
+            } else if in_pod {
+                warn!(
+                    "K8S_NODE_NAME is not set (the chart sets it from spec.nodeName): pod resolution disabled, calls carry no pod or workload"
                 );
+                if scope_namespaces(&self.settings).is_some() {
+                    warn!("Namespace scope without pods: no TLS data is recorded");
+                }
+            } else {
+                info!("K8S_NODE_NAME and hostname not found. Pod resolution disabled.");
                 if scope_namespaces(&self.settings).is_some() {
                     warn!("Namespace scope without pods: no TLS data is recorded");
                 }
@@ -527,6 +529,20 @@ fn bump_memlock_rlimit() -> Result<()> {
     Ok(())
 }
 
+/// The node whose pods the watcher lists. In a pod only `K8S_NODE_NAME` names it: the pod's hostname is the
+/// pod name, so the hostname is used only when the agent runs on the host itself.
+#[cfg(feature = "k8s")]
+fn node_name(
+    k8s_node_name: Option<String>,
+    in_pod: bool,
+    hostname: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    k8s_node_name
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| if in_pod { None } else { hostname() })
+        .filter(|n| !n.is_empty())
+}
+
 /// Whether the verifier accepts a tail call in a program with bpf-to-bpf calls (x86-64 since 5.10, every JIT since 6.0).
 fn tail_call_allowed(kernel: KernelVersion) -> bool {
     kernel >= KernelVersion::new(6, 0, 0)
@@ -550,6 +566,19 @@ mod tests {
 
     /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
     /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
+    #[cfg(feature = "k8s")]
+    #[test]
+    fn a_pod_takes_its_node_name_only_from_k8s_node_name() {
+        let host = || Some("pod-or-host".to_owned());
+        assert_eq!(
+            node_name(Some("node-1".into()), true, host).as_deref(),
+            Some("node-1")
+        );
+        assert_eq!(node_name(None, true, host), None);
+        assert_eq!(node_name(Some(String::new()), true, host), None);
+        assert_eq!(node_name(None, false, host).as_deref(), Some("pod-or-host"));
+    }
+
     #[test]
     fn deny_dumps_makes_the_process_non_dumpable() -> std::io::Result<()> {
         const CHILD: &str = "HB_TEST_DENY_DUMPS_CHILD";
