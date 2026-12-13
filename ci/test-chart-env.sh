@@ -10,16 +10,23 @@ cd "$root"
 render() { helm template env charts/honeybeepf-llm -f tests/chart/all-options.yaml --show-only "templates/$1" | tr -d "\r"; }
 
 daemonset=$(render daemonset.yaml)
-config=$(render configmap.yaml | awk '/^data:/ {d = 1; next} d && /^  [A-Z_]+:/ {sub(/:.*/, ""); print $1}' | sort -u)
+config=$(render configmap.yaml | awk '/^data:/ {d = 1; next} d && /^  [A-Z][A-Z0-9_]*:/ {sub(/:.*/, ""); print $1}' | sort -u)
+# Keys the template can emit, read from its source: one emitted only behind an option counts too.
+template=$(tr -d "\r" <charts/honeybeepf-llm/templates/configmap.yaml | grep -oE '^ +[A-Z][A-Z0-9_]*:' | tr -d ' :' | sort -u)
 passed=$(awk '/configMapKeyRef:/ {r = 1; next} r && /key:/ {print $2; r = 0}' <<<"$daemonset" | sort -u)
 
 if grep -q 'envFrom:' <<<"$daemonset"; then
   echo "::error::the DaemonSet takes envFrom again; list the ConfigMap keys it needs instead"
   exit 1
 fi
+unrendered=$(comm -23 <(echo "$template") <(echo "$config"))
+if [ -n "$unrendered" ]; then
+  echo "::error::ConfigMap keys tests/chart/all-options.yaml does not render; set the options that emit them: ${unrendered//$'\n'/ }"
+  exit 1
+fi
 missing=$(comm -23 <(echo "$config") <(echo "$passed"))
 if [ -n "$missing" ]; then
-  echo "::error::ConfigMap keys not passed to the agent: $(echo $missing)"
+  echo "::error::ConfigMap keys not passed to the agent: ${missing//$'\n'/ }"
   exit 1
 fi
 echo "ok - $(echo "$config" | wc -l) ConfigMap keys, all passed by name"
