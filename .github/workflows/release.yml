@@ -117,7 +117,8 @@ jobs:
 
   image:
     name: Push image
-    needs: [version, image-test]
+    # After the binaries too: a failed binary build must not leave an image and chart out under this version.
+    needs: [version, image-test, binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: read
