@@ -59,8 +59,9 @@ pub struct HoneyBeeEngine {
 
 impl HoneyBeeEngine {
     pub fn new(settings: Settings, bytecode: &[u8]) -> Result<Self> {
-        bump_memlock_rlimit()?;
-        let tail_call_ok = u8::from(KernelVersion::current().is_ok_and(tail_call_allowed));
+        let kernel = KernelVersion::current().ok();
+        bump_memlock_rlimit(kernel);
+        let tail_call_ok = u8::from(kernel.is_some_and(tail_call_allowed));
         info!(
             "LLM probes keep the task stack (empty tail call): {}",
             tail_call_ok == 1
@@ -515,16 +516,28 @@ pub fn deny_dumps() {
     }
 }
 
-fn bump_memlock_rlimit() -> Result<()> {
+fn bump_memlock_rlimit(kernel: Option<KernelVersion>) {
     let rlim = libc::rlimit {
         rlim_cur: libc::RLIM_INFINITY,
         rlim_max: libc::RLIM_INFINITY,
     };
     let ret = unsafe { libc::setrlimit(libc::RLIMIT_MEMLOCK, &rlim) };
-    if ret != 0 {
-        warn!("Failed to increase rlimit");
+    if ret == 0 {
+        return;
     }
-    Ok(())
+    let e = std::io::Error::last_os_error();
+    if memlock_limits_maps(kernel) {
+        warn!(
+            "RLIMIT_MEMLOCK not raised ({e}): kernels before 5.11 need CAP_SYS_RESOURCE to load the probes"
+        );
+    } else {
+        debug!("RLIMIT_MEMLOCK not raised ({e}); this kernel does not need it");
+    }
+}
+
+/// Whether BPF maps count against RLIMIT_MEMLOCK: before 5.11 (memcg accounting), or when the version is unknown.
+fn memlock_limits_maps(kernel: Option<KernelVersion>) -> bool {
+    kernel.is_none_or(|k| k < KernelVersion::new(5, 11, 0))
 }
 
 /// Whether the verifier accepts a tail call in a program with bpf-to-bpf calls (x86-64 since 5.10, every JIT since 6.0).
@@ -550,6 +563,14 @@ mod tests {
 
     /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
     /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
+    #[test]
+    fn memlock_matters_only_before_5_11() {
+        assert!(memlock_limits_maps(Some(KernelVersion::new(5, 10, 0))));
+        assert!(memlock_limits_maps(None));
+        assert!(!memlock_limits_maps(Some(KernelVersion::new(5, 11, 0))));
+        assert!(!memlock_limits_maps(Some(KernelVersion::new(6, 8, 0))));
+    }
+
     #[test]
     fn deny_dumps_makes_the_process_non_dumpable() -> std::io::Result<()> {
         const CHILD: &str = "HB_TEST_DENY_DUMPS_CHILD";
