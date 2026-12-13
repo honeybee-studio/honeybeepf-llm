@@ -90,7 +90,7 @@ The built-in table's `version`, with `+custom-<hash>` appended when your prices 
 
 ### Cache savings ceiling
 
-The call's uncached input tokens priced at the model's cache-read price instead of its input price: an upper bound on what prompt caching could save. Emitted only for priced calls that are not embeddings, and only when above zero.
+The call's uncached input tokens priced at the model's cache-read price instead of its input price, each modality (text, audio, image, video) at its own prices: an upper bound on what prompt caching could save. Emitted only for priced calls that are not embeddings, and only when above zero.
 
 | `cache_price` | Meaning |
 |---|---|

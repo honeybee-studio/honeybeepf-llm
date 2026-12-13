@@ -179,3 +179,36 @@ fn cache_savings_ceiling_uses_the_model_cache_price_or_a_conservative_bound() {
             .is_ok_and(|(usd, _)| usd.is_finite() && usd >= 0.0)
     );
 }
+
+#[test]
+fn groq_on_demand_tier_is_priced_as_standard() {
+    // Groq reports its default tier as `on_demand`; it is the standard price, not an unknown tier.
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let standard = call("gpt-5.5", 10000, 1000);
+    let on_demand = call("gpt-5.5", 10000, 1000).tier("on_demand");
+    assert_eq!(
+        table.cost(&on_demand).map(total),
+        table.cost(&standard).map(total)
+    );
+    assert!(table.cost(&standard).is_ok());
+}
+
+#[test]
+fn cache_savings_ceiling_rebills_each_modality_at_its_own_prices() {
+    let table = PriceTable::from_json(
+        r#"{"version": "t", "providers": [{"name": "openai", "source": "t", "checked": "2026-12-13", "models": {
+            "rt": {"input": 1, "cache_read": 0.1, "output": 2,
+                   "modalities": {"audio": {"input": 10, "cache_read": 1, "output": 20}}}}}]}"#,
+    )
+    .expect("test table loads");
+    let audio = ModalityTokens {
+        audio: 600,
+        ..Default::default()
+    };
+    // 600 audio × ($10 − $1) + 400 text × ($1 − $0.10) per million.
+    let ceiling = table.cache_savings_ceiling(&call("rt", 1000, 0).in_modalities(audio));
+    assert_eq!(
+        ceiling.map(|(usd, exact)| ((usd * 1e6).round(), exact)),
+        Ok((5760.0, true))
+    );
+}

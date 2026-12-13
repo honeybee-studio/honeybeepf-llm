@@ -13,7 +13,7 @@ builtinProbes:
     aead: true
 ```
 
-Outside Kubernetes, set `BUILTIN_PROBES__LLM_AEAD=true`.
+Outside Kubernetes, set `BUILTIN_PROBES__LLM_AEAD=true`. The scan runs on the executables the executable probes look at, so it needs `builtinProbes.llm.executables` (on by default); with it off, the agent warns and the AEAD probes stay off.
 
 To read the memory of named programs only, list them (an extension is ignored, so `claude` matches `claude.exe`):
 

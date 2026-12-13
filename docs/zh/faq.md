@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob bcfa9d363ff9 -->
+<!-- translated from docs/en/faq.md, git blob f70679b9dd0d -->
 
 # 常见问题 { #faq }
 
@@ -23,7 +23,7 @@ token 数取自服务商自己的统计：agent 读取每个响应的用量字�
 
 ## 它支持哪些服务商、语言和协议？ { #which-providers-languages-and-protocols-does-it-cover }
 
-OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta 以及许多兼容 OpenAI 的 API；支持 Python、Node.js、Go、curl 以及其他任何使用 OpenSSL 的程序；支持 HTTP/1.1 和 HTTP/2（包括流式传输），以及基于 WebSocket 的 OpenAI Realtime、Responses 和 Gemini Live。暂不支持：rustls、Java、其他 WebSocket API 和 HTTP/3。完整矩阵见[支持范围](providers.md)，[一个指标](guides/coverage.md)会列出集群中未被观测到的工作负载。
+OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta 以及许多兼容 OpenAI 的 API；支持 Python、Node.js、Go、curl 以及其他任何使用 OpenSSL 或 GnuTLS 的程序；支持 HTTP/1.1 和 HTTP/2（包括流式传输），以及基于 WebSocket 的 OpenAI Realtime、Responses 和 Gemini Live。暂不支持：Java、NSS、1.20 之前的 Go、其他 WebSocket API 和 HTTP/3；rustls 以及程序内置的 BoringSSL 或 aws-lc（Claude Code、Codex）仅能通过实验性的[内置 TLS 探针](guides/built-in-tls.md)观测。完整矩阵见[支持范围](providers.md)，[一个指标](guides/coverage.md)会列出集群中未被观测到的工作负载。
 
 ## 我们已经在运行 LiteLLM 之类的 LLM 网关，还需要这个吗？ { #we-already-run-an-llm-gateway-such-as-litellm-do-we-need-this }
 
@@ -31,7 +31,7 @@ OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta 以及�
 
 ## 节点需要满足什么条件？ { #what-does-it-need-on-the-nodes }
 
-Linux 5.10 或更高版本，或 RHEL 8.10、9.6 或 9.7 内核，需启用 BTF，架构为 x86-64 或 arm64。agent 不是特权容器：它只使用 `hostPID` 和少量权能运行，详见[安装](install.md#permissions-and-resources)和[安全评审](security-review.md#2-privileges)。
+Linux 5.10 或更高版本，或 RHEL 8.10、9.6 或 9.7 内核，需启用 BTF，架构为 x86-64 或 arm64。agent 不是特权容器，但其权限覆盖整个节点：它共享主机的 PID 命名空间（`hostPID`），并添加 `BPF`、`PERFMON`、`SYS_ADMIN` 和 `SYS_PTRACE`（旧内核上还有 `NET_ADMIN` 和 `SYS_RESOURCE`），因此可以读取节点上任何进程的内存。各项说明见[安装](install.md#permissions-and-resources)和[安全评审](security-review.md#2-privileges)。它只在 Linux 节点上运行，在 EKS Fargate、GKE Autopilot 等拒绝带有这些设置的 DaemonSet 的环境中无法运行。
 
 ## 没有 Kubernetes 能用吗？ { #does-it-work-without-kubernetes }
 

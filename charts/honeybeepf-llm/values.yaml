@@ -17,9 +17,6 @@ output:
     # host:port or http://host:port for a plaintext collector; https://host:port sends over TLS, checked against the
     # CA in caSecret if set, else the system roots.
     endpoint: ""
-    collectorReleaseName: "honeybeepf-llm-otel-collector"
-    port: 4317
-    protocol: "grpc"
     # Secret in the release namespace with the collector's CA (key ca.crt), for a private CA; it replaces the system
     # roots. Used with https:// only.
     caSecret: ""
@@ -55,7 +52,7 @@ builtinProbes:
     # Calls kept this way carry match="shape" on their metrics; host-matched calls have no match label.
     detectByShape: false
     # Experimental: also record programs with their own BoringSSL or aws-lc and no TLS symbols, such as Claude
-    # Code, by probing the cipher of each TLS 1.3 record (docs/en/guides/built-in-tls.md).
+    # Code, by probing the cipher of each TLS 1.3 record (docs/en/guides/built-in-tls.md). Needs executables: true.
     aead: false
     # With aead on, only scan executables of these names (with or without an extension: claude matches claude.exe),
     # e.g. [claude, codex]. Empty scans any executable with BoringSSL or aws-lc built in.
@@ -174,5 +171,3 @@ alerts:
 nodeSelector:
   kubernetes.io/os: linux
 tolerations: []
-
-debug: false

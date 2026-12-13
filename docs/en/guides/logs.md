@@ -1,6 +1,6 @@
 # Logs and audit events
 
-The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rustLog`, `info` by default) and `LOG_FORMAT` the format (the chart's `logFormat`).
+The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rustLog`, `info` by default) and `LOG_FORMAT` the format (the chart's `logFormat`). A `RUST_LOG` that does not parse is replaced by `warn`, with a warning that names the error; an empty one counts as unset.
 
 | `LOG_FORMAT` | Each line |
 |---|---|
@@ -23,7 +23,7 @@ Audit events say what the agent did on the node. They have target `audit`, a fix
 | `event` | When | Fields |
 |---|---|---|
 | `startup` | the agent starts | `version`, `kernel` |
-| `attach` | LLM probes attached to a library or executable | `kind` (`libssl`, `exe_openssl`, `exe_go`, `exe_aead` with the experimental AEAD probes), `path`, `ino`, `detail` |
+| `attach` | LLM probes attached to a library or executable | `kind` (`libssl`, `libgnutls`, `exe_openssl`, `exe_go`, `exe_aead` with the experimental AEAD probes), `path`, `ino`, `detail` |
 | `attach_failed` | a library or executable with TLS code could not be probed (warn) | `path`, `error` |
 | `plaintext_capture` | plaintext capture turned on, or configured but off (warn) | `enabled`, `cgroup`, `endpoints` or `reason` |
 | `providers_loaded` | the provider set the probe runs with | `providers`, `entries`, `config_hash` |

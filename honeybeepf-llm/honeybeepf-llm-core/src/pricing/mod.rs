@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::Error as _;
 
 use crate::types::{ModalityTokens, UsageInfo};
-use model_name::without_date;
+use model_name::{from_bedrock, without_date};
 use table::{Modalities, ModalityRate, Rates, RawTable};
 
 struct ModelPrices {
@@ -230,24 +230,39 @@ impl PriceTable {
     ) -> Result<(f64, bool), Unpriced> {
         let (rates, factor) = self.resolve(usage, day)?;
         let uncached = uncached_input(usage)?;
-        let input = rates.input.ok_or(Unpriced::MissingPrice)?;
-        let usd = |rate: f64| uncached as f64 * rate * factor / 1_000_000.0;
+        // Split by modality like the input cost, so audio or image input is rebilled at its own rates.
+        let split = usage
+            .input_modalities
+            .saturating_sub(usage.cache_read_modalities);
+        let at = |base: Option<f64>, rate_of: fn(&ModalityRate) -> Option<f64>| {
+            direction_cost(uncached, split, base, &rates.modalities, rate_of, factor)
+        };
+        let input = at(rates.input, |rate| rate.input)?;
         match rates.cache_read {
-            Some(cache_read) => Ok(((usd(input) - usd(cache_read)).max(0.0), true)),
-            None => Ok((usd(input), false)),
+            Some(_) => Ok((
+                (input - at(rates.cache_read, |rate| rate.cache_read)?).max(0.0),
+                true,
+            )),
+            None => Ok((input, false)),
         }
     }
 
     /// The rates and price factor for a call, after service tier, the prompt-size threshold and date.
     fn resolve(&self, usage: &UsageInfo, day: u32) -> Result<(&Rates, f64), Unpriced> {
         let name = usage.model.as_deref().ok_or(Unpriced::UnknownModel)?;
-        let model = self
-            .models
-            .get(name)
-            .or_else(|| without_date(name).and_then(|n| self.models.get(n)))
+        // A Converse path names the model by its Bedrock ID; the call is priced as the provider's own API.
+        let model = [Some(name), from_bedrock(name)]
+            .into_iter()
+            .flatten()
+            .find_map(|n| {
+                self.models
+                    .get(n)
+                    .or_else(|| without_date(n).and_then(|n| self.models.get(n)))
+            })
             .ok_or(Unpriced::UnknownModel)?;
         let rates = match usage.service_tier.as_deref() {
-            None | Some("default" | "auto" | "standard") => Some(&model.standard),
+            // Groq reports its default tier as `on_demand`.
+            None | Some("default" | "auto" | "standard" | "on_demand") => Some(&model.standard),
             // OpenAI's Fast tier is reported as `priority`; accept either name.
             Some("fast") => model.tiers.get("priority"),
             Some(tier) => model.tiers.get(tier),

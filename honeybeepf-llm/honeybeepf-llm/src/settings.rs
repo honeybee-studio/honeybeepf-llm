@@ -12,7 +12,8 @@ fn split_comma_separated(s: &str) -> Vec<String> {
 #[allow(unused)]
 pub struct BuiltinProbes {
     pub llm: Option<bool>,
-    /// Probe executables with OpenSSL built in (Node.js); on unless set to false.
+    /// Probe executables with OpenSSL built in (Node.js) or Go crypto/tls, and scan them for AEAD tables when
+    /// `llm_aead` is on; on unless set to false.
     pub llm_executables: Option<bool>,
     /// Experimental: record LLM calls to hosts no provider lists, by request path + response usage
     /// shape; off by default.
@@ -38,7 +39,6 @@ pub struct Settings {
     pub otel_exporter_otlp_endpoint: Option<String>,
     #[serde(default)]
     pub builtin_probes: BuiltinProbes,
-    pub debug: Option<bool>,
 }
 
 impl Settings {

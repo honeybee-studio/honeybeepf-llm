@@ -9,7 +9,7 @@ Recorded calls show in the agent log:
 {{- if .Values.output.otlp.endpoint }}
 
 Metrics go to {{ .Values.output.otlp.endpoint }} over OTLP, for example llm_cost_usd_total by target_namespace and
-target_workload_name. Dashboards: https://github.com/honeybee-studio/honeybeepf-llm/tree/main/docs/grafana
+target_workload_name. Dashboards: https://github.com/honeybee-studio/honeybeepf-llm/tree/v{{ .Chart.AppVersion }}/docs/grafana
 {{- else }}
 
 output.otlp.endpoint is empty, so metrics are not exported. Point it at an OpenTelemetry Collector (OTLP gRPC):

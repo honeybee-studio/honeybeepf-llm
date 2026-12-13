@@ -28,7 +28,7 @@ Docs in: [English](https://honeybee-studio.github.io/honeybeepf-llm/) · [한국
   and token counts checked on each.
 
 honeybeepf-llm is a Rust eBPF agent that runs as a DaemonSet. It attaches uprobes to OpenSSL's `SSL_write` and
-`SSL_read` and to Go's `crypto/tls`, reads the plaintext HTTP of calls to LLM providers, and exports token usage,
+`SSL_read`, to GnuTLS's record functions and to Go's `crypto/tls`, reads the plaintext HTTP of calls to LLM providers, and exports token usage,
 request counts, latency and estimated cost per Kubernetes namespace and pod over OpenTelemetry.
 
 ## Quickstart
@@ -62,7 +62,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 | | Seen | Not yet |
 |---|---|---|
-| Apps | Python, Node.js, curl and anything using OpenSSL; Go 1.20+ | rustls, Java (JSSE), GnuTLS, NSS, Go before 1.20 |
+| Apps | Python, Node.js, curl and anything using OpenSSL or GnuTLS; Go 1.20+ | rustls, Java (JSSE), NSS, Go before 1.20 |
 | Protocols | HTTP/1.1 and HTTP/2, streaming included; OpenAI Realtime, Responses and Gemini Live over a WebSocket; in-cluster plain HTTP (Ollama, vLLM), opt-in | Other WebSocket APIs, HTTP/3 |
 | Calls | chat, embeddings, image and transcription, with cache and reasoning tokens | |
 

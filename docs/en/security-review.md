@@ -24,7 +24,7 @@ Every program only reads or observes: none changes a syscall result, drops or re
 
 | Group | Programs | Attach to | Read | On by default |
 |---|---|---|---|---|
-| LLM, OpenSSL | `probe_ssl_*` | `SSL_read`, `SSL_write` and their `_ex` variants, `SSL_do_handshake`, `SSL_free`, in each `libssl` or executable that exports them | up to 16 KB of a read and 4 KB of a write; otherwise pointers only | yes |
+| LLM, OpenSSL | `probe_ssl_*` | `SSL_read`, `SSL_write` and their `_ex` variants, `SSL_do_handshake`, `SSL_free`, in each `libssl` or executable that exports them; `gnutls_record_recv`, `gnutls_record_send` and `gnutls_deinit` in each `libgnutls` | up to 16 KB of a read and 4 KB of a write; otherwise pointers only | yes |
 | LLM, Go | `probe_go_tls_*` | `crypto/tls` `(*Conn).Write`, `Read`, each return of `Read`, and `Close` in Go 1.20+ executables | the same limits | yes (`builtinProbes.llm.executables`) |
 | LLM, built-in TLS | `probe_aead_*` | the `seal`, `open`, `init` and `cleanup` functions of a BoringSSL or aws-lc built into an executable, found by the AEAD table scan ([Data handling](#3-data-handling)); `tcp_sendmsg` and `tcp_recvmsg` (kprobes) once a table is found | the same limits; socket pointers | no (`builtinProbes.llm.aead`, experimental) |
 | LLM, discovery | `probe_exec`, `probe_ssl_task_exit`, `probe_lib_open_fentry` (kprobe fallback without BTF) | `sched_process_exec`, `sched_process_exit`, `do_sys_openat2` | pid, `comm`, thread id, opened path | yes |
@@ -80,7 +80,7 @@ CI loads and attaches the agent with exactly these capabilities on every kernel 
 | User | uid 0: no `USER` in the image, no `runAsUser` or `runAsNonRoot` in the chart |
 | `allowPrivilegeEscalation` | true in effect, because `SYS_ADMIN` is added |
 | AppArmor | `Unconfined` for the agent container: Ubuntu's containerd profile blocks `/proc/<pid>/root`, and then only pods that share the agent image's libssl are recorded |
-| SELinux | `spc_t` only with `debug: true` (off by default) |
+| SELinux | the runtime's default type; set `securityContext.seLinuxOptions` if your policy needs another |
 | Service account token | mounted |
 | `privileged`, `hostNetwork`, `hostIPC` | not set |
 
