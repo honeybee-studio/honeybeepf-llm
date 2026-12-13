@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob bcfa9d363ff9 -->
+<!-- translated from docs/en/faq.md, git blob f70679b9dd0d -->
 
 # 자주 묻는 질문 { #faq }
 
@@ -23,7 +23,7 @@ TLS를 읽는 모든 도구가 그렇듯, 프로브는 각 호출의 복호화�
 
 ## 어떤 프로바이더, 언어, 프로토콜을 지원하나요? { #which-providers-languages-and-protocols-does-it-cover }
 
-OpenAI, Anthropic, Gemini, Bedrock, Azure OpenAI, Vertex AI, Meta와 여러 OpenAI 호환 API를 지원합니다. Python, Node.js, Go, curl 등 OpenSSL을 쓰는 모든 프로그램에서, 스트리밍을 포함한 HTTP/1.1과 HTTP/2, 그리고 WebSocket을 통한 OpenAI Realtime, Responses, Gemini Live를 다룹니다. rustls, Java, 다른 WebSocket API, HTTP/3은 아직 지원하지 않습니다. 전체 지원 표는 [지원 범위](providers.md)에 있으며, [메트릭 하나](guides/coverage.md)로 클러스터에서 보이지 않는 워크로드를 나열할 수 있습니다.
+OpenAI, Anthropic, Gemini, Bedrock, Azure OpenAI, Vertex AI, Meta와 여러 OpenAI 호환 API를 지원합니다. Python, Node.js, Go, curl 등 OpenSSL이나 GnuTLS를 쓰는 모든 프로그램에서, 스트리밍을 포함한 HTTP/1.1과 HTTP/2, 그리고 WebSocket을 통한 OpenAI Realtime, Responses, Gemini Live를 다룹니다. Java, NSS, 1.20 미만의 Go, 다른 WebSocket API, HTTP/3은 아직 지원하지 않습니다. rustls와 프로그램에 내장된 BoringSSL·aws-lc(Claude Code, Codex)는 실험 기능인 [내장 TLS 프로브](guides/built-in-tls.md)로만 봅니다. 전체 지원 표는 [지원 범위](providers.md)에 있으며, [메트릭 하나](guides/coverage.md)로 클러스터에서 보이지 않는 워크로드를 나열할 수 있습니다.
 
 ## 이미 LiteLLM 같은 LLM 게이트웨이를 운영하고 있습니다. 이것도 필요한가요? { #we-already-run-an-llm-gateway-such-as-litellm-do-we-need-this }
 
@@ -31,7 +31,7 @@ OpenAI, Anthropic, Gemini, Bedrock, Azure OpenAI, Vertex AI, Meta와 여러 Open
 
 ## 노드에는 무엇이 필요한가요? { #what-does-it-need-on-the-nodes }
 
-x86-64 또는 arm64에서 BTF를 갖춘 Linux 5.10 이상 또는 RHEL 8.10, 9.6, 9.7 커널이 필요합니다. 에이전트는 특권 모드로 실행되지 않습니다. `hostPID`와 몇 가지 capability만으로 실행되며, 이는 [설치](install.md#permissions-and-resources)와 [보안 검토](security-review.md#2-privileges)에서 설명합니다.
+x86-64 또는 arm64에서 BTF를 갖춘 Linux 5.10 이상 또는 RHEL 8.10, 9.6, 9.7 커널이 필요합니다. 에이전트는 특권 컨테이너가 아니지만 노드 전체에 미치는 권한을 가집니다. 호스트의 PID 네임스페이스를 공유하고(`hostPID`) `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`(오래된 커널에서는 `NET_ADMIN`, `SYS_RESOURCE`도)를 더하므로, 노드의 어느 프로세스 메모리든 읽을 수 있습니다. 각각은 [설치](install.md#permissions-and-resources)와 [보안 검토](security-review.md#2-privileges)에서 설명합니다. Linux 노드에서만 실행되며, EKS Fargate나 GKE Autopilot처럼 이런 설정의 DaemonSet을 거부하는 환경에서는 실행되지 않습니다.
 
 ## Kubernetes 없이도 동작하나요? { #does-it-work-without-kubernetes }
 

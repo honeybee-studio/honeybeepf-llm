@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob bcfa9d363ff9 -->
+<!-- translated from docs/en/faq.md, git blob f70679b9dd0d -->
 
 # よくある質問 { #faq }
 
@@ -23,7 +23,7 @@ TLS を読み取るツールである以上、プローブは各呼び出しの�
 
 ## どのプロバイダー、言語、プロトコルに対応していますか? { #which-providers-languages-and-protocols-does-it-cover }
 
-OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta と、多くの OpenAI 互換 API に対応しています。Python、Node.js、Go、curl など OpenSSL を使うあらゆるプログラムからの呼び出しを、HTTP/1.1 と HTTP/2 (ストリーミングを含む) で、また OpenAI Realtime、Responses、Gemini Live は WebSocket で扱います。rustls、Java、その他の WebSocket API、HTTP/3 にはまだ対応していません。対応表の全体は[サポート対象](providers.md)にあり、クラスター内で観測できていないワークロードは[メトリクス](guides/coverage.md)で一覧できます。
+OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta と、多くの OpenAI 互換 API に対応しています。Python、Node.js、Go、curl など OpenSSL または GnuTLS を使うあらゆるプログラムからの呼び出しを、HTTP/1.1 と HTTP/2 (ストリーミングを含む) で、また OpenAI Realtime、Responses、Gemini Live は WebSocket で扱います。Java、NSS、Go 1.20 未満、その他の WebSocket API、HTTP/3 にはまだ対応していません。rustls と、プログラムに組み込まれた BoringSSL や aws-lc (Claude Code、Codex) は、実験的な[組み込み TLS のプローブ](guides/built-in-tls.md)を使う場合のみ対応します。対応表の全体は[サポート対象](providers.md)にあり、クラスター内で観測できていないワークロードは[メトリクス](guides/coverage.md)で一覧できます。
 
 ## すでに LiteLLM などの LLM ゲートウェイを運用しています。これは必要ですか? { #we-already-run-an-llm-gateway-such-as-litellm-do-we-need-this }
 
@@ -31,7 +31,7 @@ OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta と、�
 
 ## ノードには何が必要ですか? { #what-does-it-need-on-the-nodes }
 
-x86-64 または arm64 で、BTF が有効な Linux 5.10 以降、または RHEL 8.10、9.6、9.7 のカーネルが必要です。エージェントは特権コンテナではありません。`hostPID` と限られたケーパビリティだけで動作します。詳細は[インストール](install.md#permissions-and-resources)と[セキュリティレビュー](security-review.md#2-privileges)で説明しています。
+x86-64 または arm64 で、BTF が有効な Linux 5.10 以降、または RHEL 8.10、9.6、9.7 のカーネルが必要です。エージェントは特権コンテナではありませんが、ノード全体に及ぶ権限を持ちます。ホストの PID 名前空間を共有し (`hostPID`)、`BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE` (古いカーネルでは `NET_ADMIN` と `SYS_RESOURCE` も) を追加するため、ノード上のどのプロセスのメモリも読めます。詳細は[インストール](install.md#permissions-and-resources)と[セキュリティレビュー](security-review.md#2-privileges)で説明しています。Linux ノードでのみ動作し、EKS Fargate や GKE Autopilot のように、これらの設定を持つ DaemonSet を拒否する環境では動きません。
 
 ## Kubernetes なしでも動きますか? { #does-it-work-without-kubernetes }
 
