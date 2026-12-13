@@ -7,7 +7,6 @@ metadata:
 data:
   RUST_LOG: {{ .Values.rustLog | quote }}
   LOG_FORMAT: {{ .Values.logFormat | default "text" | quote }}
-  DEBUG: {{ .Values.debug | quote }}
   {{- if .Values.output.otlp.endpoint }}
   {{- $otlpEndpoint := .Values.output.otlp.endpoint -}}
   {{- if or (hasPrefix "http://" $otlpEndpoint) (hasPrefix "https://" $otlpEndpoint) }}

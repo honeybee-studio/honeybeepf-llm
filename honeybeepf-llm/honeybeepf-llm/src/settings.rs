@@ -38,7 +38,6 @@ pub struct Settings {
     pub otel_exporter_otlp_endpoint: Option<String>,
     #[serde(default)]
     pub builtin_probes: BuiltinProbes,
-    pub debug: Option<bool>,
 }
 
 impl Settings {

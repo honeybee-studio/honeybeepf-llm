@@ -171,5 +171,3 @@ alerts:
 nodeSelector:
   kubernetes.io/os: linux
 tolerations: []
-
-debug: false

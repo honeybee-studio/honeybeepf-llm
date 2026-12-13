@@ -20,7 +20,6 @@ use std::{
 
 use anyhow::Result;
 use aya::{Ebpf, EbpfLoader, util::KernelVersion};
-use aya_log::EbpfLogger;
 use log::{debug, info, warn};
 use tokio::{signal, time::Instant};
 
@@ -100,18 +99,7 @@ impl HoneyBeeEngine {
         if scope_on == 0 {
             loader.set_max_entries("SCOPE_CGROUPS", 1);
         }
-        let mut bpf = loader.load(bytecode)?;
-
-        // Initialize the eBPF Logger only in debug mode
-        if settings.debug.unwrap_or(false) {
-            if let Err(e) = EbpfLogger::init(&mut bpf) {
-                warn!("Failed to initialize eBPF logger: {e}");
-            } else {
-                debug!("eBPF logger enabled (debug mode)");
-            }
-        } else {
-            debug!("eBPF logger disabled (production mode)");
-        }
+        let bpf = loader.load(bytecode)?;
         let mut dynamic_probes: Vec<Box<dyn DynamicProbe>> = Vec::new();
         #[cfg(feature = "k8s")]
         let scope_containers = settings
