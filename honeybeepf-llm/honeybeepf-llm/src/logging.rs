@@ -26,16 +26,24 @@ impl LogFormat {
 }
 
 /// The filter from `rust_log`, or `info`/`warn` by `verbose`, with audit events at info unless it sets them itself.
-pub fn filter(rust_log: Option<&str>, verbose: bool) -> EnvFilter {
-    let base = rust_log
-        .and_then(|v| EnvFilter::try_new(v).ok())
-        .unwrap_or_else(|| EnvFilter::new(if verbose { "info" } else { "warn" }));
-    if rust_log.is_some_and(|v| v.contains(crate::audit::TARGET)) {
-        return base;
+/// An empty `rust_log` counts as unset; one that does not parse falls back too, and the error says so.
+pub fn filter(rust_log: Option<&str>, verbose: bool) -> (EnvFilter, Option<String>) {
+    let fallback = if verbose { "info" } else { "warn" };
+    let rust_log = rust_log.filter(|v| !v.trim().is_empty());
+    let (base, error) = match rust_log.map(|v| (v, EnvFilter::try_new(v))) {
+        Some((_, Ok(f))) => (f, None),
+        Some((v, Err(e))) => (
+            EnvFilter::new(fallback),
+            Some(format!("RUST_LOG={v:?} is invalid ({e}); using {fallback}")),
+        ),
+        None => (EnvFilter::new(fallback), None),
+    };
+    if error.is_none() && rust_log.is_some_and(|v| v.contains(crate::audit::TARGET)) {
+        return (base, error);
     }
     match format!("{}=info", crate::audit::TARGET).parse() {
-        Ok(directive) => base.add_directive(directive),
-        Err(_) => base,
+        Ok(directive) => (base.add_directive(directive), error),
+        Err(_) => (base, error),
     }
 }
 
@@ -43,7 +51,7 @@ pub fn filter(rust_log: Option<&str>, verbose: bool) -> EnvFilter {
 pub fn init(verbose: bool) {
     let rust_log = std::env::var("RUST_LOG").ok();
     let format = LogFormat::parse(std::env::var("LOG_FORMAT").ok().as_deref());
-    let filter = filter(rust_log.as_deref(), verbose);
+    let (filter, filter_error) = filter(rust_log.as_deref(), verbose);
     // Colour only on a terminal: in kubectl logs or a log pipeline the escape codes split field names.
     let builder = tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -58,6 +66,9 @@ pub fn init(verbose: bool) {
         builder.init();
     }
     if let Err(e) = format {
+        log::warn!("{e}");
+    }
+    if let Some(e) = filter_error {
         log::warn!("{e}");
     }
 }
@@ -79,14 +90,26 @@ mod tests {
     fn audit_events_stay_on_unless_rust_log_sets_them() {
         assert!(
             filter(Some("warn"), false)
+                .0
                 .to_string()
                 .contains("audit=info")
         );
-        assert!(filter(None, false).to_string().contains("audit=info"));
-        let own = filter(Some("warn,audit=off"), false).to_string();
+        assert!(filter(None, false).0.to_string().contains("audit=info"));
+        let own = filter(Some("warn,audit=off"), false).0.to_string();
         assert!(
             own.contains("audit=off") && !own.contains("audit=info"),
             "{own}"
         );
+    }
+
+    #[test]
+    fn an_invalid_or_empty_rust_log_falls_back_and_an_invalid_one_says_why() {
+        let (bad, error) = filter(Some("info,kube=warning"), false);
+        assert_eq!(bad.to_string(), "audit=info,warn");
+        assert!(error.is_some_and(|e| e.contains("kube=warning")));
+        let (empty, error) = filter(Some(" "), false);
+        assert_eq!(empty.to_string(), "audit=info,warn");
+        assert_eq!(error, None);
+        assert_eq!(filter(Some("info"), false).1, None);
     }
 }
