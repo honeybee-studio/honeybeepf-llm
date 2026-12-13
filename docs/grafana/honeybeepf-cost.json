@@ -85,7 +85,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (target_namespace) (rate(honeybeepf_llm_requests_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (target_namespace) (rate(honeybeepf_llm_requests_total{transport!=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }}",
           "refId": "A"
@@ -144,7 +144,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (target_namespace) (rate(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (target_namespace) (rate(honeybeepf_llm_tokens_total{transport!=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }}",
           "refId": "A"
@@ -195,7 +195,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (target_namespace) (increase(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m]))",
+          "expr": "sum by (target_namespace) (increase(honeybeepf_llm_tokens_total{transport!=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m]))",
           "legendFormat": "{{ target_namespace }}",
           "refId": "A"
         }
@@ -278,7 +278,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (target_namespace, token_type) (rate(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (target_namespace, token_type) (rate(honeybeepf_llm_tokens_total{transport!=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }} ({{ token_type }})",
           "refId": "A"
@@ -354,19 +354,19 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (target_namespace, le) (rate(honeybeepf_llm_latency_seconds_bucket{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.50, sum by (target_namespace, le) (rate(honeybeepf_llm_latency_seconds_bucket{transport!=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }} p50",
           "refId": "A"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (target_namespace, le) (rate(honeybeepf_llm_latency_seconds_bucket{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (target_namespace, le) (rate(honeybeepf_llm_latency_seconds_bucket{transport!=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }} p95",
           "refId": "B"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (target_namespace, le) (rate(honeybeepf_llm_latency_seconds_bucket{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (target_namespace, le) (rate(honeybeepf_llm_latency_seconds_bucket{transport!=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }} p99",
           "refId": "C"
@@ -425,7 +425,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(honeybeepf_llm_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (model) (rate(honeybeepf_llm_tokens_total{transport!=\"plain\", hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ model }}",
           "refId": "A"
@@ -483,7 +483,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(honeybeepf_llm_requests_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (model) (rate(honeybeepf_llm_requests_total{transport!=\"plain\", hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ model }}",
           "refId": "A"
@@ -534,7 +534,7 @@
       },
       "targets": [
         {
-          "expr": "sum(increase(honeybeepf_llm_requests_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m]))",
+          "expr": "sum(increase(honeybeepf_llm_requests_total{transport!=\"plain\", hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m]))",
           "legendFormat": "Total",
           "refId": "A"
         }
@@ -585,7 +585,7 @@
       },
       "targets": [
         {
-          "expr": "sum(increase(honeybeepf_llm_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m]))",
+          "expr": "sum(increase(honeybeepf_llm_tokens_total{transport!=\"plain\", hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m]))",
           "legendFormat": "Total",
           "refId": "A"
         }
@@ -701,7 +701,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (target_namespace, target_workload_kind, target_workload_name) (rate(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (target_namespace, target_workload_kind, target_workload_name) (rate(honeybeepf_llm_tokens_total{transport=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }} / {{ target_workload_name }} ({{ target_workload_kind }})",
           "refId": "A"
@@ -754,7 +754,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (target_namespace, target_workload_kind, target_workload_name, le) (rate(honeybeepf_llm_latency_seconds_bucket{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (target_namespace, target_workload_kind, target_workload_name, le) (rate(honeybeepf_llm_latency_seconds_bucket{transport=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])))",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }} / {{ target_workload_name }} ({{ target_workload_kind }})",
           "refId": "A"
@@ -815,7 +815,7 @@
       },
       "targets": [
         {
-          "expr": "topk(10, sum by (target_namespace, target_workload_kind, target_workload_name) (increase(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m])))",
+          "expr": "topk(10, sum by (target_namespace, target_workload_kind, target_workload_name) (increase(honeybeepf_llm_tokens_total{transport=\"plain\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[5m])))",
           "legendFormat": "{{ target_namespace }} / {{ target_workload_name }} ({{ target_workload_kind }})",
           "refId": "A"
         }
@@ -902,7 +902,7 @@
       },
       "targets": [
         {
-          "expr": "(sum by (target_namespace, target_workload_name, model) (rate(honeybeepf_llm_cache_read_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) or (0 * sum by (target_namespace, target_workload_name, model) (rate(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\", token_type=\"prompt\"}[$__rate_interval])))) / sum by (target_namespace, target_workload_name, model) (rate(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\", token_type=\"prompt\"}[$__rate_interval]))",
+          "expr": "(sum by (target_namespace, target_workload_name, model) (rate(honeybeepf_llm_cache_read_tokens_total{target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) or (0 * sum by (target_namespace, target_workload_name, model) (rate(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\", token_type=\"prompt\"}[$__rate_interval])))) / sum by (target_namespace, target_workload_name, model) (rate(honeybeepf_llm_tokens_total{target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\", token_type=\"prompt\"}[$__rate_interval]))",
           "interval": "1m",
           "legendFormat": "{{ target_namespace }} / {{ target_workload_name }} / {{ model }}",
           "refId": "A"
@@ -956,7 +956,7 @@
       },
       "targets": [
         {
-          "expr": "topk(10, sum by (target_namespace, target_workload_name) (increase(honeybeepf_llm_cache_savings_ceiling_usd_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
+          "expr": "topk(10, sum by (target_namespace, target_workload_name) (increase(honeybeepf_llm_cache_savings_ceiling_usd_total{target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
           "legendFormat": "{{ target_namespace }} / {{ target_workload_name }}",
           "refId": "A"
         }
@@ -1009,7 +1009,7 @@
       },
       "targets": [
         {
-          "expr": "topk(10, sum by (target_namespace, target_workload_name) (increase(honeybeepf_llm_cost_usd_total{attempt=\"declined\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
+          "expr": "topk(10, sum by (target_namespace, target_workload_name) (increase(honeybeepf_llm_cost_usd_total{attempt=\"declined\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
           "legendFormat": "{{ target_namespace }} / {{ target_workload_name }}",
           "refId": "A"
         }
@@ -1074,7 +1074,7 @@
       },
       "targets": [
         {
-          "expr": "topk(10, sum by (target_namespace, target_workload_name) (increase(honeybeepf_llm_cost_usd_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
+          "expr": "topk(10, sum by (target_namespace, target_workload_name) (increase(honeybeepf_llm_cost_usd_total{target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
           "legendFormat": "{{ target_namespace }} / {{ target_workload_name }}",
           "refId": "A"
         }
@@ -1127,7 +1127,7 @@
       },
       "targets": [
         {
-          "expr": "topk(10, sum by (model) (increase(honeybeepf_llm_cost_usd_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
+          "expr": "topk(10, sum by (model) (increase(honeybeepf_llm_cost_usd_total{hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range])))",
           "legendFormat": "{{ model }}",
           "refId": "A"
         }
@@ -1171,7 +1171,7 @@
       },
       "targets": [
         {
-          "expr": "sum(increase(honeybeepf_llm_cost_usd_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range]))",
+          "expr": "sum(increase(honeybeepf_llm_cost_usd_total{hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__range]))",
           "legendFormat": "Total",
           "refId": "A"
         }
@@ -1241,7 +1241,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (modality) (rate(honeybeepf_llm_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (modality) (rate(honeybeepf_llm_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ modality }}",
           "refId": "A"
@@ -1299,7 +1299,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (operation) (rate(honeybeepf_llm_requests_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (operation) (rate(honeybeepf_llm_requests_total{hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ operation }}",
           "refId": "A"
@@ -1358,7 +1358,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (operation) (rate(honeybeepf_llm_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (operation) (rate(honeybeepf_llm_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ operation }}",
           "refId": "A"
@@ -1416,7 +1416,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (reason) (rate(honeybeepf_llm_unpriced_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
+          "expr": "sum by (reason) (rate(honeybeepf_llm_unpriced_tokens_total{hop!=\"gateway\", target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\", model=~\"$model\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ reason }}",
           "refId": "A"
@@ -1523,7 +1523,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (reason) (rate(honeybeepf_llm_responses_unparsed_total{target_namespace=~\"$team\", target_pod_name=~\"$pod\"}[$__rate_interval])) * 60",
+          "expr": "sum by (reason) (rate(honeybeepf_llm_responses_unparsed_total{target_namespace=~\"$team\", target_workload_name=~\"$workload\", target_pod_name=~\"$pod\"}[$__rate_interval])) * 60",
           "interval": "1m",
           "legendFormat": "{{ reason }}",
           "refId": "A"
