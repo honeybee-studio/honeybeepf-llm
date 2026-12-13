@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob 399e16e712c2 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -94,7 +94,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 
 ### 缓存节省上限 { #cache-savings-ceiling }
 
-将调用中未缓存的输入 token 按模型的缓存读取价格而非输入价格计价：这是提示缓存所能节省金额的上限。仅针对已计价的非 embedding 调用上报，且仅在值大于零时上报。
+将调用中未缓存的输入 token 按模型的缓存读取价格而非输入价格计价，每种模态（文本、音频、图像、视频）按各自的价格：这是提示缓存所能节省金额的上限。仅针对已计价的非 embedding 调用上报，且仅在值大于零时上报。
 
 | `cache_price` | 含义 |
 |---|---|

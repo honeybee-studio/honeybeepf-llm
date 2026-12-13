@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob 399e16e712c2 -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -94,7 +94,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 
 ### キャッシュによる節約の上限 { #cache-savings-ceiling }
 
-呼び出しのキャッシュされなかった入力トークンを、入力価格ではなくモデルのキャッシュ読み取り価格で計算したものです。プロンプトキャッシュで節約できる額の上限を示します。価格が付いた呼び出しのうち embeddings 以外を対象に、値がゼロより大きい場合にのみ出力されます。
+呼び出しのキャッシュされなかった入力トークンを、入力価格ではなくモデルのキャッシュ読み取り価格で、モダリティ（テキスト・音声・画像・動画）ごとにそれぞれの価格で計算したものです。プロンプトキャッシュで節約できる額の上限を示します。価格が付いた呼び出しのうち embeddings 以外を対象に、値がゼロより大きい場合にのみ出力されます。
 
 | `cache_price` | 意味 |
 |---|---|

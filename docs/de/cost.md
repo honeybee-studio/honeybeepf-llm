@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob 399e16e712c2 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -94,7 +94,7 @@ Die `version` der eingebauten Tabelle, mit angehängtem `+custom-<hash>`, wenn I
 
 ### Obergrenze der Cache-Einsparung { #cache-savings-ceiling }
 
-Die nicht gecachten Input-Token des Aufrufs, bepreist mit dem Cache-Read-Preis des Modells statt mit seinem Input-Preis: eine Obergrenze dafür, was Prompt-Caching einsparen könnte. Wird nur für bepreiste Aufrufe ausgegeben, die keine Embeddings sind, und nur, wenn der Wert über null liegt.
+Die nicht gecachten Input-Token des Aufrufs, bepreist mit dem Cache-Read-Preis des Modells statt mit seinem Input-Preis, jede Modalität (Text, Audio, Bild, Video) zu ihren eigenen Preisen: eine Obergrenze dafür, was Prompt-Caching einsparen könnte. Wird nur für bepreiste Aufrufe ausgegeben, die keine Embeddings sind, und nur, wenn der Wert über null liegt.
 
 | `cache_price` | Bedeutung |
 |---|---|

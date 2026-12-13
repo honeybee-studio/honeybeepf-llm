@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob 399e16e712c2 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -94,7 +94,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 
 ### 캐시 절감 상한 { #cache-savings-ceiling }
 
-호출의 캐시되지 않은 입력 토큰을 입력 가격 대신 모델의 캐시 읽기 가격으로 계산한 값으로, 프롬프트 캐싱으로 절약할 수 있는 금액의 상한입니다. 임베딩이 아니면서 가격이 매겨진 호출에 대해서만, 그리고 0보다 클 때만 내보냅니다.
+호출의 캐시되지 않은 입력 토큰을 입력 가격 대신 모델의 캐시 읽기 가격으로, 모달리티(텍스트·오디오·이미지·비디오)마다 각자의 가격으로 계산한 값으로, 프롬프트 캐싱으로 절약할 수 있는 금액의 상한입니다. 임베딩이 아니면서 가격이 매겨진 호출에 대해서만, 그리고 0보다 클 때만 내보냅니다.
 
 | `cache_price` | 의미 |
 |---|---|
