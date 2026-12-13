@@ -1,0 +1,41 @@
+name: Bug or missed call
+description: A call that is not recorded, a wrong count or cost, or the agent misbehaving.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Replace real API keys, prompts and responses with placeholders before posting.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, what you saw, and how to reproduce it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Chart version and image tag or digest, or the binary version.
+      placeholder: chart 0.6.0, image 0.6.0
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node kernel and distribution
+      description: "`uname -r` on the node, the distribution, and the Kubernetes distribution."
+      placeholder: 6.8.0-49-generic, Ubuntu 24.04, EKS 1.33
+    validations:
+      required: true
+  - type: textarea
+    id: app
+    attributes:
+      label: The calling app
+      description: Provider and API path, language and SDK with versions, HTTP/1.1 or HTTP/2, streaming or not.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Agent log and metrics
+      description: The relevant agent log lines (`kubectl logs` of the agent pod on that node) and any metric values, such as `llm_responses_unparsed_total` reasons.
+      render: text
