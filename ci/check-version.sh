@@ -29,14 +29,17 @@ fail() {
 # The install docs pin the release chart and tag, so a version bump must move them too.
 readme_pin="oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version $crate"
 grep -qF -- "$readme_pin" "$root/README.md" || fail README.md "Quickstart does not install '$readme_pin'"
-# Every translation of the install guide pins it too.
-for doc in README.md "$root"/docs/*/install.md; do
+# Every translation of the install guide pins it too, and the dashboard link matches the release's metric names.
+for doc in README.md "$root"/docs/*/install.md "$root"/docs/*/grafana/README.md; do
   doc=${doc#"$root/"}
   [[ -f $root/$doc ]] || continue
+  if grep -q 'honeybeepf-llm/blob/main/docs/grafana' "$root/$doc"; then
+    fail "$doc" "links the dashboard on main, not at the release tag v$crate"
+  fi
   while read -r pinned; do
     [[ $pinned == "$crate" ]] || fail "$doc" "pins release $pinned, not the agent crate's $crate"
-  done < <(grep -oE -- '(charts/honeybeepf-llm --version |clone --branch v|latest release, v)[0-9][^ ,]*' "$root/$doc" |
-    sed -E 's/.*(--version |--branch v|release, v)//')
+  done < <(grep -oE -- '(charts/honeybeepf-llm --version |clone --branch v|latest release, v|honeybeepf-llm/blob/v)[0-9][^ ,/]*' "$root/$doc" |
+    sed -E 's/.*(--version |--branch v|release, v|blob\/v)//')
 done
 # A given but empty tag is a caller bug, not "no tag".
 if ((has_tag)) && [[ $tag != "v$crate" ]]; then

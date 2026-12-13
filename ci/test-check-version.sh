@@ -134,6 +134,21 @@ echo 'These steps install the latest release, v0.0.9, with a bundled Prometheus.
 expect "install guide names another latest release" fail "file=docs/en/install.md::pins release 0.0.9"
 
 setup
+mkdir -p "$root/docs/en/grafana"
+echo 'Upload [it](https://github.com/honeybee-studio/honeybeepf-llm/blob/v0.0.9/docs/grafana/honeybeepf-cost.json).' >"$root/docs/en/grafana/README.md"
+expect "dashboard link at another tag" fail "file=docs/en/grafana/README.md::pins release 0.0.9"
+
+setup
+mkdir -p "$root/docs/en/grafana"
+echo 'Upload [it](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/docs/grafana/honeybeepf-cost.json).' >"$root/docs/en/grafana/README.md"
+expect "dashboard link on main" fail "file=docs/en/grafana/README.md::links the dashboard on main"
+
+setup
+mkdir -p "$root/docs/en/grafana"
+echo 'Upload [it](https://github.com/honeybee-studio/honeybeepf-llm/blob/v0.1.0/docs/grafana/honeybeepf-cost.json).' >"$root/docs/en/grafana/README.md"
+expect "dashboard link at the release tag" pass "0.1.0"
+
+setup
 echo 'helm install x charts/honeybeepf-llm' >"$root/README.md"
 expect "README installs the local chart" fail "Quickstart does not install"
 
