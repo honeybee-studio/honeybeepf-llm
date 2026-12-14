@@ -186,7 +186,10 @@ pub(super) fn load_prices_over(synced: Option<&str>, custom: Option<&str>) -> Op
     if let Some(json) = custom {
         match table.merge_custom(json) {
             Ok(o) => changed = (o.replaced, o.added),
-            Err(e) => log::warn!("Custom price table rejected, using built-in prices only: {e}"),
+            Err(e) => log::warn!(
+                "Custom price table rejected, using price table {} without it: {e}",
+                table.version()
+            ),
         }
     }
     crate::audit::prices_loaded(table.version(), &changed.0, &changed.1);

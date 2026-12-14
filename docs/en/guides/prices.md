@@ -56,7 +56,7 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 - Turning `prices` on or off changes the DaemonSet, so that one upgrade restarts the pods.
 - Your table goes through the same checks as the built-in one. A rejected table is logged and the previous prices stay.
 - Outside the chart, point `LLM_PRICES_CONFIG_FILE` at the file. An inline `LLM_PRICES_CONFIG` is read at startup only.
-- `LLM_PRICES_SYNCED_FILE` can name a copy of the [published price table](../verify.md#price-table). When it passes the checks and is no older than the built-in table, it replaces the built-in table, and your prices still go over it; it is reread when it changes, like your file.
+- `LLM_PRICES_SYNCED_FILE` can name a copy of the [published price table](../verify.md#price-table). When it passes the checks and is no older than the built-in table, it replaces the built-in table, and your prices still go over it; it is reread when it changes, like your file. Your prices still apply over it: a model you list keeps your price when the published one changes, and a `price_multiplier` scales the synced prices, so a model added later gets your discount too. If a newer table no longer has a provider you set a `price_multiplier` for, your file is rejected against it: at startup the agent prices with that table without your file, and while running it keeps the table it had; the log says which.
 
 ## Check it
 
