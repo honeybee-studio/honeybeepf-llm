@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54e15323a4a6 -->
+<!-- translated from docs/en/install.md, git blob eec75a5afb1a -->
 
 # Installation { #install }
 
@@ -42,7 +42,7 @@ Das mitgelieferte Prometheus ist der Service `honeybeepf-llm-prometheus-server` 
 
 ### Kosten pro Namespace ansehen { #see-the-cost-per-namespace }
 
-Einige Minuten nach den ersten Aufrufen (der Agent exportiert alle 60 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde:
+Einige Minuten nach den ersten Aufrufen (der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
