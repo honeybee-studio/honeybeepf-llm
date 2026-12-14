@@ -87,6 +87,29 @@ plugins:
             Reference: 참고
             Operations: 운영
             FAQ: 자주 묻는 질문
+            Try the demo: 데모 해 보기
+            Verify the image, chart and binaries: 이미지·차트·바이너리 검증
+            Build from source: 소스에서 빌드
+            Run without Kubernetes: Kubernetes 없이 실행
+            What is supported: 지원 범위
+            Find the workloads that are not seen: 보이지 않는 워크로드 찾기
+            Add a provider: 공급자 추가
+            Add your own prices: 내 가격 추가
+            Self-hosted models over plain HTTP: 평문 HTTP 자체 호스팅 모델
+            Detect unlisted hosts by shape: 목록에 없는 호스트를 모양으로 감지
+            Programs with built-in TLS: TLS가 내장된 프로그램
+            Compare workload variants: 워크로드 변형 비교
+            Record only some namespaces: 일부 네임스페이스만 기록
+            Logs and audit events: 로그와 감사 이벤트
+            Budgets and alerts: 예산과 알림
+            Grafana dashboards: Grafana 대시보드
+            Metrics: 메트릭
+            Helm values: Helm 값
+            Experimental features: 실험 기능
+            Overhead benchmark: 오버헤드 벤치마크
+            Accuracy check (recorded responses): "정확도 점검 (녹화 응답)"
+            Security review: 보안 검토
+            Troubleshooting: 문제 해결
         - locale: zh
           name: 简体中文
           build: true
@@ -102,6 +125,29 @@ plugins:
             Reference: 参考
             Operations: 运维
             FAQ: 常见问题
+            Try the demo: 试用演示
+            Verify the image, chart and binaries: 验证镜像、chart 和二进制文件
+            Build from source: 从源码构建
+            Run without Kubernetes: 不使用 Kubernetes 运行
+            What is supported: 支持范围
+            Find the workloads that are not seen: 找出未被观测到的工作负载
+            Add a provider: 添加服务商
+            Add your own prices: 添加自定义价格
+            Self-hosted models over plain HTTP: 通过明文 HTTP 的自托管模型
+            Detect unlisted hosts by shape: 按形状检测未列出的主机
+            Programs with built-in TLS: 内置 TLS 的程序
+            Compare workload variants: 比较工作负载变体
+            Record only some namespaces: 只记录部分命名空间
+            Logs and audit events: 日志与审计事件
+            Budgets and alerts: 预算与告警
+            Grafana dashboards: Grafana 仪表板
+            Metrics: 指标
+            Helm values: Helm 值
+            Experimental features: 实验性功能
+            Overhead benchmark: 开销基准测试
+            Accuracy check (recorded responses): "准确性检查（录制的响应）"
+            Security review: 安全评审
+            Troubleshooting: 故障排查
         - locale: ja
           name: 日本語
           build: true
@@ -117,6 +163,29 @@ plugins:
             Reference: リファレンス
             Operations: 運用
             FAQ: よくある質問
+            Try the demo: デモを試す
+            Verify the image, chart and binaries: イメージ・チャート・バイナリの検証
+            Build from source: ソースからビルド
+            Run without Kubernetes: Kubernetes なしで実行
+            What is supported: 対応範囲
+            Find the workloads that are not seen: 見えていないワークロードを探す
+            Add a provider: プロバイダーを追加
+            Add your own prices: 独自の価格を追加
+            Self-hosted models over plain HTTP: 平文 HTTP のセルフホストモデル
+            Detect unlisted hosts by shape: 未登録のホストを形で検出
+            Programs with built-in TLS: TLS を内蔵したプログラム
+            Compare workload variants: ワークロードのバリアントを比較
+            Record only some namespaces: 一部の Namespace だけ記録
+            Logs and audit events: ログと監査イベント
+            Budgets and alerts: 予算とアラート
+            Grafana dashboards: Grafana ダッシュボード
+            Metrics: メトリクス
+            Helm values: Helm の値
+            Experimental features: 実験的な機能
+            Overhead benchmark: オーバーヘッドのベンチマーク
+            Accuracy check (recorded responses): "精度チェック（記録済みレスポンス）"
+            Security review: セキュリティレビュー
+            Troubleshooting: トラブルシューティング
         - locale: es
           name: Español
           build: true
@@ -132,6 +201,29 @@ plugins:
             Reference: Referencia
             Operations: Operación
             FAQ: Preguntas frecuentes
+            Try the demo: Probar la demo
+            Verify the image, chart and binaries: Verificar la imagen, el chart y los binarios
+            Build from source: Compilar desde el código
+            Run without Kubernetes: Ejecutar sin Kubernetes
+            What is supported: Qué se admite
+            Find the workloads that are not seen: Encontrar las cargas que no se ven
+            Add a provider: Añadir un proveedor
+            Add your own prices: Añadir sus propios precios
+            Self-hosted models over plain HTTP: Modelos autoalojados por HTTP sin cifrar
+            Detect unlisted hosts by shape: Detectar hosts no listados por su forma
+            Programs with built-in TLS: Programas con TLS integrado
+            Compare workload variants: Comparar variantes de una carga
+            Record only some namespaces: Registrar solo algunos espacios de nombres
+            Logs and audit events: Registros y eventos de auditoría
+            Budgets and alerts: Presupuestos y alertas
+            Grafana dashboards: Paneles de Grafana
+            Metrics: Métricas
+            Helm values: Valores de Helm
+            Experimental features: Funciones experimentales
+            Overhead benchmark: Benchmark de sobrecarga
+            Accuracy check (recorded responses): "Comprobación de exactitud (respuestas grabadas)"
+            Security review: Revisión de seguridad
+            Troubleshooting: Solución de problemas
         - locale: pt-BR
           name: Português (Brasil)
           build: true
@@ -147,6 +239,29 @@ plugins:
             Reference: Referência
             Operations: Operação
             FAQ: Perguntas frequentes
+            Try the demo: Experimentar a demo
+            Verify the image, chart and binaries: Verificar a imagem, o chart e os binários
+            Build from source: Compilar a partir do código
+            Run without Kubernetes: Executar sem Kubernetes
+            What is supported: O que é suportado
+            Find the workloads that are not seen: Encontrar as cargas não vistas
+            Add a provider: Adicionar um provedor
+            Add your own prices: Adicionar seus próprios preços
+            Self-hosted models over plain HTTP: Modelos auto-hospedados via HTTP sem TLS
+            Detect unlisted hosts by shape: Detectar hosts não listados pelo formato
+            Programs with built-in TLS: Programas com TLS embutido
+            Compare workload variants: Comparar variantes de uma carga
+            Record only some namespaces: Registrar só alguns namespaces
+            Logs and audit events: Logs e eventos de auditoria
+            Budgets and alerts: Orçamentos e alertas
+            Grafana dashboards: Dashboards do Grafana
+            Metrics: Métricas
+            Helm values: Valores do Helm
+            Experimental features: Recursos experimentais
+            Overhead benchmark: Benchmark de overhead
+            Accuracy check (recorded responses): "Verificação de precisão (respostas gravadas)"
+            Security review: Revisão de segurança
+            Troubleshooting: Solução de problemas
         - locale: de
           name: Deutsch
           build: true
@@ -162,6 +277,29 @@ plugins:
             Reference: Referenz
             Operations: Betrieb
             FAQ: FAQ
+            Try the demo: Demo ausprobieren
+            Verify the image, chart and binaries: Image, Chart und Binärdateien prüfen
+            Build from source: Aus dem Quellcode bauen
+            Run without Kubernetes: Ohne Kubernetes ausführen
+            What is supported: Was unterstützt wird
+            Find the workloads that are not seen: Nicht gesehene Workloads finden
+            Add a provider: Einen Provider hinzufügen
+            Add your own prices: Eigene Preise hinzufügen
+            Self-hosted models over plain HTTP: Selbst gehostete Modelle über Klartext-HTTP
+            Detect unlisted hosts by shape: Nicht gelistete Hosts an der Form erkennen
+            Programs with built-in TLS: Programme mit eingebautem TLS
+            Compare workload variants: Workload-Varianten vergleichen
+            Record only some namespaces: Nur einige Namespaces aufzeichnen
+            Logs and audit events: Logs und Audit-Ereignisse
+            Budgets and alerts: Budgets und Alerts
+            Grafana dashboards: Grafana-Dashboards
+            Metrics: Metriken
+            Helm values: Helm-Werte
+            Experimental features: Experimentelle Funktionen
+            Overhead benchmark: Overhead-Benchmark
+            Accuracy check (recorded responses): "Genauigkeitsprüfung (aufgezeichnete Antworten)"
+            Security review: Sicherheitsprüfung
+            Troubleshooting: Fehlerbehebung
 
 markdown_extensions:
   - admonition

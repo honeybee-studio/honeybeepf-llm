@@ -21,7 +21,13 @@ use std::{
 use anyhow::Result;
 use aya::{Ebpf, EbpfLoader, util::KernelVersion};
 use log::{debug, info, warn};
-use tokio::{signal, time::Instant};
+use tokio::{
+    signal::{
+        self,
+        unix::{Signal, SignalKind},
+    },
+    time::Instant,
+};
 
 use crate::settings::Settings;
 
@@ -230,14 +236,16 @@ impl HoneyBeeEngine {
         self.attach_probes()?;
         health::spawn_writer();
 
+        // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
+        let mut term = signal::unix::signal(SignalKind::terminate())?;
         // Start dynamic probe discovery if any dynamic probes are enabled
         if self.dynamic_probes.is_empty() {
             info!("Monitoring active. Press Ctrl-C to exit.");
-            signal::ctrl_c().await?;
+            info!("{} received", stop_signal(&mut term).await);
         } else {
             let exec_watch = setup_exec_watch(&mut self.bpf)?;
             let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
-            self.run_discovery(exec_watch, lib_watch).await?;
+            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         }
 
         info!("Exiting...");
@@ -249,6 +257,7 @@ impl HoneyBeeEngine {
         &mut self,
         (queue, notify): (ExecPidQueue, ExecNotify),
         (lib_queue, lib_notify, mut lib_seen): (LibOpenQueue, ExecNotify, LibOpenSeen),
+        term: &mut Signal,
     ) -> Result<()> {
         const BATCH_WAIT_MS: u64 = 50;
 
@@ -267,7 +276,10 @@ impl HoneyBeeEngine {
         let mut rescan = RescanGate::default();
         loop {
             tokio::select! {
-                _ = signal::ctrl_c() => break,
+                sig = stop_signal(term) => {
+                    info!("{sig} received: flushing metrics");
+                    break;
+                }
                 _ = tick.tick() => {
                     beat.beat();
                     ticks = ticks.wrapping_add(1);
@@ -542,6 +554,14 @@ fn node_name(
         .filter(|n| !n.is_empty())
 }
 
+/// Waits for Ctrl-C or SIGTERM, which Kubernetes and systemd send to stop the agent; returns the signal's name.
+async fn stop_signal(term: &mut Signal) -> &'static str {
+    tokio::select! {
+        _ = signal::ctrl_c() => "SIGINT",
+        _ = term.recv() => "SIGTERM",
+    }
+}
+
 /// Whether the verifier accepts a tail call in a program with bpf-to-bpf calls (x86-64 since 5.10, every JIT since 6.0).
 fn tail_call_allowed(kernel: KernelVersion) -> bool {
     kernel >= KernelVersion::new(6, 0, 0)
@@ -578,6 +598,18 @@ mod tests {
         assert!(memlock_limits_maps(None));
         assert!(!memlock_limits_maps(Some(KernelVersion::new(5, 11, 0))));
         assert!(!memlock_limits_maps(Some(KernelVersion::new(6, 8, 0))));
+    }
+
+    #[tokio::test]
+    async fn sigterm_stops_the_wait_instead_of_killing_the_agent() -> std::io::Result<()> {
+        let mut term = signal::unix::signal(SignalKind::terminate())?;
+        let pid = std::process::id().to_string();
+        std::process::Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()?;
+        let sig = tokio::time::timeout(Duration::from_secs(5), stop_signal(&mut term)).await;
+        assert_eq!(sig.ok(), Some("SIGTERM"));
+        Ok(())
     }
 
     #[cfg(feature = "k8s")]

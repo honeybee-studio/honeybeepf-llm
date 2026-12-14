@@ -11,20 +11,12 @@ const DEC_31: u32 = 20_818; // 2026-12-31
 #[test]
 fn test_builtin_prices_match_the_pricing_pages() {
     let table = PriceTable::builtin().expect("built-in table loads");
-    assert_eq!(table.version(), "2026-12-14");
-    let sources: Vec<_> = table
+    let providers: Vec<_> = table
         .sources()
         .iter()
-        .map(|s| (s.provider.as_str(), s.checked.as_str()))
+        .map(|s| s.provider.as_str())
         .collect();
-    assert_eq!(
-        sources,
-        [
-            ("anthropic", "2026-11-10"),
-            ("openai", "2026-12-14"),
-            ("gemini", "2026-12-11")
-        ]
-    );
+    assert_eq!(providers, ["anthropic", "openai", "gemini"]);
     // Opus 5.5 fast in the US: (10000×$4 + 500×$5 + 1500×$8 + 2000×$20) × 2 × 1.1.
     let opus = call("claude-opus-5-5", 12000, 2000).write(2000).long(1500);
     // Fable 5.2: 4000×$8 + 4000×$0.20 + 1000×$10 + 1000×$16 + 2000×$40.
@@ -221,5 +213,86 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
     ];
     for (day, call, want) in cases {
         assert_eq!(table.cost_on(&call, day).map(total), want, "{call:?}");
+    }
+}
+
+#[test]
+fn the_table_version_is_the_newest_checked_date_and_a_content_hash() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let newest = table
+        .sources()
+        .iter()
+        .map(|s| s.checked.as_str())
+        .max()
+        .expect("sources");
+    let (date, hash) = table.version().split_once('.').expect("date.hash");
+    assert_eq!(date, newest);
+    assert!(
+        hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{hash}"
+    );
+    // Two tables checked on the same day but with different prices get different versions.
+    let one = r#"{"providers": [{"name": "p", "source": "s", "checked": "2026-12-14", "models": {"m": {"input": 1, "output": 2}}}]}"#;
+    let two = one.replace("\"input\": 1", "\"input\": 3");
+    let (a, b) = (
+        PriceTable::from_json(one).expect("one"),
+        PriceTable::from_json(&two).expect("two"),
+    );
+    assert!(a.version().starts_with("2026-12-14.") && a.version() != b.version());
+    let pinned = r#"{"version": "v1", "providers": []}"#;
+    assert_eq!(
+        PriceTable::from_json(pinned).expect("loads").version(),
+        "v1"
+    );
+}
+
+#[test]
+fn audio_cached_image_and_older_claude_prices_match_the_pricing_pages() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let audio = ModalityTokens {
+        audio: 1_000_000,
+        ..Default::default()
+    };
+    let image = ModalityTokens {
+        image: 1_000_000,
+        ..Default::default()
+    };
+    for (call, want) in [
+        // Gemini Flash bills audio input above text.
+        (
+            call("gemini-3-flash-preview", 1_000_000, 0).in_modalities(audio),
+            Ok(1.0),
+        ),
+        (
+            call("gemini-3.1-flash-lite", 1_000_000, 0).in_modalities(audio),
+            Ok(0.5),
+        ),
+        (
+            call("gemini-2.5-flash-lite", 1_000_000, 0).in_modalities(audio),
+            Ok(0.3),
+        ),
+        // A cached Realtime image costs its own cache price, not the text one.
+        (
+            call("gpt-realtime", 1_000_000, 0)
+                .read(1_000_000)
+                .read_modalities(image),
+            Ok(0.5),
+        ),
+        (
+            call("gpt-realtime-mini", 1_000_000, 0)
+                .read(1_000_000)
+                .read_modalities(image),
+            Ok(0.08),
+        ),
+        // Claude 4 and 4.1, still served on Vertex AI and Bedrock.
+        (call("claude-opus-4-1@20250805", 1_000_000, 0), Ok(15.0)),
+        (
+            call("anthropic.claude-opus-4-1-20250805-v1:0", 1_000_000, 0),
+            Ok(15.0),
+        ),
+        (call("claude-opus-4@20250514", 1_000_000, 0), Ok(15.0)),
+        (call("claude-sonnet-4-20250514", 1_000_000, 0), Ok(3.0)),
+    ] {
+        assert_eq!(table.cost_on(&call, DEC_31).map(total), want, "{call:?}");
     }
 }

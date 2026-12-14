@@ -96,7 +96,11 @@ pub(crate) fn from_h1(request: &[u8]) -> Option<OutputCap> {
 /// The output cap of a JSON request body.
 pub(crate) fn from_body(body: &[u8]) -> Option<OutputCap> {
     let req: Request = serde_json::from_slice(body).ok()?;
-    if req.prediction.is_some() || req.mcp_servers.is_some() || req.context_management.is_some() {
+    if req.prediction.is_some()
+        || req.mcp_servers.is_some()
+        || req.context_management.is_some()
+        || !req.tools.iter().flatten().all(client_tool)
+    {
         return None;
     }
     let generation = req.generation_config.as_ref();
@@ -113,9 +117,6 @@ pub(crate) fn from_body(body: &[u8]) -> Option<OutputCap> {
     let (tokens, with_reasoning) = match (req.max_completion_tokens, req.max_output_tokens) {
         (Some(cap), _) | (None, Some(cap)) => (cap, true),
         (None, None) => {
-            if !req.tools.iter().flatten().all(client_tool) {
-                return None;
-            }
             let cap = req
                 .max_tokens
                 .or_else(|| generation.and_then(|g| g.max_output_tokens))
@@ -191,6 +192,19 @@ mod tests {
         ] {
             assert_eq!(from_body(body.as_bytes()), None, "{body}");
         }
+    }
+
+    #[test]
+    fn server_side_tools_skip_every_cap_field() {
+        for body in [
+            r#"{"max_output_tokens":10,"tools":[{"type":"web_search"}]}"#,
+            r#"{"max_completion_tokens":10,"tools":[{"type":"code_interpreter"}]}"#,
+            r#"{"max_output_tokens":10,"tools":[{"type":"mcp","server_url":"https://x"}]}"#,
+        ] {
+            assert_eq!(from_body(body.as_bytes()), None, "{body}");
+        }
+        let function = r#"{"max_output_tokens":10,"tools":[{"type":"function","name":"f"}]}"#;
+        assert_eq!(from_body(function.as_bytes()), Some(cap(10, true)));
     }
 
     #[test]
