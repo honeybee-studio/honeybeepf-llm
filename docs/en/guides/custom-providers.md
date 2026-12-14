@@ -14,7 +14,6 @@ builtinProbes:
           prompt_tokens: "prompt_eval_count"  # field for input tokens
           completion_tokens: "eval_count"     # field for output tokens
           model_path: "model"
-        request_extractor: "messages"        # how to read the prompt: messages, contents, prompt or input
 ```
 
 A gateway in the cluster, such as LiteLLM, is listed the same way with `gateway: true`. Its calls then carry `hop="gateway"`, so totals do not count them a second time next to the gateway's own calls to the providers; see [Calls through a gateway](../cost.md#calls-through-a-gateway).
