@@ -422,8 +422,6 @@ impl RescanGate {
     }
 }
 
-/// The agent's PID namespace (st_dev, st_ino) when it is not the root one: on a node in a container (kind, k3d,
-/// minikube), the kernel's PIDs differ from the ones this /proc shows.
 /// The namespaces recording is limited to; never outside a Kubernetes build, which knows no pods.
 #[cfg(not(feature = "k8s"))]
 fn scope_namespaces(settings: &Settings) -> Option<Vec<String>> {
@@ -480,6 +478,8 @@ fn scope_of(
     ))
 }
 
+/// The agent's PID namespace (st_dev, st_ino) when it is not the root one: on a node in a container (kind, k3d,
+/// minikube), the kernel's PIDs differ from the ones this /proc shows.
 fn nested_pidns() -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let ns = std::fs::metadata("/proc/self/ns/pid").ok()?;
@@ -535,7 +535,6 @@ fn tail_call_allowed(kernel: KernelVersion) -> bool {
         || cfg!(target_arch = "x86_64") && kernel >= KernelVersion::new(5, 10, 0)
 }
 
-/// The startup line naming the experimental features that are on, by their chart names; none when all are off.
 /// The executable names the AEAD scan takes (empty: any), or None when it is off. The scan runs on the
 /// executables the executable probes look at, so it stays off without them.
 fn aead_scan(on: bool, executables: bool, names: &Option<Vec<String>>) -> Option<Vec<String>> {
@@ -545,6 +544,7 @@ fn aead_scan(on: bool, executables: bool, names: &Option<Vec<String>>) -> Option
     (on && executables).then(|| names.clone().unwrap_or_default())
 }
 
+/// The startup line naming the experimental features that are on, by their chart names; none when all are off.
 fn experimental_on(detect_by_shape: bool, aead: bool) -> Option<String> {
     let on: Vec<&str> = [("detectByShape", detect_by_shape), ("aead", aead)]
         .into_iter()
@@ -559,8 +559,6 @@ mod tests {
 
     use super::*;
 
-    /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
-    /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
     #[cfg(feature = "k8s")]
     #[test]
     fn a_pod_takes_its_node_name_only_from_k8s_node_name() {
@@ -574,6 +572,8 @@ mod tests {
         assert_eq!(node_name(None, false, host).as_deref(), Some("pod-or-host"));
     }
 
+    /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
+    /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
     #[test]
     fn deny_dumps_makes_the_process_non_dumpable() -> std::io::Result<()> {
         const CHILD: &str = "HB_TEST_DENY_DUMPS_CHILD";
@@ -689,7 +689,6 @@ mod tests {
                 llm: Some(true),
                 ..Default::default()
             },
-            ..Default::default()
         };
         let engine =
             HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads");
