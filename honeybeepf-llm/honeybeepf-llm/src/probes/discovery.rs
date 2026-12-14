@@ -426,13 +426,17 @@ pub(crate) mod tests {
     }
 
     /// A running copy of `sleep` whose file was then removed, as after an auto-update; killed on drop.
-    pub(crate) struct RemovedExe(pub std::process::Child);
+    pub(crate) struct RemovedExe(pub std::process::Child, std::path::PathBuf);
 
     impl RemovedExe {
         /// Errors, naming what it saw, unless the child runs the copy and its `/proc/<pid>/exe` shows it removed.
         pub(crate) fn spawn(name: &str) -> std::io::Result<Self> {
             use std::time::{Duration, Instant};
-            let file = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            // Named `sleep` in a directory of its own: uutils coreutils (Ubuntu 26.04) is one binary that picks
+            // the program by its file name, and exits 1 under any other.
+            let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&dir)?;
+            let file = dir.join("sleep");
             std::fs::copy("/bin/sleep", &file)?;
             // Another test thread forking while the copy was open for writing holds that descriptor until its
             // child execs; exec of the copy fails with ETXTBSY until then.
@@ -446,7 +450,7 @@ pub(crate) mod tests {
                     spawned => break spawned?,
                 }
             };
-            let mut removed = Self(child);
+            let mut removed = Self(child, dir);
             let link = format!("/proc/{}/exe", removed.0.id());
             let deleted = format!("{} (deleted)", file.display());
             // spawn() can return before the child's /proc/<pid>/exe names the copy; a loaded runner can take seconds.
@@ -477,6 +481,7 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = self.0.kill();
             let _ = self.0.wait();
+            let _ = std::fs::remove_dir(&self.1);
         }
     }
 
@@ -491,7 +496,7 @@ pub(crate) mod tests {
         assert!(file_identity(&exe).is_some());
         let target = exe_link_target(&exe).ok_or_else(|| anyhow::anyhow!("no link target"))?;
         assert!(
-            target.ends_with(&format!("hb-removed-exe-{}", std::process::id())),
+            target.ends_with(&format!("hb-removed-exe-{}/sleep", std::process::id())),
             "{target}"
         );
         assert_eq!(exe_link_target("/usr/bin/sleep"), None);
