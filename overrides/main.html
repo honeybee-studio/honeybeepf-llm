@@ -17,3 +17,12 @@
     <meta name="twitter:image" content="{{ config.site_url }}assets/og.png">
   {% endif %}
 {% endblock %}
+
+{# A page shown in English because it has no translation in this language yet; each language sets the text. #}
+{% block content %}
+  {% if i18n_file_locale is defined and i18n_page_locale is defined and i18n_file_locale != i18n_page_locale
+        and config.extra.fallback_notice %}
+    <div class="admonition note"><p>{{ config.extra.fallback_notice }}</p></div>
+  {% endif %}
+  {{ super() }}
+{% endblock %}

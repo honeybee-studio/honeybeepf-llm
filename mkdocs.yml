@@ -75,6 +75,8 @@ plugins:
         - locale: ko
           name: 한국어
           build: true
+          extra:
+            fallback_notice: "이 페이지는 아직 번역되지 않아 영어로 보입니다."
           nav_translations:
             Home: 홈
             Get started: 시작하기
@@ -90,6 +92,8 @@ plugins:
         - locale: zh
           name: 简体中文
           build: true
+          extra:
+            fallback_notice: "本页尚未翻译，以英文显示。"
           nav_translations:
             Home: 首页
             Get started: 开始使用
@@ -105,6 +109,8 @@ plugins:
         - locale: ja
           name: 日本語
           build: true
+          extra:
+            fallback_notice: "このページはまだ翻訳されていないため、英語で表示しています。"
           nav_translations:
             Home: ホーム
             Get started: はじめに
@@ -120,6 +126,8 @@ plugins:
         - locale: es
           name: Español
           build: true
+          extra:
+            fallback_notice: "Esta página aún no está traducida y se muestra en inglés."
           nav_translations:
             Home: Inicio
             Get started: Primeros pasos
@@ -135,6 +143,8 @@ plugins:
         - locale: pt-BR
           name: Português (Brasil)
           build: true
+          extra:
+            fallback_notice: "Esta página ainda não foi traduzida e aparece em inglês."
           nav_translations:
             Home: Início
             Get started: Primeiros passos
@@ -150,6 +160,8 @@ plugins:
         - locale: de
           name: Deutsch
           build: true
+          extra:
+            fallback_notice: "Diese Seite ist noch nicht übersetzt und wird auf Englisch angezeigt."
           nav_translations:
             Home: Start
             Get started: Erste Schritte
