@@ -25,6 +25,8 @@ Compare the cost with `llm_unpriced_tokens_total` before trusting a total.
 
 The cost is list price times tokens, before anything your account takes off: credits, committed-use or volume discounts and free tiers. Compare it with the bill's amount before credits and discounts, or put your contract prices in [your own prices](guides/prices.md). Calls the agent does not see, such as those made from outside the cluster with the same key, are on the bill but not in the metrics.
 
+From 2027-01-12, Gemini 4 models bill cache writes at 1.25 times the input price. Their responses report the tokens read from the cache but not the tokens written to it, so each written token is counted at the plain input price instead of 1.25 times it, and the metrics come out below the bill. A request that turns cache writes off pays the plain input price, and then the two match.
+
 ## Spend per workload
 
 ```promql

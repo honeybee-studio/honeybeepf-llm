@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 82139ebdfa80 -->
+<!-- translated from docs/en/cost.md, git blob 792a9eb6d1e1 -->
 
 # Custos e preços { #cost-and-prices }
 
@@ -29,6 +29,8 @@ Compare o custo com `llm_unpriced_tokens_total` antes de confiar em um total.
 ## Comparar com a sua fatura { #comparing-with-your-bill }
 
 O custo é o preço de tabela vezes os tokens, antes do que a sua conta desconta: créditos, descontos por uso comprometido ou por volume e níveis gratuitos. Compare-o com o valor da fatura antes de créditos e descontos, ou coloque os preços do seu contrato em [seus próprios preços](guides/prices.md). Chamadas que o agente não vê, como as feitas de fora do cluster com a mesma chave, estão na fatura, mas não nas métricas.
+
+A partir de 12/01/2027, os modelos Gemini 4 cobram as escritas em cache a 1,25 vez o preço de entrada. As respostas informam os tokens lidos do cache, mas não os gravados nele, então cada token gravado é contado pelo preço de entrada normal em vez de 1,25 vez, e as métricas ficam abaixo da fatura. Uma requisição que desliga as escritas em cache paga o preço de entrada normal, e então os dois coincidem.
 
 ## Gasto por carga de trabalho { #spend-per-workload }
 

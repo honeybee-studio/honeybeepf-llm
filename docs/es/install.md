@@ -51,7 +51,7 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
   | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
 ```
 
-Cada línea es un espacio de nombres y su gasto en USD a los precios de lista de la [tabla de precios](cost.md). Las llamadas a modelos sin precio se cuentan en `honeybeepf_llm_unpriced_tokens_total`.
+Cada línea es un espacio de nombres y su gasto en USD a los precios de lista de la [tabla de precios](cost.md). Las llamadas a modelos sin precio se cuentan en su lugar en `honeybeepf_llm_unpriced_tokens_total`.
 
 ## Un collector fuera del clúster { #a-collector-outside-the-cluster }
 
