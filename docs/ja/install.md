@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54e15323a4a6 -->
+<!-- translated from docs/en/install.md, git blob eec75a5afb1a -->
 
 # インストール { #install }
 
@@ -42,7 +42,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### Namespace ごとのコストを見る { #see-the-cost-per-namespace }
 
-最初の呼び出しから数分後 (エージェントは 60 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。
+最初の呼び出しから数分後 (エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &

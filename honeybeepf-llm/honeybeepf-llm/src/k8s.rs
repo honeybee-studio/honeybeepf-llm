@@ -42,13 +42,6 @@ pub struct PodInfo {
     pub pod_labels: Vec<(String, String)>,
 }
 
-impl PodInfo {
-    /// Returns the best "service" name: workload_name if available, otherwise pod_name.
-    pub fn service_name(&self) -> &str {
-        self.workload_name.as_deref().unwrap_or(&self.pod_name)
-    }
-}
-
 /// Thread-safe resolver: PID/cgroup_id → PodInfo.
 ///
 /// Designed to be wrapped in `Arc` and shared across probe handler closures
@@ -703,8 +696,7 @@ fn lookup_cgroup_id_by_container(short_container_id: &str) -> Option<u64> {
         None
     }
 
-    // In Kubernetes, host root is mounted at /host. Try that first,
-    // falling back to /sys/fs/cgroup for non-containerized environments.
+    // The chart mounts the host's cgroup tree at /host/sys/fs/cgroup; outside a pod, /sys/fs/cgroup is the host's.
     let host_path = std::path::Path::new("/host/sys/fs/cgroup");
     let path = if host_path.exists() {
         host_path
@@ -1110,29 +1102,5 @@ mod tests {
         none.apply_pod_event(&pod, false, None);
         let info = none.stored_info(&pod.metadata).expect("pod stored");
         assert!(info.pod_labels.is_empty(), "empty allowlist adds no labels");
-    }
-
-    #[test]
-    fn test_pod_info_service_name() {
-        let info = PodInfo {
-            pod_name: "my-app-7d4b8c9f5-abc12".to_string(),
-            namespace: "default".to_string(),
-            workload_kind: Some("Deployment".to_string()),
-            workload_name: Some("my-app".to_string()),
-            pod_labels: Vec::new(),
-        };
-        assert_eq!(info.service_name(), "my-app");
-    }
-
-    #[test]
-    fn test_pod_info_service_name_fallback() {
-        let info = PodInfo {
-            pod_name: "standalone-pod".to_string(),
-            namespace: "default".to_string(),
-            workload_kind: None,
-            workload_name: None,
-            pod_labels: Vec::new(),
-        };
-        assert_eq!(info.service_name(), "standalone-pod");
     }
 }

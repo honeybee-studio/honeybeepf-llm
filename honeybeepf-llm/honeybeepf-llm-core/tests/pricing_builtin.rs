@@ -227,3 +227,54 @@ fn the_table_version_is_the_newest_checked_date() {
         "v1"
     );
 }
+
+#[test]
+fn audio_cached_image_and_older_claude_prices_match_the_pricing_pages() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let audio = ModalityTokens {
+        audio: 1_000_000,
+        ..Default::default()
+    };
+    let image = ModalityTokens {
+        image: 1_000_000,
+        ..Default::default()
+    };
+    for (call, want) in [
+        // Gemini Flash bills audio input above text.
+        (
+            call("gemini-3-flash-preview", 1_000_000, 0).in_modalities(audio),
+            Ok(1.0),
+        ),
+        (
+            call("gemini-3.1-flash-lite", 1_000_000, 0).in_modalities(audio),
+            Ok(0.5),
+        ),
+        (
+            call("gemini-2.5-flash-lite", 1_000_000, 0).in_modalities(audio),
+            Ok(0.3),
+        ),
+        // A cached Realtime image costs its own cache price, not the text one.
+        (
+            call("gpt-realtime", 1_000_000, 0)
+                .read(1_000_000)
+                .read_modalities(image),
+            Ok(0.5),
+        ),
+        (
+            call("gpt-realtime-mini", 1_000_000, 0)
+                .read(1_000_000)
+                .read_modalities(image),
+            Ok(0.08),
+        ),
+        // Claude 4 and 4.1, still served on Vertex AI and Bedrock.
+        (call("claude-opus-4-1@20250805", 1_000_000, 0), Ok(15.0)),
+        (
+            call("anthropic.claude-opus-4-1-20250805-v1:0", 1_000_000, 0),
+            Ok(15.0),
+        ),
+        (call("claude-opus-4@20250514", 1_000_000, 0), Ok(15.0)),
+        (call("claude-sonnet-4-20250514", 1_000_000, 0), Ok(3.0)),
+    ] {
+        assert_eq!(table.cost_on(&call, DEC_31).map(total), want, "{call:?}");
+    }
+}
