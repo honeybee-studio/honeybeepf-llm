@@ -11,7 +11,7 @@ const DEC_31: u32 = 20_818; // 2026-12-31
 #[test]
 fn test_builtin_prices_match_the_pricing_pages() {
     let table = PriceTable::builtin().expect("built-in table loads");
-    assert_eq!(table.version(), "2026-12-11");
+    assert_eq!(table.version(), "2026-12-14");
     let sources: Vec<_> = table
         .sources()
         .iter()
@@ -21,7 +21,7 @@ fn test_builtin_prices_match_the_pricing_pages() {
         sources,
         [
             ("anthropic", "2026-11-10"),
-            ("openai", "2026-12-07"),
+            ("openai", "2026-12-14"),
             ("gemini", "2026-12-11")
         ]
     );
@@ -132,6 +132,25 @@ fn test_builtin_prices_match_the_pricing_pages() {
     ];
     for (day, call, want) in cases {
         assert_eq!(table.cost_on(&call, day).map(total), want, "{call:?}");
+    }
+}
+
+#[test]
+fn gpt_6_3_astra_has_the_gpt_6_2_astra_prices() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    // 10000×$8 + 4000×$0.40 + 2000×$40; Fast doubles it; long context 300000×$16 + 1000×$60; no Flex.
+    for (call, want) in [
+        (call("gpt-6.3-astra", 14000, 2000).read(4000), Ok(0.1616)),
+        (
+            call("gpt-6.3-astra", 14000, 2000)
+                .read(4000)
+                .tier("priority"),
+            Ok(0.3232),
+        ),
+        (call("gpt-6.3-astra", 300_000, 1000), Ok(4.86)),
+        (call("gpt-6.3-astra", 1000, 0).tier("flex"), UNSUPPORTED),
+    ] {
+        assert_eq!(table.cost_on(&call, DEC_31).map(total), want, "{call:?}");
     }
 }
 

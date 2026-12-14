@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 1c6d7e934790 -->
+<!-- translated from docs/en/install.md, git blob eec75a5afb1a -->
 
 # Instalação { #install }
 
@@ -39,6 +39,19 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 O Prometheus incluído é o Service `honeybeepf-llm-prometheus-server` (porta 80) no namespace `honeybeepf`; a [referência de métricas](metrics.md) traz exemplos de consultas, e [Dashboards do Grafana](grafana/README.md) mostra como carregar o dashboard de custos.
+
+### Ver o custo por namespace { #see-the-cost-per-namespace }
+
+Alguns minutos depois das primeiras chamadas (o agente exporta a cada 30 segundos e o Prometheus coleta a cada minuto), consulte no Prometheus incluído o custo estimado em USD por namespace chamador na última hora:
+
+```bash
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
+curl -s localhost:9090/api/v1/query --data-urlencode \
+  'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
+  | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
+```
+
+Cada linha é um namespace e o seu gasto em USD pelos preços de tabela da [tabela de preços](cost.md). Chamadas a modelos sem preço são contadas, em vez disso, em `honeybeepf_llm_unpriced_tokens_total`.
 
 ## Um coletor fora do cluster { #a-collector-outside-the-cluster }
 

@@ -470,14 +470,20 @@ mod tests {
     #[test]
     fn service_keeps_every_capability_the_chart_grants() {
         let unit = generate_systemd_service(None);
-        for cap in [
-            "BPF",
-            "PERFMON",
-            "SYS_ADMIN",
-            "SYS_PTRACE",
-            "NET_ADMIN",
-            "SYS_RESOURCE",
-        ] {
+        let values = include_str!("../../../charts/honeybeepf-llm/values.yaml");
+        // The `add:` list under securityContext.capabilities, one `- NAME  # why` per line.
+        let caps: Vec<&str> = values
+            .lines()
+            .skip_while(|l| l.trim() != "add:")
+            .skip(1)
+            .map_while(|l| l.trim().strip_prefix("- "))
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        assert!(
+            caps.contains(&"BPF"),
+            "no capabilities read from the chart: {caps:?}"
+        );
+        for cap in caps {
             for key in ["CapabilityBoundingSet=", "AmbientCapabilities="] {
                 let line = unit.lines().find(|l| l.starts_with(key)).unwrap();
                 assert!(

@@ -132,6 +132,11 @@ jobs:
         working-directory: ./honeybeepf-llm
         run: cargo +nightly test --locked --features honeybeepf-llm/k8s
 
+      # xtask is not a default workspace member, so the run above skips its tests (systemd unit, package).
+      - name: Test xtask
+        working-directory: ./honeybeepf-llm
+        run: cargo +nightly test --locked -p xtask
+
   # Code built into the image runs as root on this runner (the smoke test is privileged), so this job has no
   # registry login and no write or signing token.
   image-test:

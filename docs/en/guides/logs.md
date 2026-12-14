@@ -1,6 +1,6 @@
 # Logs and audit events
 
-The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rustLog`, `info` by default) and `LOG_FORMAT` the format (the chart's `logFormat`).
+The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rustLog`, `info` by default) and `LOG_FORMAT` the format (the chart's `logFormat`). A `RUST_LOG` that does not parse is replaced by `warn`, with a warning that names the error; an empty one counts as unset.
 
 | `LOG_FORMAT` | Each line |
 |---|---|

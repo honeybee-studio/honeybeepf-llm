@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 1c6d7e934790 -->
+<!-- translated from docs/en/install.md, git blob eec75a5afb1a -->
 
 # インストール { #install }
 
@@ -39,6 +39,19 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 同梱の Prometheus は、`honeybeepf` Namespace 内の `honeybeepf-llm-prometheus-server` Service (ポート 80) です。クエリの例は[メトリクスリファレンス](metrics.md)に、コストダッシュボードの読み込み方は[Grafana ダッシュボード](grafana/README.md)にあります。
+
+### Namespace ごとのコストを見る { #see-the-cost-per-namespace }
+
+最初の呼び出しから数分後 (エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。
+
+```bash
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
+curl -s localhost:9090/api/v1/query --data-urlencode \
+  'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
+  | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
+```
+
+各行は Namespace と、[価格表](cost.md)の定価で計算した USD の支出です。価格のないモデルへの呼び出しは、代わりに `honeybeepf_llm_unpriced_tokens_total` に数えられます。
 
 ## クラスター外の Collector { #a-collector-outside-the-cluster }
 

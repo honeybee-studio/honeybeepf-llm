@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 1c6d7e934790 -->
+<!-- translated from docs/en/install.md, git blob eec75a5afb1a -->
 
 # 설치 { #install }
 
@@ -39,6 +39,19 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 함께 제공되는 Prometheus는 `honeybeepf` 네임스페이스의 `honeybeepf-llm-prometheus-server` 서비스(포트 80)입니다. [메트릭 레퍼런스](metrics.md)에 예제 쿼리가 있고, [Grafana 대시보드](grafana/README.md)에서 비용 대시보드를 불러오는 방법을 설명합니다.
+
+### 네임스페이스별 비용 보기 { #see-the-cost-per-namespace }
+
+첫 호출 몇 분 뒤(에이전트는 30초마다 내보내고 Prometheus는 1분마다 수집합니다), 함께 제공되는 Prometheus에 호출한 네임스페이스별 최근 1시간 추정 비용(USD)을 물어봅니다.
+
+```bash
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
+curl -s localhost:9090/api/v1/query --data-urlencode \
+  'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
+  | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
+```
+
+각 줄은 네임스페이스와 [가격표](cost.md)의 정가로 계산한 USD 지출입니다. 가격이 없는 모델 호출은 대신 `honeybeepf_llm_unpriced_tokens_total`에 집계됩니다.
 
 ## 클러스터 외부의 Collector { #a-collector-outside-the-cluster }
 

@@ -55,10 +55,6 @@ spec:
           securityContext:
             {{- $field := semverCompare ">=1.30-0" .Capabilities.KubeVersion.Version }}
             {{- toYaml (ternary .Values.securityContext (omit .Values.securityContext "appArmorProfile") $field) | nindent 12 }}
-            {{- if .Values.debug }}
-            seLinuxOptions:
-              type: "spc_t"
-            {{- end }}
 
           # The agent rewrites the heartbeat every 10 s only while its ring readers and discovery loop keep
           # turning, so a stale file means a hung agent. Startup allows up to 5 minutes for the BPF load and attach.
@@ -114,7 +110,7 @@ spec:
             {{- end }}
             # Only these ConfigMap keys become variables: an edit to the ConfigMap cannot add others
             # (LD_PRELOAD would run code as root on every node). ci/test-chart-env.sh checks the list.
-            {{- range list "RUST_LOG" "LOG_FORMAT" "DEBUG" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "OTEL_METRIC_EXPORT_INTERVAL" "BUILTIN_PROBES__LLM" "BUILTIN_PROBES__LLM_EXECUTABLES" "BUILTIN_PROBES__LLM_DETECT_BY_SHAPE" "BUILTIN_PROBES__LLM_AEAD" "BUILTIN_PROBES__LLM_AEAD_EXECUTABLES" "BUILTIN_PROBES__LLM_NAMESPACES" "BUILTIN_PROBES__LLM_POD_LABELS" "LLM_PROVIDERS_CONFIG" "LLM_PRICES_CONFIG" }}
+            {{- range list "RUST_LOG" "LOG_FORMAT" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "OTEL_METRIC_EXPORT_INTERVAL" "BUILTIN_PROBES__LLM" "BUILTIN_PROBES__LLM_EXECUTABLES" "BUILTIN_PROBES__LLM_DETECT_BY_SHAPE" "BUILTIN_PROBES__LLM_AEAD" "BUILTIN_PROBES__LLM_AEAD_EXECUTABLES" "BUILTIN_PROBES__LLM_NAMESPACES" "BUILTIN_PROBES__LLM_POD_LABELS" "LLM_PROVIDERS_CONFIG" "LLM_PRICES_CONFIG" }}
             - name: {{ . }}
               valueFrom:
                 configMapKeyRef:

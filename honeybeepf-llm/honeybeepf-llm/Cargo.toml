@@ -16,7 +16,6 @@ honeybeepf-llm-core = { path = "../honeybeepf-llm-core" }
 anyhow = { workspace = true, default-features = true }
 arc-swap = "1.7"
 aya = { workspace = true }
-aya-log = { workspace = true }
 libc = { workspace = true }
 log = { workspace = true }
 object = { version = "0.36", default-features = false, features = ["elf", "read_core", "std"] }

@@ -1,0 +1,16 @@
+name: Provider, model price or feature request
+description: A provider or API path to record, a model price to add, or a feature.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you need
+      description: For a provider or path, the host and path and a link to its API reference; for a price, the model name and a link to the pricing page.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What you would do with it, and how you work around it today.

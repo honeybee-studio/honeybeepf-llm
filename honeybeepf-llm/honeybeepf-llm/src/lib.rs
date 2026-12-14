@@ -20,7 +20,6 @@ use std::{
 
 use anyhow::Result;
 use aya::{Ebpf, EbpfLoader, util::KernelVersion};
-use aya_log::EbpfLogger;
 use log::{debug, info, warn};
 use tokio::{signal, time::Instant};
 
@@ -101,18 +100,7 @@ impl HoneyBeeEngine {
         if scope_on == 0 {
             loader.set_max_entries("SCOPE_CGROUPS", 1);
         }
-        let mut bpf = loader.load(bytecode)?;
-
-        // Initialize the eBPF Logger only in debug mode
-        if settings.debug.unwrap_or(false) {
-            if let Err(e) = EbpfLogger::init(&mut bpf) {
-                warn!("Failed to initialize eBPF logger: {e}");
-            } else {
-                debug!("eBPF logger enabled (debug mode)");
-            }
-        } else {
-            debug!("eBPF logger disabled (production mode)");
-        }
+        let bpf = loader.load(bytecode)?;
         let mut dynamic_probes: Vec<Box<dyn DynamicProbe>> = Vec::new();
         #[cfg(feature = "k8s")]
         let scope_containers = settings
@@ -129,13 +117,11 @@ impl HoneyBeeEngine {
         if settings.builtin_probes.llm.unwrap_or(false) {
             let executables = settings.builtin_probes.llm_executables.unwrap_or(true);
             let detect_by_shape = settings.builtin_probes.llm_detect_by_shape.unwrap_or(false);
-            let aead = settings.builtin_probes.llm_aead.unwrap_or(false).then(|| {
-                settings
-                    .builtin_probes
-                    .llm_aead_executables
-                    .clone()
-                    .unwrap_or_default()
-            });
+            let aead = aead_scan(
+                settings.builtin_probes.llm_aead.unwrap_or(false),
+                executables,
+                &settings.builtin_probes.llm_aead_executables,
+            );
             if let Some(on) = experimental_on(detect_by_shape, aead.is_some()) {
                 info!("{on}");
             }
@@ -173,17 +159,14 @@ impl HoneyBeeEngine {
         {
             use std::sync::Arc;
 
-            // In restrictive enterprise environments, the Downward API might be blocked or missing.
-            // Fall back to HOSTNAME or reading the system hostname directly (since agent runs with hostNetwork: true).
-            let resolved_node_name = std::env::var("K8S_NODE_NAME")
-                .or_else(|_| std::env::var("HOSTNAME"))
-                .or_else(|_| std::fs::read_to_string("/etc/hostname").map(|s| s.trim().to_string()))
-                .or_else(|_| {
-                    std::fs::read_to_string("/proc/sys/kernel/hostname")
-                        .map(|s| s.trim().to_string())
-                });
+            let in_pod = std::env::var_os("KUBERNETES_SERVICE_HOST").is_some();
+            let resolved_node_name = node_name(std::env::var("K8S_NODE_NAME").ok(), in_pod, || {
+                std::fs::read_to_string("/proc/sys/kernel/hostname")
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+            });
 
-            if let Ok(node_name) = resolved_node_name {
+            if let Some(node_name) = resolved_node_name {
                 info!("Starting K8s pod watcher for node: {node_name}");
                 let pod_labels = self.settings.builtin_probes.llm_pod_labels.as_deref();
                 let mut pod_resolver =
@@ -213,10 +196,15 @@ impl HoneyBeeEngine {
                         }
                     }
                 }
-            } else {
-                info!(
-                    "K8S_NODE_NAME and hostname not found. Pod resolution disabled (running outside K8s?)."
+            } else if in_pod {
+                warn!(
+                    "K8S_NODE_NAME is not set (the chart sets it from spec.nodeName): pod resolution disabled, calls carry no pod or workload"
                 );
+                if scope_namespaces(&self.settings).is_some() {
+                    warn!("Namespace scope without pods: no TLS data is recorded");
+                }
+            } else {
+                info!("K8S_NODE_NAME and hostname not found. Pod resolution disabled.");
                 if scope_namespaces(&self.settings).is_some() {
                     warn!("Namespace scope without pods: no TLS data is recorded");
                 }
@@ -435,8 +423,6 @@ impl RescanGate {
     }
 }
 
-/// The agent's PID namespace (st_dev, st_ino) when it is not the root one: on a node in a container (kind, k3d,
-/// minikube), the kernel's PIDs differ from the ones this /proc shows.
 /// The namespaces recording is limited to; never outside a Kubernetes build, which knows no pods.
 #[cfg(not(feature = "k8s"))]
 fn scope_namespaces(settings: &Settings) -> Option<Vec<String>> {
@@ -493,6 +479,8 @@ fn scope_of(
     ))
 }
 
+/// The agent's PID namespace (st_dev, st_ino) when it is not the root one: on a node in a container (kind, k3d,
+/// minikube), the kernel's PIDs differ from the ones this /proc shows.
 fn nested_pidns() -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let ns = std::fs::metadata("/proc/self/ns/pid").ok()?;
@@ -540,10 +528,33 @@ fn memlock_limits_maps(kernel: Option<KernelVersion>) -> bool {
     kernel.is_none_or(|k| k < KernelVersion::new(5, 11, 0))
 }
 
+/// The node whose pods the watcher lists. In a pod only `K8S_NODE_NAME` names it: the pod's hostname is the
+/// pod name, so the hostname is used only when the agent runs on the host itself.
+#[cfg(feature = "k8s")]
+fn node_name(
+    k8s_node_name: Option<String>,
+    in_pod: bool,
+    hostname: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    k8s_node_name
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| if in_pod { None } else { hostname() })
+        .filter(|n| !n.is_empty())
+}
+
 /// Whether the verifier accepts a tail call in a program with bpf-to-bpf calls (x86-64 since 5.10, every JIT since 6.0).
 fn tail_call_allowed(kernel: KernelVersion) -> bool {
     kernel >= KernelVersion::new(6, 0, 0)
         || cfg!(target_arch = "x86_64") && kernel >= KernelVersion::new(5, 10, 0)
+}
+
+/// The executable names the AEAD scan takes (empty: any), or None when it is off. The scan runs on the
+/// executables the executable probes look at, so it stays off without them.
+fn aead_scan(on: bool, executables: bool, names: &Option<Vec<String>>) -> Option<Vec<String>> {
+    if on && !executables {
+        warn!("aead needs builtinProbes.llm.executables: the AEAD probes stay off");
+    }
+    (on && executables).then(|| names.clone().unwrap_or_default())
 }
 
 /// The startup line naming the experimental features that are on, by their chart names; none when all are off.
@@ -567,6 +578,19 @@ mod tests {
         assert!(memlock_limits_maps(None));
         assert!(!memlock_limits_maps(Some(KernelVersion::new(5, 11, 0))));
         assert!(!memlock_limits_maps(Some(KernelVersion::new(6, 8, 0))));
+    }
+
+    #[cfg(feature = "k8s")]
+    #[test]
+    fn a_pod_takes_its_node_name_only_from_k8s_node_name() {
+        let host = || Some("pod-or-host".to_owned());
+        assert_eq!(
+            node_name(Some("node-1".into()), true, host).as_deref(),
+            Some("node-1")
+        );
+        assert_eq!(node_name(None, true, host), None);
+        assert_eq!(node_name(Some(String::new()), true, host), None);
+        assert_eq!(node_name(None, false, host).as_deref(), Some("pod-or-host"));
     }
 
     /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
@@ -594,6 +618,15 @@ mod tests {
         Ok(())
     }
     use crate::{probes::POLL_INTERVAL_MS, settings::BuiltinProbes};
+
+    #[test]
+    fn aead_stays_off_without_the_executable_probes() {
+        let names = Some(vec!["claude".to_owned()]);
+        assert_eq!(aead_scan(true, true, &names), names);
+        assert_eq!(aead_scan(true, true, &None), Some(vec![]));
+        assert_eq!(aead_scan(true, false, &names), None);
+        assert_eq!(aead_scan(false, true, &names), None);
+    }
 
     #[test]
     fn experimental_features_that_are_on_are_named_at_startup() {
@@ -677,7 +710,6 @@ mod tests {
                 llm: Some(true),
                 ..Default::default()
             },
-            ..Default::default()
         };
         let engine =
             HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads");

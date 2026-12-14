@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 146551654aee -->
+<!-- translated from docs/en/cost.md, git blob 7f216f63c666 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -29,6 +29,8 @@ Bevor Sie einer Summe vertrauen, vergleichen Sie die Kosten mit `llm_unpriced_to
 ## Vergleich mit Ihrer Rechnung { #comparing-with-your-bill }
 
 Die Kosten sind Listenpreis mal Token, vor allem, was Ihr Konto abzieht: Guthaben, Rabatte für zugesagte Nutzung oder Volumen und kostenlose Kontingente. Vergleichen Sie sie mit dem Rechnungsbetrag vor Guthaben und Rabatten, oder tragen Sie Ihre Vertragspreise als [eigene Preise](guides/prices.md) ein. Aufrufe, die der Agent nicht sieht, etwa von außerhalb des Clusters mit demselben Schlüssel, stehen auf der Rechnung, aber nicht in den Metriken.
+
+Ab dem 12.01.2027 berechnen Gemini-4-Modelle Cache-Schreibvorgänge mit dem 1,25-Fachen des Input-Preises. Ihre Antworten nennen die aus dem Cache gelesenen Token, aber nicht die in den Cache geschriebenen, daher wird jedes geschriebene Token zum einfachen Input-Preis statt zum 1,25-Fachen gezählt, und die Metriken liegen unter der Rechnung. Eine Anfrage, die Cache-Schreibvorgänge abschaltet, zahlt den einfachen Input-Preis; dann stimmen beide überein.
 
 ## Ausgaben pro Workload { #spend-per-workload }
 
@@ -94,7 +96,7 @@ Die `version` der eingebauten Tabelle, mit angehängtem `+custom-<hash>`, wenn I
 
 ### Obergrenze der Cache-Einsparung { #cache-savings-ceiling }
 
-Die nicht gecachten Input-Token des Aufrufs, bepreist mit dem Cache-Read-Preis des Modells statt mit seinem Input-Preis: eine Obergrenze dafür, was Prompt-Caching einsparen könnte. Wird nur für bepreiste Aufrufe ausgegeben, die keine Embeddings sind, und nur, wenn der Wert über null liegt.
+Die nicht gecachten Input-Token des Aufrufs, bepreist mit dem Cache-Read-Preis des Modells statt mit seinem Input-Preis, jede Modalität (Text, Audio, Bild, Video) zu ihren eigenen Preisen: eine Obergrenze dafür, was Prompt-Caching einsparen könnte. Wird nur für bepreiste Aufrufe ausgegeben, die keine Embeddings sind, und nur, wenn der Wert über null liegt.
 
 | `cache_price` | Bedeutung |
 |---|---|

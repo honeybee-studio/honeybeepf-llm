@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 1c6d7e934790 -->
+<!-- translated from docs/en/install.md, git blob eec75a5afb1a -->
 
 # 安装 { #install }
 
@@ -39,6 +39,19 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 随附的 Prometheus 是 `honeybeepf` 命名空间中的 `honeybeepf-llm-prometheus-server` Service（端口 80）；[指标参考](metrics.md)中有示例查询，[Grafana 仪表板](grafana/README.md)介绍了如何加载成本仪表板。
+
+### 查看每个命名空间的成本 { #see-the-cost-per-namespace }
+
+首次调用几分钟后（agent 每 30 秒导出一次，Prometheus 每分钟抓取一次），向随附的 Prometheus 查询每个调用方命名空间最近一小时的估算 USD 成本：
+
+```bash
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
+curl -s localhost:9090/api/v1/query --data-urlencode \
+  'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
+  | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
+```
+
+每行是一个命名空间及其按[价格表](cost.md)标价计算的 USD 支出。调用无价格模型的 token 改为计入 `honeybeepf_llm_unpriced_tokens_total`。
 
 ## 集群外部的收集器 { #a-collector-outside-the-cluster }
 

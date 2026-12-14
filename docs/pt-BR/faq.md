@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob bcfa9d363ff9 -->
+<!-- translated from docs/en/faq.md, git blob f70679b9dd0d -->
 
 # Perguntas frequentes { #faq }
 
@@ -23,7 +23,7 @@ As contagens de tokens são as do próprio provedor: o agente lê os campos de u
 
 ## Quais provedores, linguagens e protocolos ele cobre? { #which-providers-languages-and-protocols-does-it-cover }
 
-OpenAI, Anthropic, Gemini, Bedrock, Azure OpenAI, Vertex AI, Meta e muitas APIs compatíveis com a OpenAI, a partir de Python, Node.js, Go, curl e qualquer outra coisa que use OpenSSL, via HTTP/1.1 e HTTP/2 com streaming, e OpenAI Realtime, Responses e Gemini Live via WebSocket. Ainda não: rustls, Java, outras APIs WebSocket e HTTP/3. A matriz completa está em [O que é suportado](providers.md), e [uma métrica](guides/coverage.md) lista as cargas de trabalho do seu cluster que o agente não vê.
+OpenAI, Anthropic, Gemini, Bedrock, Azure OpenAI, Vertex AI, Meta e muitas APIs compatíveis com a OpenAI, a partir de Python, Node.js, Go, curl e qualquer outra coisa que use OpenSSL ou GnuTLS, via HTTP/1.1 e HTTP/2 com streaming, e OpenAI Realtime, Responses e Gemini Live via WebSocket. Ainda não: Java, NSS, Go anterior à 1.20, outras APIs WebSocket e HTTP/3; rustls e um BoringSSL ou aws-lc embutido no programa (Claude Code, Codex) só com as [sondas experimentais de TLS embutido](guides/built-in-tls.md). A matriz completa está em [O que é suportado](providers.md), e [uma métrica](guides/coverage.md) lista as cargas de trabalho do seu cluster que o agente não vê.
 
 ## Já usamos um gateway de LLM como o LiteLLM. Precisamos disto? { #we-already-run-an-llm-gateway-such-as-litellm-do-we-need-this }
 
@@ -31,7 +31,7 @@ Um gateway vê as chamadas roteadas por ele; o agente vê todas as chamadas feit
 
 ## Do que ele precisa nos nós? { #what-does-it-need-on-the-nodes }
 
-Linux 5.10 ou posterior, ou um kernel RHEL 8.10, 9.6 ou 9.7, com BTF, em x86-64 ou arm64. O agente não é privilegiado: ele roda com `hostPID` e uma lista curta de capabilities, explicada em [Instalação](install.md#permissions-and-resources) e na [revisão de segurança](security-review.md#2-privileges).
+Linux 5.10 ou posterior, ou um kernel RHEL 8.10, 9.6 ou 9.7, com BTF, em x86-64 ou arm64. O agente não é um contêiner privilegiado, mas alcança o nó inteiro: ele compartilha o namespace de PID do host (`hostPID`) e adiciona `BPF`, `PERFMON`, `SYS_ADMIN` e `SYS_PTRACE` (e `NET_ADMIN` e `SYS_RESOURCE` em kernels antigos), com as quais pode ler a memória de qualquer processo do nó. Cada uma é explicada em [Instalação](install.md#permissions-and-resources) e na [revisão de segurança](security-review.md#2-privileges). Ele roda só em nós Linux, e não onde DaemonSets com essas configurações são recusados, como EKS Fargate e GKE Autopilot.
 
 ## Funciona sem Kubernetes? { #does-it-work-without-kubernetes }
 

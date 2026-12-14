@@ -789,7 +789,7 @@ fn llm_cost_is_priced_per_call_and_unknown_models_stay_unpriced() -> Result<()> 
     );
     assert!(
         cost.data_points.iter().all(|p| {
-            label(&p.attributes, "price_table_version").as_deref() == Some("2026-12-11")
+            label(&p.attributes, "price_table_version").as_deref() == Some("2026-12-14")
         })
     );
     let unpriced = rm
