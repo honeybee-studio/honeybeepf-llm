@@ -12,7 +12,7 @@ A workload with no recorded calls may make none, or may make calls the agent can
 | `java` | runs a JVM (JSSE is not hooked) |
 | `other` | none of the above: rustls, a TLS library linked in statically, or no TLS at all |
 
-A workload that is gone reads 0. Workloads whose calls the agent cannot see:
+A workload that is gone reads 0 for one scan (60 s), then its series is dropped, so finished Jobs and bare pods do not stay in Prometheus. Workloads whose calls the agent cannot see:
 
 ```promql
 sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_tls_coverage_pods{tls!="hooked"}) > 0
