@@ -217,10 +217,28 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
 }
 
 #[test]
-fn the_table_version_is_the_newest_checked_date() {
+fn the_table_version_is_the_newest_checked_date_and_a_content_hash() {
     let table = PriceTable::builtin().expect("built-in table loads");
-    let newest = table.sources().iter().map(|s| s.checked.as_str()).max();
-    assert_eq!(Some(table.version()), newest);
+    let newest = table
+        .sources()
+        .iter()
+        .map(|s| s.checked.as_str())
+        .max()
+        .expect("sources");
+    let (date, hash) = table.version().split_once('.').expect("date.hash");
+    assert_eq!(date, newest);
+    assert!(
+        hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{hash}"
+    );
+    // Two tables checked on the same day but with different prices get different versions.
+    let one = r#"{"providers": [{"name": "p", "source": "s", "checked": "2026-12-14", "models": {"m": {"input": 1, "output": 2}}}]}"#;
+    let two = one.replace("\"input\": 1", "\"input\": 3");
+    let (a, b) = (
+        PriceTable::from_json(one).expect("one"),
+        PriceTable::from_json(&two).expect("two"),
+    );
+    assert!(a.version().starts_with("2026-12-14.") && a.version() != b.version());
     let pinned = r#"{"version": "v1", "providers": []}"#;
     assert_eq!(
         PriceTable::from_json(pinned).expect("loads").version(),

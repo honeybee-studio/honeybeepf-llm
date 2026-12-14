@@ -60,7 +60,7 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 ## Check it
 
 - The agent log names what changed, in the `prices_loaded` audit event: `replaced="gpt-5" added="my-vllm-llama"` ([logs](logs.md)).
-- `price_table_version` on the cost metrics becomes `<built-in version>+custom-<hash>`, so a price change shows as a new series. The built-in version is the newest `checked` date in the built-in table; `version` in a table file is optional.
+- `price_table_version` on the cost metrics becomes `<built-in version>+custom-<hash>`, so a price change shows as a new series. The built-in version is the newest `checked` date in the built-in table and a hash of its contents (`2026-12-14.3f9a1c2e`), so two tables of the same day still differ; `version` in a table file is optional.
 - Models that had no price should stop counting as unpriced:
 
 ```promql

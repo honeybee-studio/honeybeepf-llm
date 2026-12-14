@@ -125,14 +125,15 @@ impl PriceTable {
                 checked: p.checked,
             });
         }
-        // YYYY-MM-DD dates (checked above) sort as strings.
+        // YYYY-MM-DD dates (checked above) sort as strings; the hash tells apart two tables of the same day.
         let newest = sources
             .iter()
-            .map(|s| s.checked.clone())
+            .map(|s| s.checked.as_str())
             .max()
             .unwrap_or_default();
+        let derived = format!("{newest}.{:08x}", fnv1a(json));
         Ok(Self {
-            version: raw.version.unwrap_or(newest),
+            version: raw.version.unwrap_or(derived),
             sources,
             models,
             price_multipliers,
