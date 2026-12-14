@@ -787,11 +787,10 @@ fn llm_cost_is_priced_per_call_and_unknown_models_stay_unpriced() -> Result<()> 
             (kind("output"), 8_000_000.0)
         ]
     );
-    assert!(
-        cost.data_points.iter().all(|p| {
-            label(&p.attributes, "price_table_version").as_deref() == Some("2026-12-14")
-        })
-    );
+    assert!(cost.data_points.iter().all(|p| {
+        label(&p.attributes, "price_table_version").as_deref()
+            == Some(PriceTable::builtin().expect("built-in table").version())
+    }));
     let unpriced = rm
         .sum_u64("llm_unpriced_tokens_total")
         .context("llm_unpriced_tokens_total not collected")?;

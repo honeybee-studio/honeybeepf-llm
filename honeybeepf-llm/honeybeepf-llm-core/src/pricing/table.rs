@@ -158,7 +158,9 @@ fn unique_nested_keys<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawTable {
-    pub(super) version: String,
+    /// Defaults to the newest provider `checked` date, so a price change needs no separate version bump.
+    #[serde(default)]
+    pub(super) version: Option<String>,
     pub(super) providers: Vec<RawProvider>,
 }
 

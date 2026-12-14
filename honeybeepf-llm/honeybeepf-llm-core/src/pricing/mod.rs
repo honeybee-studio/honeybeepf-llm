@@ -125,8 +125,14 @@ impl PriceTable {
                 checked: p.checked,
             });
         }
+        // YYYY-MM-DD dates (checked above) sort as strings.
+        let newest = sources
+            .iter()
+            .map(|s| s.checked.clone())
+            .max()
+            .unwrap_or_default();
         Ok(Self {
-            version: raw.version,
+            version: raw.version.unwrap_or(newest),
             sources,
             models,
             price_multipliers,
