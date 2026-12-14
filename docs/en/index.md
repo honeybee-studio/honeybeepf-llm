@@ -104,7 +104,7 @@ Tokens and dollars per namespace, pod and model in Prometheus, with a [Grafana d
     ```bash
     git clone https://github.com/honeybee-studio/honeybeepf-llm.git && cd honeybeepf-llm
     examples/demo/demo.sh up
-    kubectl -n monitoring port-forward svc/grafana 3000:80
+    kubectl -n llm-demo port-forward svc/grafana 3000:80
     ```
 
     Then open <http://localhost:3000> and the "LLM Cost Observability" dashboard.

@@ -14,11 +14,11 @@ TEAMS=(team-a team-b team-c)
 HOSTS=(api.openai.com api.anthropic.com generativelanguage.googleapis.com)
 
 down() {
-  helm uninstall grafana -n monitoring --ignore-not-found >/dev/null 2>&1 || true
+  helm uninstall grafana -n "$DEMO_NS" --ignore-not-found >/dev/null 2>&1 || true
   for r in honeybeepf-llm honeybeepf-llm-otel-collector honeybeepf-llm-prometheus; do
     helm uninstall "$r" -n "$NS" --ignore-not-found >/dev/null 2>&1 || true
   done
-  kubectl delete namespace "$DEMO_NS" "${TEAMS[@]}" monitoring "$NS" --ignore-not-found --wait=false
+  kubectl delete namespace "$DEMO_NS" "${TEAMS[@]}" "$NS" --ignore-not-found --wait=false
 }
 
 need() { command -v "$1" >/dev/null || { echo "demo: needs $1" >&2; exit 1; }; }
@@ -88,11 +88,11 @@ agent() {
 
 grafana() {
   helm repo add grafana https://grafana.github.io/helm-charts >/dev/null
-  kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  kubectl -n monitoring create configmap honeybeepf-dashboards --from-file="$repo/docs/grafana/honeybeepf-cost.json" \
+  # In the demo's own namespace: many clusters already run a Grafana in `monitoring`, and `down` deletes it.
+  kubectl -n "$DEMO_NS" create configmap honeybeepf-dashboards --from-file="$repo/docs/grafana/honeybeepf-cost.json" \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  kubectl -n monitoring label configmap honeybeepf-dashboards grafana_dashboard=1 --overwrite >/dev/null
-  helm upgrade --install grafana grafana/grafana -n monitoring -f "$here/grafana-values.yaml" \
+  kubectl -n "$DEMO_NS" label configmap honeybeepf-dashboards grafana_dashboard=1 --overwrite >/dev/null
+  helm upgrade --install grafana grafana/grafana -n "$DEMO_NS" -f "$here/grafana-values.yaml" \
     --wait --timeout 300s >/dev/null
 }
 
@@ -159,6 +159,6 @@ echo "demo: LLM clients in ${TEAMS[*]}";  clients
 cat <<EOF
 demo: up. Calls show in the agent log within seconds and in Grafana after a scrape (about a minute):
   kubectl -n $NS logs ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
-  kubectl -n monitoring port-forward svc/grafana 3000:80   # then http://localhost:3000, "LLM Cost Observability"
+  kubectl -n $DEMO_NS port-forward svc/grafana 3000:80   # then http://localhost:3000, "LLM Cost Observability"
 Remove it with: $0 down
 EOF
