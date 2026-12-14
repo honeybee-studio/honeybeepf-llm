@@ -9,6 +9,9 @@ data:
   LOG_FORMAT: {{ .Values.logFormat | default "text" | quote }}
   {{- if .Values.output.otlp.endpoint }}
   {{- $otlpEndpoint := .Values.output.otlp.endpoint -}}
+  {{- if and .Values.output.otlp.caSecret (not (hasPrefix "https://" $otlpEndpoint)) }}
+  {{- fail "output.otlp.caSecret needs an https:// output.otlp.endpoint: with host:port or http:// the CA is not used and metrics and headers go out in plaintext" }}
+  {{- end }}
   {{- if or (hasPrefix "http://" $otlpEndpoint) (hasPrefix "https://" $otlpEndpoint) }}
   OTEL_EXPORTER_OTLP_ENDPOINT: {{ $otlpEndpoint | quote }}
   {{- else }}
