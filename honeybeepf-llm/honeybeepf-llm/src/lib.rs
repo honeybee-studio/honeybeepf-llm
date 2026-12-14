@@ -561,8 +561,6 @@ mod tests {
 
     use super::*;
 
-    /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
-    /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
     #[test]
     fn memlock_matters_only_before_5_11() {
         assert!(memlock_limits_maps(Some(KernelVersion::new(5, 10, 0))));
@@ -571,6 +569,8 @@ mod tests {
         assert!(!memlock_limits_maps(Some(KernelVersion::new(6, 8, 0))));
     }
 
+    /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
+    /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
     #[test]
     fn deny_dumps_makes_the_process_non_dumpable() -> std::io::Result<()> {
         const CHILD: &str = "HB_TEST_DENY_DUMPS_CHILD";
