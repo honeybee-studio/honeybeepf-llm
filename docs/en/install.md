@@ -37,7 +37,7 @@ The bundled Prometheus is the `honeybeepf-llm-prometheus-server` service (port 8
 
 ### See the cost per namespace
 
-A few minutes after the first calls (the agent exports every 60 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour:
+A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &

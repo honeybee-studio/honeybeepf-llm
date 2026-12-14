@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 95f56a0e54aa -->
+<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
 
 # Instalação { #install }
 
@@ -42,7 +42,7 @@ O Prometheus incluído é o Service `honeybeepf-llm-prometheus-server` (porta 80
 
 ### Ver o custo por namespace { #see-the-cost-per-namespace }
 
-Alguns minutos depois das primeiras chamadas (o agente exporta a cada 60 segundos e o Prometheus coleta a cada minuto), consulte no Prometheus incluído o custo estimado em USD por namespace chamador na última hora:
+Alguns minutos depois das primeiras chamadas (o agente exporta a cada 30 segundos e o Prometheus coleta a cada minuto), consulte no Prometheus incluído o custo estimado em USD por namespace chamador na última hora:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
