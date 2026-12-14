@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54e15323a4a6 -->
+<!-- translated from docs/en/install.md, git blob 95f56a0e54aa -->
 
 # 설치 { #install }
 
@@ -60,11 +60,13 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reuse-values \
+helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
 ```
+
+`--reset-then-reuse-values`(Helm 3.14 이상)는 전에 설정한 값은 유지하고 나머지는 지금 설치하는 차트에서 가져오므로, 새 차트는 자기 이미지를 실행합니다. `--reuse-values`를 쓰면 이전 차트의 이미지 다이제스트가 그대로 남습니다.
 
 `https://` 엔드포인트는 `caSecret`이 설정되어 있으면 그 CA로, 아니면 시스템 루트 인증서로 검증합니다. `host:port`와 `http://`는 평문으로 유지됩니다.
 

@@ -14,6 +14,6 @@ target_workload_name. Dashboards: https://github.com/honeybee-studio/honeybeepf-
 
 output.otlp.endpoint is empty, so metrics are not exported. Point it at an OpenTelemetry Collector (OTLP gRPC):
   helm upgrade {{ .Release.Name }} oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm -n {{ .Release.Namespace }} \
-    --reuse-values --set output.otlp.endpoint=<host:port>
+    --version {{ .Chart.Version }} --reset-then-reuse-values --set output.otlp.endpoint=<host:port>
 {{- end }}
 {{- end }}

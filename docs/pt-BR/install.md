@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54e15323a4a6 -->
+<!-- translated from docs/en/install.md, git blob 95f56a0e54aa -->
 
 # Instalação { #install }
 
@@ -60,11 +60,13 @@ Para enviar métricas a um coletor fora do cluster, use TLS e, se o coletor exig
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reuse-values \
+helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
 ```
+
+`--reset-then-reuse-values` (Helm 3.14 ou posterior) mantém os valores que você definiu antes e pega todo o resto do chart que você instala agora, então um chart mais novo roda a própria imagem; `--reuse-values` manteria o digest de imagem do chart anterior.
 
 Um endpoint `https://` é validado com a CA definida em `caSecret` ou, se ela não existir, com as CAs raiz do sistema; `host:port` e `http://` continuam sem criptografia.
 
