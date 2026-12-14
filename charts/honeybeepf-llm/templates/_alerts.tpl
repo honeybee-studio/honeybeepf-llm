@@ -79,7 +79,7 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
       severity: warning
     annotations:
       summary: {{`"LLM calls in {{ $labels.target_namespace }} are being seen but not recorded"`}}
-      description: {{`"{{ $value | humanizePercentage }} of the LLM calls seen from {{ $labels.target_namespace }} in the last 15 minutes could not be recorded; llm_responses_unparsed_total has the reasons."`}}
+      description: {{`"{{ $value | humanizePercentage }} of the LLM calls seen from {{ $labels.target_namespace }} in the last 15 minutes could not be recorded; honeybeepf_llm_responses_unparsed_total has the reasons."`}}
   - alert: LLMTokensUnpriced
     expr: sum by (target_namespace, reason) (increase(honeybeepf_llm_unpriced_tokens_total[1h])) > 0
     for: 30m
