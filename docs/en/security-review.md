@@ -92,6 +92,7 @@ CI loads and attaches the agent with exactly these capabilities on every kernel 
 | host `/sys/fs/cgroup`, read-only at `/host/sys/fs/cgroup` | pod attribution and the plaintext attach point |
 | `/sys/kernel/tracing`, `/sys/kernel/debug`, read-only | tracefs |
 | prices ConfigMap, read-only | only when `builtinProbes.llm.prices` is set |
+| synced prices ConfigMap, read-only | only when `builtinProbes.llm.priceSync.enabled` |
 
 No host path is mounted writable.
 
@@ -104,7 +105,7 @@ No host path is mounted writable.
 | `services` | get, list, watch | resolve plaintext providers' hosts | only with a `plaintext` provider |
 | `discovery.k8s.io/endpointslices` | get, list, watch | resolve those Services to pod IPs | only with a `plaintext` provider |
 
-No write verbs and no Secrets. The role is cluster-wide: the agent watches only its own node's pods, but the token can read every pod spec in the cluster, including literal environment values. `watch` on services and endpointslices is granted but unused.
+No write verbs and no Secrets. With `builtinProbes.llm.priceSync.enabled`, a separate ServiceAccount runs the price sync CronJob, non-root and with no capabilities; its Role can get and patch one ConfigMap, the synced price table, and nothing else. The agent's role is cluster-wide: the agent watches only its own node's pods, but the token can read every pod spec in the cluster, including literal environment values. `watch` on services and endpointslices is granted but unused.
 
 !!! danger "If the agent is compromised"
     These capabilities with uid 0 and `hostPID` amount to root on the node. `SYS_ADMIN` allows BPF programs that read or write any process's memory, and `SYS_PTRACE` with `hostPID` reaches every process's `/proc/<pid>/root`, including the host's own and filesystems that are not read-only. The agent's programs only read, but the boundary is the agent binary and image, not the kernel.
