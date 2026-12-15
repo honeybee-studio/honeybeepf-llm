@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob c1d934698d85 -->
+<!-- translated from docs/en/troubleshooting.md, git blob 4ed185d05389 -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -55,7 +55,7 @@ sum by (model, reason) (increase(honeybeepf_llm_unpriced_tokens_total[1d]))
 ## Prometheus에 메트릭이 없음 { #no-metrics-in-prometheus }
 
 - `output.otlp.endpoint`는 기본값이 비어 있으며, 이때 에이전트는 호출을 로그에만 기록합니다. [설치](install.md)에서처럼 Collector 주소로 설정하세요.
-- `https://` 엔드포인트는 `output.otlp.caSecret`의 CA로, 없으면 시스템 루트 인증서로 검증합니다. 사설 CA라면 [클러스터 외부의 Collector](install.md#a-collector-outside-the-cluster)에서처럼 Secret을 만드세요.
+- `https://` 엔드포인트는 `output.otlp.caSecret`의 CA로, 없으면 시스템 루트 인증서로 검증합니다. 사설 CA라면 [클러스터 외부의 Collector](install.md#a-collector-outside-the-cluster)에서처럼 Secret을 만드세요. `host:port`나 `http://` 엔드포인트에 `caSecret`을 주면 차트가 설치를 거부합니다. 그대로 두면 CA는 쓰이지 않고 평문으로 보내기 때문입니다.
 - Prometheus의 메트릭 이름에는 `honeybeepf_` 접두사가 붙습니다. `llm_tokens_total`이 아니라 `honeybeepf_llm_tokens_total`입니다.
 
 ## 지출이 두 번 집계됨 { #spend-is-counted-twice }
