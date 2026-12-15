@@ -41,10 +41,14 @@ pub struct ModalityConfig {
     /// OpenAI: object holding the cached input's `audio_tokens`/`image_tokens` (Realtime
     /// `input_token_details.cached_tokens_details`).
     pub cache_read_details: Option<String>,
-    /// Gemini: array of `{modality, tokenCount}` for input (e.g. `promptTokensDetails`).
+    /// Gemini: array of `{modality, tokenCount}` for input (e.g. `promptTokensDetails`), or of `{modality, tokens}`
+    /// (Interactions `input_tokens_by_modality`).
     pub input_array: Option<String>,
-    /// Gemini: array of `{modality, tokenCount}` for output (e.g. `candidatesTokensDetails`).
+    /// Gemini: array of `{modality, tokenCount}` for output (e.g. `candidatesTokensDetails`), or of
+    /// `{modality, tokens}` (Interactions `output_tokens_by_modality`).
     pub output_array: Option<String>,
+    /// Gemini: array of `{modality, tokens}` for the cached input (Interactions `cached_tokens_by_modality`).
+    pub cache_read_array: Option<String>,
 }
 
 /// Where the prompt, completion and reasoning counts are, and how they add up
@@ -166,6 +170,7 @@ struct FlatResponseConfig {
     cache_read_modality_details: Option<String>,
     input_modality_array: Option<String>,
     output_modality_array: Option<String>,
+    cache_read_modality_array: Option<String>,
     required_root_field: Option<String>,
 }
 
@@ -206,6 +211,7 @@ impl From<FlatResponseConfig> for ResponseConfig {
                 cache_read_details: flat.cache_read_modality_details,
                 input_array: flat.input_modality_array,
                 output_array: flat.output_modality_array,
+                cache_read_array: flat.cache_read_modality_array,
             },
         }
     }

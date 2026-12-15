@@ -135,8 +135,12 @@ impl ConfigurableProvider {
                 &modalities.output_array,
             )
             .clamped_to(tokens.completion),
-            cache_read_modalities: read_modalities(usage, &modalities.cache_read_details, &None)
-                .clamped_to(cache.read.unwrap_or(0)),
+            cache_read_modalities: read_modalities(
+                usage,
+                &modalities.cache_read_details,
+                &modalities.cache_read_array,
+            )
+            .clamped_to(cache.read.unwrap_or(0)),
             thoughts_tokens: tokens.thoughts,
             cache_read_tokens: cache.read,
             cache_write_tokens: cache.write,
@@ -240,8 +244,9 @@ fn read_cache(config: &CacheConfig, usage: &Value) -> Cache {
     }
 }
 
-/// Non-text modality tokens for one direction, from an OpenAI `*_tokens_details` object or a Gemini
-/// `{modality, tokenCount}` array; TEXT, DOCUMENT and unknown modalities fall into text (the remainder).
+/// Non-text modality tokens for one direction, from an OpenAI `*_tokens_details` object or a Gemini array of
+/// `{modality, tokenCount}` (generateContent) or `{modality, tokens}` (Interactions, lowercase modality); TEXT,
+/// DOCUMENT and unknown modalities fall into text (the remainder).
 fn read_modalities(
     usage: &Value,
     details: &Option<String>,
@@ -258,13 +263,22 @@ fn read_modalities(
         .and_then(Value::as_array)
     {
         for el in arr {
-            let count = el.get("tokenCount").and_then(Value::as_u64).unwrap_or(0);
-            match el.get("modality").and_then(Value::as_str) {
-                Some("AUDIO") => modalities.audio = modalities.audio.saturating_add(count),
-                Some("IMAGE") => modalities.image = modalities.image.saturating_add(count),
-                Some("VIDEO") => modalities.video = modalities.video.saturating_add(count),
-                _ => {}
-            }
+            let count = el
+                .get("tokenCount")
+                .or_else(|| el.get("tokens"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let modality = el
+                .get("modality")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let slot = match modality.to_ascii_uppercase().as_str() {
+                "AUDIO" => &mut modalities.audio,
+                "IMAGE" => &mut modalities.image,
+                "VIDEO" => &mut modalities.video,
+                _ => continue,
+            };
+            *slot = slot.saturating_add(count);
         }
     }
     modalities
