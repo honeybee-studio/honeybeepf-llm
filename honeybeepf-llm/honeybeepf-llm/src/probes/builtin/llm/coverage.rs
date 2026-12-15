@@ -68,8 +68,10 @@ pub(super) fn spawn(
     });
 }
 
-/// Replace the counts with `now`, keeping a key seen before at 0, so a gone workload reads 0, not its last count.
+/// Replace the counts with `now`. A key that just went away reads 0 for one scan, so a gone workload's last
+/// value is 0, not its old count; a key already at 0 is dropped, so finished Jobs and bare pods add no lasting series.
 fn merge(out: &mut Coverage, now: Coverage) {
+    out.retain(|_, count| *count > 0);
     for count in out.values_mut() {
         *count = 0;
     }
@@ -215,6 +217,13 @@ mod tests {
             out,
             Coverage::from([(key("old", Tls::Go), 0), (key("api", Tls::Hooked), 3)])
         );
+    }
+
+    #[test]
+    fn a_zero_count_is_dropped_on_the_next_scan() {
+        let mut out = Coverage::from([(key("old", Tls::Go), 0), (key("api", Tls::Hooked), 3)]);
+        merge(&mut out, Coverage::from([(key("api", Tls::Hooked), 3)]));
+        assert_eq!(out, Coverage::from([(key("api", Tls::Hooked), 3)]));
     }
 
     #[test]
