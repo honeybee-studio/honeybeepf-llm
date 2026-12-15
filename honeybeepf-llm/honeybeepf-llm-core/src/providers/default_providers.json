@@ -242,6 +242,9 @@
         "thoughts_tokens": "total_thought_tokens",
         "completion_excludes_thoughts": true,
         "cache_read_tokens": "total_cached_tokens",
+        "input_modality_array": "input_tokens_by_modality",
+        "output_modality_array": "output_tokens_by_modality",
+        "cache_read_modality_array": "cached_tokens_by_modality",
         "required_field": "total_input_tokens",
         "model_path": "model"
       },
