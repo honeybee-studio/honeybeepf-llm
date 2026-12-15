@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob 141ce67052d3 -->
+<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
 
 <div class="hb-hero" markdown>
 
@@ -105,7 +105,7 @@ hide:
     ```bash
     git clone https://github.com/honeybee-studio/honeybeepf-llm.git && cd honeybeepf-llm
     examples/demo/demo.sh up
-    kubectl -n monitoring port-forward svc/grafana 3000:80
+    kubectl -n llm-demo port-forward svc/grafana 3000:80
     ```
 
     그런 다음 <http://localhost:3000>에서 "LLM Cost Observability" 대시보드를 엽니다.

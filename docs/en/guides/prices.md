@@ -29,7 +29,7 @@ builtinProbes:
 | a model it does not have | adds it |
 | `price_multiplier` on a provider | scales that provider's built-in prices (`0.8` = pay 80%), not the models you list; a provider with only a multiplier still needs `source`, `checked` and `models: {}` |
 
-With the built-in table `2026-12-11`, the example above gives (USD per million tokens, input / output / cache read):
+With the built-in table, the example above gives (USD per million tokens, input / output / cache read):
 
 | Model | Built-in | After | Why |
 |---|---|---|---|
@@ -48,7 +48,7 @@ gpt-realtime-mini: {input: 0.6, cache_read: 0.06, output: 2.4,
                     modalities: {audio: {input: 10, cache_read: 0.3, output: 20}, image: {input: 0.8}}}
 ```
 
-A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads, Gemini `*TokensDetails`).
+A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads, Gemini `*TokensDetails`, Gemini Interactions `*_tokens_by_modality`).
 
 ## When it applies
 
@@ -56,11 +56,31 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 - Turning `prices` on or off changes the DaemonSet, so that one upgrade restarts the pods.
 - Your table goes through the same checks as the built-in one. A rejected table is logged and the previous prices stay.
 - Outside the chart, point `LLM_PRICES_CONFIG_FILE` at the file. An inline `LLM_PRICES_CONFIG` is read at startup only.
+- `LLM_PRICES_SYNCED_FILE` can name a copy of the [published price table](../verify.md#price-table). When it passes the checks and is no older than the built-in table, it replaces the built-in table, and your prices still go over it; it is reread when it changes, like your file. Your prices still apply over it: a model you list keeps your price when the published one changes, and a `price_multiplier` scales the synced prices, so a model added later gets your discount too. If a newer table no longer has a provider you set a `price_multiplier` for, your file is rejected against it: at startup the agent prices with that table without your file, and while running it keeps the table it had; the log says which.
+
+## Keep the built-in table current
+
+Prices change between agent releases. With `priceSync` on, a CronJob takes each new [published price table](../verify.md#price-table) without an agent upgrade:
+
+```yaml
+builtinProbes:
+  llm:
+    priceSync:
+      enabled: true
+```
+
+- Every 6 hours (`schedule`), the CronJob pulls `ghcr.io/honeybee-studio/prices:latest`, checks the file's signature from the project's prices workflow on `main`, and writes it to the ConfigMap `<release>-honeybeepf-llm-prices-synced`. A failed pull or signature check leaves the last copy.
+- The agent reads that file as `LLM_PRICES_SYNCED_FILE` and takes it only if it passes the table checks and is no older than the built-in table. Your `prices` still apply over it, as above.
+- The CronJob's pods run as non-root with no capabilities, and their Role can get and patch only that ConfigMap. They need egress to `ghcr.io` and the Sigstore servers; the agent itself makes no request for prices.
+- The first copy arrives at the first scheduled run. To take it now: `kubectl create job --from=cronjob/<release>-honeybeepf-llm-prices-synced price-sync-now`.
+- `table` can point at a mirror of the artifact, since the signature travels with the file; `images` pins the oras, cosign and kubectl images by digest.
+- To take new prices only when you choose, set `table` to one version tag, such as `ghcr.io/honeybee-studio/prices:2026-12-14.949ca187`. The CronJob still checks its signature, and `latest` can no longer move the table forward or back.
+- Turning `priceSync` on or off changes the DaemonSet, so that one upgrade restarts the pods.
 
 ## Check it
 
 - The agent log names what changed, in the `prices_loaded` audit event: `replaced="gpt-5" added="my-vllm-llama"` ([logs](logs.md)).
-- `price_table_version` on the cost metrics becomes `<built-in version>+custom-<hash>`, so a price change shows as a new series.
+- `price_table_version` on the cost metrics becomes `<built-in version>+custom-<hash>`, so a price change shows as a new series. The built-in version is the newest `checked` date in the built-in table and a hash of its contents (`2026-12-14.3f9a1c2e`), so two tables of the same day still differ; `version` in a table file is optional.
 - Models that had no price should stop counting as unpriced:
 
 ```promql

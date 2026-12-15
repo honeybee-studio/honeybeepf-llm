@@ -21,7 +21,13 @@ use std::{
 use anyhow::Result;
 use aya::{Ebpf, EbpfLoader, util::KernelVersion};
 use log::{debug, info, warn};
-use tokio::{signal, time::Instant};
+use tokio::{
+    signal::{
+        self,
+        unix::{Signal, SignalKind},
+    },
+    time::Instant,
+};
 
 use crate::settings::Settings;
 
@@ -229,14 +235,16 @@ impl HoneyBeeEngine {
         self.attach_probes()?;
         health::spawn_writer();
 
+        // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
+        let mut term = signal::unix::signal(SignalKind::terminate())?;
         // Start dynamic probe discovery if any dynamic probes are enabled
         if self.dynamic_probes.is_empty() {
             info!("Monitoring active. Press Ctrl-C to exit.");
-            signal::ctrl_c().await?;
+            info!("{} received", stop_signal(&mut term).await);
         } else {
             let exec_watch = setup_exec_watch(&mut self.bpf)?;
             let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
-            self.run_discovery(exec_watch, lib_watch).await?;
+            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         }
 
         info!("Exiting...");
@@ -248,6 +256,7 @@ impl HoneyBeeEngine {
         &mut self,
         (queue, notify): (ExecPidQueue, ExecNotify),
         (lib_queue, lib_notify, mut lib_seen): (LibOpenQueue, ExecNotify, LibOpenSeen),
+        term: &mut Signal,
     ) -> Result<()> {
         const BATCH_WAIT_MS: u64 = 50;
 
@@ -266,7 +275,10 @@ impl HoneyBeeEngine {
         let mut rescan = RescanGate::default();
         loop {
             tokio::select! {
-                _ = signal::ctrl_c() => break,
+                sig = stop_signal(term) => {
+                    info!("{sig} received: flushing metrics");
+                    break;
+                }
                 _ = tick.tick() => {
                     beat.beat();
                     ticks = ticks.wrapping_add(1);
@@ -422,8 +434,6 @@ impl RescanGate {
     }
 }
 
-/// The agent's PID namespace (st_dev, st_ino) when it is not the root one: on a node in a container (kind, k3d,
-/// minikube), the kernel's PIDs differ from the ones this /proc shows.
 /// The namespaces recording is limited to; never outside a Kubernetes build, which knows no pods.
 #[cfg(not(feature = "k8s"))]
 fn scope_namespaces(settings: &Settings) -> Option<Vec<String>> {
@@ -480,6 +490,8 @@ fn scope_of(
     ))
 }
 
+/// The agent's PID namespace (st_dev, st_ino) when it is not the root one: on a node in a container (kind, k3d,
+/// minikube), the kernel's PIDs differ from the ones this /proc shows.
 fn nested_pidns() -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let ns = std::fs::metadata("/proc/self/ns/pid").ok()?;
@@ -529,13 +541,20 @@ fn node_name(
         .filter(|n| !n.is_empty())
 }
 
+/// Waits for Ctrl-C or SIGTERM, which Kubernetes and systemd send to stop the agent; returns the signal's name.
+async fn stop_signal(term: &mut Signal) -> &'static str {
+    tokio::select! {
+        _ = signal::ctrl_c() => "SIGINT",
+        _ = term.recv() => "SIGTERM",
+    }
+}
+
 /// Whether the verifier accepts a tail call in a program with bpf-to-bpf calls (x86-64 since 5.10, every JIT since 6.0).
 fn tail_call_allowed(kernel: KernelVersion) -> bool {
     kernel >= KernelVersion::new(6, 0, 0)
         || cfg!(target_arch = "x86_64") && kernel >= KernelVersion::new(5, 10, 0)
 }
 
-/// The startup line naming the experimental features that are on, by their chart names; none when all are off.
 /// The executable names the AEAD scan takes (empty: any), or None when it is off. The scan runs on the
 /// executables the executable probes look at, so it stays off without them.
 fn aead_scan(on: bool, executables: bool, names: &Option<Vec<String>>) -> Option<Vec<String>> {
@@ -545,6 +564,7 @@ fn aead_scan(on: bool, executables: bool, names: &Option<Vec<String>>) -> Option
     (on && executables).then(|| names.clone().unwrap_or_default())
 }
 
+/// The startup line naming the experimental features that are on, by their chart names; none when all are off.
 fn experimental_on(detect_by_shape: bool, aead: bool) -> Option<String> {
     let on: Vec<&str> = [("detectByShape", detect_by_shape), ("aead", aead)]
         .into_iter()
@@ -559,8 +579,18 @@ mod tests {
 
     use super::*;
 
-    /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
-    /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
+    #[tokio::test]
+    async fn sigterm_stops_the_wait_instead_of_killing_the_agent() -> std::io::Result<()> {
+        let mut term = signal::unix::signal(SignalKind::terminate())?;
+        let pid = std::process::id().to_string();
+        std::process::Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()?;
+        let sig = tokio::time::timeout(Duration::from_secs(5), stop_signal(&mut term)).await;
+        assert_eq!(sig.ok(), Some("SIGTERM"));
+        Ok(())
+    }
+
     #[cfg(feature = "k8s")]
     #[test]
     fn a_pod_takes_its_node_name_only_from_k8s_node_name() {
@@ -574,6 +604,8 @@ mod tests {
         assert_eq!(node_name(None, false, host).as_deref(), Some("pod-or-host"));
     }
 
+    /// The agent is non-dumpable once started. Checked in a child of this test binary, so the other tests
+    /// keep a dumpable process (a non-dumpable one cannot open some of its own /proc files as non-root).
     #[test]
     fn deny_dumps_makes_the_process_non_dumpable() -> std::io::Result<()> {
         const CHILD: &str = "HB_TEST_DENY_DUMPS_CHILD";
@@ -689,7 +721,6 @@ mod tests {
                 llm: Some(true),
                 ..Default::default()
             },
-            ..Default::default()
         };
         let engine =
             HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads");

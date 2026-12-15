@@ -7,9 +7,8 @@ It installs, in this order:
 
 | Namespace | What | From |
 |---|---|---|
-| `llm-demo` | mock provider answering OpenAI, Anthropic and Gemini calls over TLS with fixed usage | `mock.py` on `python:3.12-slim` |
+| `llm-demo` | mock provider answering OpenAI, Anthropic and Gemini calls over TLS with fixed usage, and Grafana with the LLM Cost Observability dashboard | `mock.py` on `python:3.12-slim`, the `grafana/grafana` chart and `docs/grafana/honeybeepf-cost.json` |
 | `honeybeepf` | the agent, a Prometheus and an OpenTelemetry Collector | the release chart, and the bundled charts in `charts/` |
-| `monitoring` | Grafana with the LLM Cost Observability dashboard | the `grafana/grafana` chart and `docs/grafana/honeybeepf-cost.json` |
 | `team-a`, `team-b`, `team-c` | LLM clients: Python (OpenAI, Anthropic, with cache hits and a server-side fallback) and the official Node.js image (Gemini) | `client.py`, `client.mjs` |
 
 The clients resolve `api.openai.com`, `api.anthropic.com` and `generativelanguage.googleapis.com` to the mock
@@ -23,7 +22,7 @@ Requires a Kubernetes cluster (kind, k3d, minikube, k3s or a cloud cluster), `ku
 ```bash
 examples/demo/demo.sh up
 kubectl -n honeybeepf logs ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
-kubectl -n monitoring port-forward svc/grafana 3000:80
+kubectl -n llm-demo port-forward svc/grafana 3000:80
 ```
 
 Open <http://localhost:3000> and the "LLM Cost Observability" dashboard. Calls show in the agent log within

@@ -37,7 +37,7 @@ The bundled Prometheus is the `honeybeepf-llm-prometheus-server` service (port 8
 
 ### See the cost per namespace
 
-A few minutes after the first calls (the agent exports every 60 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour:
+A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
@@ -55,11 +55,13 @@ To send metrics to a collector outside the cluster, use TLS and, if the collecto
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reuse-values \
+helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
 ```
+
+`--reset-then-reuse-values` (Helm 3.14 or later) keeps the values you set before and takes everything else from the chart you install now, so a newer chart runs its own image; `--reuse-values` would keep the previous chart's image digest.
 
 An `https://` endpoint is verified against the CA in `caSecret` if set, else the system roots; `host:port` and `http://` stay plaintext.
 

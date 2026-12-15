@@ -1,0 +1,143 @@
+{{- with .Values.builtinProbes.llm.priceSync }}
+{{- if .enabled }}
+{{- $name := printf "%s-prices-synced" (include "honeybeepf-llm.fullname" $) }}
+# The synced table. The chart writes no data, so a helm upgrade keeps the last copy the CronJob wrote.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "honeybeepf-llm.labels" $ | nindent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "honeybeepf-llm.labels" $ | nindent 4 }}
+automountServiceAccountToken: false
+---
+# The sync can change this one ConfigMap and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "honeybeepf-llm.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ $name | quote }}]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "honeybeepf-llm.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace }}
+---
+# Pull the table, check the signature of the exact file pulled, then write it. A failed step leaves the last copy.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "honeybeepf-llm.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ .schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          # Not the agent's selector labels, so nothing that selects the agent's pods picks these up.
+          labels:
+            app.kubernetes.io/instance: {{ $.Release.Name }}
+            app.kubernetes.io/component: price-sync
+        spec:
+          serviceAccountName: {{ $name }}
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: pull
+              image: {{ .images.oras | quote }}
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  oras pull "$TABLE" -o /work
+                  printf '{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"%s"},"binaryData":{"prices.json":"%s"}}' \
+                    "$NAME" "$(base64 -w0 /work/prices.json)" > /work/configmap.json
+              env:
+                - name: TABLE
+                  value: {{ .table | quote }}
+                - name: NAME
+                  value: {{ $name }}
+                - name: HOME
+                  value: /work
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+            - name: verify
+              image: {{ .images.cosign | quote }}
+              args:
+                - verify-blob
+                - /work/prices.json
+                - --bundle=/work/prices.json.sigstore.json
+                - --certificate-identity=https://github.com/honeybee-studio/honeybeepf-llm/.github/workflows/prices.yml@refs/heads/main
+                - --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+              env:
+                - name: HOME
+                  value: /work
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+          containers:
+            - name: write
+              image: {{ .images.kubectl | quote }}
+              args: ["apply", "--server-side", "--field-manager=honeybeepf-llm-price-sync", "-f", "/work/configmap.json"]
+              env:
+                - name: HOME
+                  value: /work
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+          volumes:
+            - name: work
+              emptyDir:
+                sizeLimit: 32Mi
+{{- end }}
+{{- end }}

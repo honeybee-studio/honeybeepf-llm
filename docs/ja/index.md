@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-<!-- translated from docs/en/index.md, git blob 141ce67052d3 -->
+<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
 
 <div class="hb-hero" markdown>
 
@@ -106,7 +106,7 @@ Namespace、Pod、モデルごとのトークン数と金額を Prometheus で�
     ```bash
     git clone https://github.com/honeybee-studio/honeybeepf-llm.git && cd honeybeepf-llm
     examples/demo/demo.sh up
-    kubectl -n monitoring port-forward svc/grafana 3000:80
+    kubectl -n llm-demo port-forward svc/grafana 3000:80
     ```
 
     その後、<http://localhost:3000> で「LLM Cost Observability」ダッシュボードを開きます。

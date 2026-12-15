@@ -1,0 +1,94 @@
+name: Prices
+
+# Publishes the built-in price table as a signed OCI artifact whenever it changes on main, so a cluster can take
+# new prices without an agent release (#447). The tag is the version the agent gives the same file.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'honeybeepf-llm/honeybeepf-llm-core/src/prices.json'
+      - '.github/workflows/prices.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prices
+  cancel-in-progress: false
+
+env:
+  REPO: ghcr.io/honeybee-studio/prices
+  TABLE: honeybeepf-llm/honeybeepf-llm-core/src/prices.json
+
+jobs:
+  # Building runs crates' build scripts, so it gets no signing token; the publish job signs its own checkout of
+  # the same commit and takes only the version string from here (as binaries.yml splits build and sign).
+  check:
+    name: Check the table
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.table.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      # The agent's own loader checks the table and derives its version, so a table it would reject is never published.
+      - name: Check the table and derive its version
+        id: table
+        working-directory: honeybeepf-llm
+        run: |
+          version=$(cargo run --locked -q -p honeybeepf-llm-core --example price_version -- "../$TABLE")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish the price table
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      # Keyless cosign signing: the job's OIDC token is the signing identity.
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install oras
+        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # The file also carries its own signature bundle, so a puller can check the exact bytes it got (verify-blob)
+      # without a second lookup of the tag, which may have moved.
+      - name: Sign the file, push, tag latest and sign the artifact
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9a-f]{8}$ ]] || { echo "::error::bad version: $VERSION"; exit 1; }
+          cp "$TABLE" prices.json
+          cosign sign-blob --yes --bundle prices.json.sigstore.json prices.json
+          oras push "$REPO:$VERSION" prices.json:application/json \
+            prices.json.sigstore.json:application/vnd.dev.sigstore.bundle.v0.3+json \
+            --artifact-type application/vnd.honeybeepf.prices.v1+json \
+            --annotation "org.opencontainers.image.source=https://github.com/honeybee-studio/honeybeepf-llm" \
+            2>&1 | tee push.log
+          digest=$(sed -n 's/^Digest: //p' push.log)
+          test -n "$digest"
+          oras tag "$REPO@$digest" latest
+          cosign sign --yes "$REPO@$digest"

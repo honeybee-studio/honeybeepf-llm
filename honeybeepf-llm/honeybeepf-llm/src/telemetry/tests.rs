@@ -1,4 +1,4 @@
-use super::prices::reload_prices;
+use super::prices::{PriceInputs, base_table, load_prices, load_prices_over, reload_prices};
 use super::*;
 use opentelemetry::metrics::MeterProvider;
 use opentelemetry_sdk::error::OTelSdkResult;
@@ -787,11 +787,10 @@ fn llm_cost_is_priced_per_call_and_unknown_models_stay_unpriced() -> Result<()> 
             (kind("output"), 8_000_000.0)
         ]
     );
-    assert!(
-        cost.data_points.iter().all(|p| {
-            label(&p.attributes, "price_table_version").as_deref() == Some("2026-12-11")
-        })
-    );
+    assert!(cost.data_points.iter().all(|p| {
+        label(&p.attributes, "price_table_version").as_deref()
+            == Some(PriceTable::builtin().expect("built-in table").version())
+    }));
     let unpriced = rm
         .sum_u64("llm_unpriced_tokens_total")
         .context("llm_unpriced_tokens_total not collected")?;
@@ -995,6 +994,10 @@ fn price_file_swaps_the_table_only_for_new_contents_that_pass_the_checks() -> Re
     assert_eq!(file.changed(), None, "no file yet");
     dir.publish(vllm_prices("1"))?;
     let prices = ArcSwapOption::from_pointee(load_prices(file.changed()));
+    let mut files = PriceInputs {
+        custom: Some(file),
+        ..PriceInputs::default()
+    };
     let input_usd = |p: &ArcSwapOption<Prices>| {
         let cost = p.load().as_deref().map(|p| p.table.cost(&vllm_call()));
         cost.and_then(Result::ok).map(|c| c.input)
@@ -1010,18 +1013,18 @@ fn price_file_swaps_the_table_only_for_new_contents_that_pass_the_checks() -> Re
         (vllm_prices("1"), "back to the loaded contents"),
     ] {
         dir.publish(contents)?;
-        reload_prices(&prices, &mut file);
+        reload_prices(&prices, &mut files);
         assert!(kept(&prices), "{why}");
     }
     dir.publish(b"{\"version\": \"\xff\"}")?;
-    reload_prices(&prices, &mut file);
+    reload_prices(&prices, &mut files);
     assert!(kept(&prices), "not UTF-8");
     std::fs::remove_file(dir.root.join("..data"))?;
-    reload_prices(&prices, &mut file);
+    reload_prices(&prices, &mut files);
     assert!(kept(&prices), "file removed");
 
     dir.publish(vllm_prices("2"))?;
-    reload_prices(&prices, &mut file);
+    reload_prices(&prices, &mut files);
     assert_eq!(input_usd(&prices), Some(2.0));
     let version =
         |p: &ArcSwapOption<Prices>| p.load().as_deref().map(|p| p.table.version().to_string());
@@ -1035,12 +1038,16 @@ fn price_file_rejected_at_startup_is_loaded_once_fixed() -> Result<()> {
     dir.publish(vllm_prices("-1"))?;
     let mut file = PriceFile::new(dir.path());
     let prices = ArcSwapOption::from_pointee(load_prices(file.changed()));
+    let mut files = PriceInputs {
+        custom: Some(file),
+        ..PriceInputs::default()
+    };
     let builtin = load_prices(None).context("built-in table loads")?;
     let builtin = builtin.table.version();
     let version =
         |p: &ArcSwapOption<Prices>| p.load().as_deref().map(|p| p.table.version().to_string());
     assert_eq!(version(&prices).as_deref(), Some(builtin));
-    reload_prices(&prices, &mut file);
+    reload_prices(&prices, &mut files);
     assert_eq!(
         version(&prices).as_deref(),
         Some(builtin),
@@ -1048,7 +1055,7 @@ fn price_file_rejected_at_startup_is_loaded_once_fixed() -> Result<()> {
     );
 
     dir.publish(vllm_prices("1"))?;
-    reload_prices(&prices, &mut file);
+    reload_prices(&prices, &mut files);
     let custom = format!("{builtin}+custom-");
     assert!(version(&prices).is_some_and(|v| v.starts_with(&custom)));
     Ok(())
@@ -1064,9 +1071,13 @@ fn llm_cost_after_a_reload_has_the_new_price_and_version() -> Result<()> {
     dir.publish(vllm_prices("1"))?;
     let mut file = PriceFile::new(dir.path());
     let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(file.changed()));
+    let mut files = PriceInputs {
+        custom: Some(file),
+        ..PriceInputs::default()
+    };
     metrics.record_llm(&vllm_call(), 1.0, false, Transport::Tls, vec![]);
     dir.publish(vllm_prices("3"))?;
-    reload_prices(&metrics.prices, &mut file);
+    reload_prices(&metrics.prices, &mut files);
     metrics.record_llm(&vllm_call(), 1.0, false, Transport::Tls, vec![]);
 
     let rm = collect(&reader)?;
@@ -1319,4 +1330,64 @@ fn export_interval_is_the_variable_in_milliseconds_or_30_seconds() {
     for bad in ["0", "15s", "-5"] {
         assert_eq!(export_interval(Some(bad)), Duration::from_secs(30), "{bad}");
     }
+}
+
+/// The built-in table with each provider checked on `day`, as a later or earlier published table would be.
+fn table_checked_on(day: &str) -> Result<String> {
+    let mut json = include_str!("../../../honeybeepf-llm-core/src/prices.json").to_string();
+    for s in PriceTable::builtin()?.sources() {
+        json = json.replace(
+            &format!("\"checked\": \"{}\"", s.checked),
+            &format!("\"checked\": \"{day}\""),
+        );
+    }
+    Ok(json)
+}
+
+#[test]
+fn a_synced_table_replaces_the_built_in_one_only_when_valid_and_not_older() -> Result<()> {
+    let builtin = PriceTable::builtin()?;
+    let version = |synced: Option<&str>| base_table(synced).map(|t| t.version().to_string());
+    assert!(version(Some(&table_checked_on("2099-01-01")?))?.starts_with("2099-01-01."));
+    assert_eq!(
+        version(Some(&table_checked_on("2000-01-01")?))?,
+        builtin.version()
+    );
+    assert_eq!(version(Some("{"))?, builtin.version());
+    assert_eq!(version(None)?, builtin.version());
+    Ok(())
+}
+
+#[test]
+fn a_synced_table_change_reloads_with_the_users_prices_over_it() -> Result<()> {
+    let mut synced_dir = ConfigMapDir::new("synced")?;
+    let mut custom_dir = ConfigMapDir::new("over-synced")?;
+    custom_dir.publish(vllm_prices("1"))?;
+    let mut files = PriceInputs {
+        synced: Some(PriceFile::new(synced_dir.path())),
+        custom: Some(PriceFile::new(custom_dir.path())),
+    };
+    let custom = files
+        .custom
+        .as_mut()
+        .and_then(PriceFile::changed)
+        .map(str::to_owned);
+    let prices = ArcSwapOption::from_pointee(load_prices_over(None, custom.as_deref()));
+    let version =
+        |p: &ArcSwapOption<Prices>| p.load().as_deref().map(|p| p.table.version().to_string());
+    let builtin = PriceTable::builtin()?.version().to_string();
+    assert!(version(&prices).is_some_and(|v| v.starts_with(&format!("{builtin}+custom-"))));
+
+    synced_dir.publish(table_checked_on("2099-01-01")?)?;
+    reload_prices(&prices, &mut files);
+    assert!(
+        version(&prices).is_some_and(|v| v.starts_with("2099-01-01.") && v.contains("+custom-"))
+    );
+    let input = prices.load().as_deref().map(|p| p.table.cost(&vllm_call()));
+    assert_eq!(
+        input.and_then(Result::ok).map(|c| c.input),
+        Some(1.0),
+        "the user's price still applies"
+    );
+    Ok(())
 }

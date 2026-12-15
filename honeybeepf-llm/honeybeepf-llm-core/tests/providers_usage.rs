@@ -1240,6 +1240,38 @@ fn test_gemini_interactions_non_streaming_parses_usage() {
     assert_eq!(usage.model, Some("gemini-3.6-flash".to_string()));
 }
 
+// Interactions splits usage by modality in `*_tokens_by_modality` arrays of lowercase `{modality, tokens}`.
+#[test]
+fn test_gemini_interactions_splits_modalities_from_by_modality_arrays() {
+    let provider = default_provider("generativelanguage.googleapis.com", "/v1beta/interactions");
+    let response = json!({
+        "model": "gemini-3-flash-preview",
+        "usage": {
+            "total_input_tokens": 61000,
+            "input_tokens_by_modality": [
+                {"modality": "text", "tokens": 1000}, {"modality": "audio", "tokens": 60000}],
+            "total_cached_tokens": 500,
+            "cached_tokens_by_modality": [{"modality": "audio", "tokens": 500}],
+            "total_output_tokens": 1220,
+            "output_tokens_by_modality": [
+                {"modality": "text", "tokens": 100}, {"modality": "image", "tokens": 1120}],
+            "total_tokens": 62220
+        }
+    });
+
+    let u = provider.parse_usage(&response).unwrap();
+    assert_eq!(u.input_modalities, audio(60000));
+    assert_eq!(u.cache_read_modalities, audio(500));
+    assert_eq!(
+        u.output_modalities,
+        ModalityTokens {
+            image: 1120,
+            ..Default::default()
+        }
+    );
+    assert_eq!((u.prompt_tokens, u.completion_tokens), (61000, 1220));
+}
+
 // Gemini Decisions API: the Interactions usage object with no output tokens and no model in the body.
 #[test]
 fn test_gemini_decisions_counts_input_tokens_only() {

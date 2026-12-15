@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54e15323a4a6 -->
+<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
 
 # Instalación { #install }
 
@@ -42,7 +42,7 @@ El Prometheus incluido es el Service `honeybeepf-llm-prometheus-server` (puerto 
 
 ### Ver el costo por espacio de nombres { #see-the-cost-per-namespace }
 
-Unos minutos después de las primeras llamadas (el agente exporta cada 60 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora:
+Unos minutos después de las primeras llamadas (el agente exporta cada 30 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
@@ -60,11 +60,13 @@ Para enviar métricas a un collector fuera del clúster, use TLS y, si el collec
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reuse-values \
+helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
 ```
+
+`--reset-then-reuse-values` (Helm 3.14 o posterior) conserva los valores que fijó antes y toma todo lo demás del chart que instala ahora, así que un chart más nuevo ejecuta su propia imagen; `--reuse-values` conservaría el digest de imagen del chart anterior.
 
 Un endpoint `https://` se verifica con la CA de `caSecret` si está definida y, si no, con los certificados raíz del sistema; `host:port` y `http://` no se cifran.
 

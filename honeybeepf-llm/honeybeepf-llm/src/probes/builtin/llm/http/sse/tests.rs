@@ -673,3 +673,24 @@ fn ends_stream_takes_a_finish_reason_only_with_a_value() {
         assert_eq!(ends_stream(line, marker), ends, "{line}");
     }
 }
+
+#[test]
+fn sse_fields_without_a_space_after_the_colon_are_read() {
+    // The space after `data:` and `event:` is optional in SSE; some servers (Spring, in-house gateways) omit it.
+    let openai = "data:{\"model\":\"gpt-4o\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":4}}\n\ndata:[DONE]\n\n";
+    let info = Http11Parser
+        .parse_response(&http11_sse(openai))
+        .expect("usage");
+    assert_eq!((info.prompt_tokens, info.completion_tokens), (11, 4));
+    let anthropic =
+        format!("{ANTHROPIC_SSE}event: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n")
+            .replace("data: ", "data:")
+            .replace("event: ", "event:");
+    let info = Http11Parser
+        .parse_response(&http11_sse(&anthropic))
+        .expect("usage");
+    assert_eq!((info.prompt_tokens, info.completion_tokens), (25, 15));
+    let mut cursor = SseCursor::default();
+    read_lines(&mut cursor, b"event:error\ndata:{\"type\":\"error\"}\n\n");
+    assert!(cursor.aborted);
+}

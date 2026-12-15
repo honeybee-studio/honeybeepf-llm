@@ -36,7 +36,6 @@ pub struct BuiltinProbes {
 #[derive(Debug, Deserialize, Clone, Default)]
 #[allow(unused)]
 pub struct Settings {
-    pub otel_exporter_otlp_endpoint: Option<String>,
     #[serde(default)]
     pub builtin_probes: BuiltinProbes,
 }
