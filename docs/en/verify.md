@@ -33,12 +33,12 @@ cosign verify-blob $NAME --bundle $NAME.sigstore.json \
 
 ## Price table
 
-When the built-in price table changes on `main`, the prices workflow publishes it as `ghcr.io/honeybee-studio/prices`, tagged with the version the agent gives that table (`<newest checked date>.<hash>`) and `latest`, with no agent release. It is signed by that workflow on `main`:
+When the built-in price table changes on `main`, the prices workflow publishes it as `ghcr.io/honeybee-studio/prices`, tagged with the version the agent gives that table (`<newest checked date>.<hash>`) and `latest`, with no agent release. That workflow on `main` signs the artifact, and the file itself with a signature bundle next to it, so the file you pulled can be checked as it is:
 
 ```bash
-cosign verify ghcr.io/honeybee-studio/prices:latest \
+oras pull ghcr.io/honeybee-studio/prices:latest   # writes prices.json and prices.json.sigstore.json
+cosign verify-blob prices.json --bundle prices.json.sigstore.json \
   --certificate-identity "$WORKFLOWS/prices.yml@refs/heads/main" --certificate-oidc-issuer "$ISSUER"
-oras pull ghcr.io/honeybee-studio/prices:latest   # writes prices.json
 ```
 
 The [security review](security-review.md#7-supply-chain) covers the rest of the supply chain: pinned actions, the dependency audit and how binary files in the repository are checked.

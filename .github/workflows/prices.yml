@@ -59,12 +59,16 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Push, tag latest and sign
+      # The file also carries its own signature bundle, so a puller can check the exact bytes it got (verify-blob)
+      # without a second lookup of the tag, which may have moved.
+      - name: Sign the file, push, tag latest and sign the artifact
         env:
           VERSION: ${{ steps.table.outputs.version }}
         run: |
           cp "$TABLE" prices.json
+          cosign sign-blob --yes --bundle prices.json.sigstore.json prices.json
           oras push "$REPO:$VERSION" prices.json:application/json \
+            prices.json.sigstore.json:application/vnd.dev.sigstore.bundle.v0.3+json \
             --artifact-type application/vnd.honeybeepf.prices.v1+json \
             --annotation "org.opencontainers.image.source=https://github.com/honeybee-studio/honeybeepf-llm" \
             2>&1 | tee push.log
