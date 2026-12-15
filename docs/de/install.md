@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54e15323a4a6 -->
+<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
 
 # Installation { #install }
 
@@ -42,7 +42,7 @@ Das mitgelieferte Prometheus ist der Service `honeybeepf-llm-prometheus-server` 
 
 ### Kosten pro Namespace ansehen { #see-the-cost-per-namespace }
 
-Einige Minuten nach den ersten Aufrufen (der Agent exportiert alle 60 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde:
+Einige Minuten nach den ersten Aufrufen (der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
@@ -60,11 +60,13 @@ Um Metriken an einen Collector außerhalb des Clusters zu senden, verwenden Sie 
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reuse-values \
+helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
 ```
+
+`--reset-then-reuse-values` (Helm 3.14 oder neuer) behält die zuvor gesetzten Werte und nimmt alles andere aus dem Chart, das Sie jetzt installieren, sodass ein neueres Chart sein eigenes Image ausführt; `--reuse-values` würde den Image-Digest des vorherigen Charts behalten.
 
 Ein `https://`-Endpunkt wird gegen die CA aus `caSecret` geprüft, sofern gesetzt, andernfalls gegen die Root-Zertifikate des Systems; `host:port` und `http://` bleiben unverschlüsselt.
 

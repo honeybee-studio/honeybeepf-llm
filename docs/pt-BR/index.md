@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob 141ce67052d3 -->
+<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
 
 <div class="hb-hero" markdown>
 
@@ -105,7 +105,7 @@ Tokens e dólares por namespace, Pod e modelo no Prometheus, com um [dashboard d
     ```bash
     git clone https://github.com/honeybee-studio/honeybeepf-llm.git && cd honeybeepf-llm
     examples/demo/demo.sh up
-    kubectl -n monitoring port-forward svc/grafana 3000:80
+    kubectl -n llm-demo port-forward svc/grafana 3000:80
     ```
 
     Depois abra <http://localhost:3000> e o dashboard "LLM Cost Observability".

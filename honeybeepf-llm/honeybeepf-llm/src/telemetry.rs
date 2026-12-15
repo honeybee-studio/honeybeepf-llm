@@ -5,9 +5,8 @@
 //! ## Metrics Categories
 //! - **LLM**: requests, tokens, latency and cost per pod, workload and model
 //!
-//! ## OTLP Endpoint Priority
-//! 1. Helm values (injected via environment variables)
-//! 2. Direct environment variable configuration
+//! The endpoint is `OTEL_EXPORTER_OTLP_ENDPOINT` (the chart sets it from `output.otlp.endpoint`); unset, nothing
+//! is exported.
 
 use anyhow::{Context, Result};
 use arc_swap::ArcSwapOption;
@@ -32,7 +31,7 @@ use crate::probes::builtin::llm::coverage::Coverage;
 
 mod prices;
 mod rotate;
-use prices::{PriceFile, inline_prices, load_prices, start_price_reload};
+use prices::{PriceFile, PriceInputs, inline_prices, load_prices_over, start_price_reload};
 
 /// Metric export interval in seconds
 const METRIC_EXPORT_INTERVAL_SECS: u64 = 30;
@@ -276,7 +275,6 @@ impl HoneyBeeMetrics {
         }
     }
 
-    /// The cost-related LLM counters: realized cost, the cache-savings ceiling, unpriced tokens.
     /// Add a total carried over from the replaced provider to counter `name`; false for a histogram.
     fn carry(&self, name: &'static str, total: rotate::Total, attrs: &[KeyValue]) -> bool {
         let counted = match total {
@@ -318,6 +316,7 @@ impl HoneyBeeMetrics {
         })
     }
 
+    /// The cost-related LLM counters: realized cost, the cache-savings ceiling, unpriced tokens.
     fn cost_counters(meter: &Meter) -> (Counter<f64>, Counter<f64>, Counter<u64>) {
         // No unit on the USD counters: the Prometheus exporter would append it to the name.
         let cost = meter
@@ -583,9 +582,7 @@ impl HoneyBeeMetrics {
     }
 }
 
-/// Priority:
-/// 1. OTEL_EXPORTER_OTLP_ENDPOINT environment variable (injected from Helm values)
-/// 2. If not set, metrics are disabled (no default fallback)
+/// `OTEL_EXPORTER_OTLP_ENDPOINT`, or None when it is unset or empty: then no metrics are exported.
 fn get_otlp_endpoint() -> Option<String> {
     let endpoint = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT").ok()?;
     if endpoint.is_empty() {
@@ -630,20 +627,29 @@ pub fn init_metrics() -> Result<()> {
     info!("OTLP endpoint: {endpoint}");
     let provider = build_provider(&endpoint)?;
 
-    let mut price_file = std::env::var("LLM_PRICES_CONFIG_FILE")
-        .ok()
-        .map(PriceFile::new);
-    let custom = price_file
+    let file = |var| std::env::var(var).ok().map(PriceFile::new);
+    let mut files = PriceInputs {
+        synced: file("LLM_PRICES_SYNCED_FILE"),
+        custom: file("LLM_PRICES_CONFIG_FILE"),
+    };
+    let synced = files
+        .synced
+        .as_mut()
+        .and_then(PriceFile::changed)
+        .map(str::to_owned);
+    let custom = files
+        .custom
         .as_mut()
         .and_then(PriceFile::changed)
         .map(str::to_owned)
         .or_else(inline_prices);
-    let prices = Arc::new(ArcSwapOption::from_pointee(load_prices(custom.as_deref())));
+    let prices = Arc::new(ArcSwapOption::from_pointee(load_prices_over(
+        synced.as_deref(),
+        custom.as_deref(),
+    )));
     install(provider, prices.clone());
-    if let Some(file) = price_file
-        && prices.load().is_some()
-    {
-        start_price_reload(prices.clone(), file);
+    if (files.synced.is_some() || files.custom.is_some()) && prices.load().is_some() {
+        start_price_reload(prices.clone(), files);
     }
     rotate::spawn(move || Ok(install(build_provider(&endpoint)?, prices.clone())));
 
@@ -688,7 +694,6 @@ fn install(
     prices: Arc<ArcSwapOption<Prices>>,
 ) -> Option<(SdkMeterProvider, Arc<HoneyBeeMetrics>)> {
     global::set_meter_provider(provider.clone());
-    // Meter name is used as prefix only
     let meter = provider.meter("honeybeepf-llm");
 
     // This is the correct way to export gauge metrics via OTLP

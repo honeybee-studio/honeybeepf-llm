@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54e15323a4a6 -->
+<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
 
 # 安装 { #install }
 
@@ -42,7 +42,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### 查看每个命名空间的成本 { #see-the-cost-per-namespace }
 
-首次调用几分钟后（agent 每 60 秒导出一次，Prometheus 每分钟抓取一次），向随附的 Prometheus 查询每个调用方命名空间最近一小时的估算 USD 成本：
+首次调用几分钟后（agent 每 30 秒导出一次，Prometheus 每分钟抓取一次），向随附的 Prometheus 查询每个调用方命名空间最近一小时的估算 USD 成本：
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
@@ -60,11 +60,13 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reuse-values \
+helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
 ```
+
+`--reset-then-reuse-values`（Helm 3.14 或更高版本）保留你之前设置的值，其余取自这次安装的 chart，因此新 chart 运行它自己的镜像；`--reuse-values` 会保留上一个 chart 的镜像摘要。
 
 设置了 `caSecret` 时，`https://` 端点用其中的 CA 校验，否则用系统根证书；`host:port` 和 `http://` 形式则保持明文。
 

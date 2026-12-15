@@ -291,8 +291,6 @@ fn parse_llm_record(item: &[u8]) -> Option<(&LlmEventHeader, &[u8])> {
     item.get(H..end).map(|payload| (header, payload))
 }
 
-/// Attach a uprobe at a file offset in a library or executable.
-/// Loads the program if not already loaded.
 /// Loads the uprobe program `prog_name` unless it is loaded already.
 pub fn load_uprobe<'b>(bpf: &'b mut Ebpf, prog_name: &str) -> Result<&'b mut UProbe> {
     let program: &mut UProbe = bpf

@@ -42,15 +42,21 @@ fn ends_stream(line: &str, marker: &str) -> bool {
     })
 }
 
+/// The value of SSE field `name` on `line`: the space after the colon is optional (`data:{…}` and `data: {…}`).
+fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let value = line.strip_prefix(name)?.strip_prefix(':')?;
+    Some(value.strip_prefix(' ').unwrap_or(value))
+}
+
 fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
     let text = String::from_utf8_lossy(bytes);
     for line in text.lines() {
         let line = line.trim();
         // `[DONE]` counts only as its own line: generated text can quote it unescaped inside a JSON string.
-        if line == "data: [DONE]" {
+        if field(line, "data") == Some("[DONE]") {
             cursor.ended = true;
             cursor.done = true;
-        } else if line == "event: error" {
+        } else if field(line, "event") == Some("error") {
             // Gemini Interactions, Anthropic Messages and OpenAI Responses all end a failed stream with
             // an `event: error` frame on an otherwise 200 response; later events are no longer trusted,
             // so nothing is recorded and the call is counted as a stream error.
@@ -58,10 +64,12 @@ fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
         } else if !cursor.ended && SSE_END_MARKERS.iter().any(|m| ends_stream(line, m)) {
             cursor.ended = true;
         }
-        if cursor.done || cursor.aborted || !line.starts_with("data: ") {
+        if cursor.done || cursor.aborted {
             continue;
         }
-        let data = &line["data: ".len()..];
+        let Some(data) = field(line, "data") else {
+            continue;
+        };
 
         // Rare: a server-side fallback names each declined attempt's refusal category in a
         // content_block_start fallback block; normal deltas skip the parse on the cheap check.
@@ -184,6 +192,11 @@ impl SseCursor {
 
     /// The stream ended on a provider `event: error` frame, so the call is counted as a stream error
     /// rather than a generic no-usage end.
+    /// An end marker or `[DONE]` was read.
+    pub(super) fn ended(&self) -> bool {
+        self.ended
+    }
+
     pub(super) fn errored(&self) -> bool {
         self.aborted
     }
