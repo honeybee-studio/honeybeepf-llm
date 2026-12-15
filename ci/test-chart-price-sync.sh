@@ -21,6 +21,7 @@ grep -q '^    verbs: \["get", "patch"\]$' <<<"$role" || err "the sync Role has v
 while read -r image; do
   [[ $image == *@sha256:* ]] || err "price sync image not pinned by digest: $image"
 done < <(sed -n 's/^ *image: "\(.*\)"$/\1/p' <<<"$sync")
+grep -q 'mountPath: /current' <<<"$sync" || err "the sync does not see the copy in use, so it cannot refuse an older table"
 
 ds=$(helm template t "$chart" "${on[@]}" --show-only templates/daemonset.yaml | tr -d '\r')
 grep -q 'value: /etc/honeybeepf-llm/prices-synced/prices.json' <<<"$ds" || err "the agent is not given the synced file"
