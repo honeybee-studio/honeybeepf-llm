@@ -216,6 +216,28 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
     }
 }
 
+// Omni bills video output apart from text; requests to 1.1 have been served and billed as 1.2 since 2026-12-10.
+#[test]
+fn gemini_omni_prices_video_output_apart_from_text() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    // A 10 s 720p clip (5,792 tokens a second) from a 50-token prompt: 50×$1.50 + 57920×$12.
+    let video = ModalityTokens {
+        video: 57920,
+        ..Default::default()
+    };
+    let clip = |model: &str| call(model, 50, 57920).out_modalities(video);
+    #[rustfmt::skip]
+    let cases = [
+        (DEC_31, clip("gemini-omni-1.2-flash"), Ok(0.695115)),
+        (DEC_31, clip("gemini-omni-1.1-flash"), Ok(0.695115)),
+        // Text output: 1000×$1.50 + 100×$9.
+        (DEC_31, call("gemini-omni-1.2-flash", 1000, 100), Ok(0.0024)),
+    ];
+    for (day, call, want) in cases {
+        assert_eq!(table.cost_on(&call, day).map(total), want, "{call:?}");
+    }
+}
+
 #[test]
 fn the_table_version_is_the_newest_checked_date_and_a_content_hash() {
     let table = PriceTable::builtin().expect("built-in table loads");
