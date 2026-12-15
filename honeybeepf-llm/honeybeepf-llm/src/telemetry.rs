@@ -30,7 +30,7 @@ use crate::probes::builtin::llm::coverage::Coverage;
 
 mod prices;
 mod rotate;
-use prices::{PriceFile, inline_prices, load_prices, start_price_reload};
+use prices::{PriceFile, PriceInputs, inline_prices, load_prices_over, start_price_reload};
 
 /// Metric export interval in seconds
 const METRIC_EXPORT_INTERVAL_SECS: u64 = 30;
@@ -566,20 +566,29 @@ pub fn init_metrics() -> Result<()> {
     info!("OTLP endpoint: {endpoint}");
     let provider = build_provider(&endpoint)?;
 
-    let mut price_file = std::env::var("LLM_PRICES_CONFIG_FILE")
-        .ok()
-        .map(PriceFile::new);
-    let custom = price_file
+    let file = |var| std::env::var(var).ok().map(PriceFile::new);
+    let mut files = PriceInputs {
+        synced: file("LLM_PRICES_SYNCED_FILE"),
+        custom: file("LLM_PRICES_CONFIG_FILE"),
+    };
+    let synced = files
+        .synced
+        .as_mut()
+        .and_then(PriceFile::changed)
+        .map(str::to_owned);
+    let custom = files
+        .custom
         .as_mut()
         .and_then(PriceFile::changed)
         .map(str::to_owned)
         .or_else(inline_prices);
-    let prices = Arc::new(ArcSwapOption::from_pointee(load_prices(custom.as_deref())));
+    let prices = Arc::new(ArcSwapOption::from_pointee(load_prices_over(
+        synced.as_deref(),
+        custom.as_deref(),
+    )));
     install(provider, prices.clone());
-    if let Some(file) = price_file
-        && prices.load().is_some()
-    {
-        start_price_reload(prices.clone(), file);
+    if (files.synced.is_some() || files.custom.is_some()) && prices.load().is_some() {
+        start_price_reload(prices.clone(), files);
     }
     rotate::spawn(move || Ok(install(build_provider(&endpoint)?, prices.clone())));
 
