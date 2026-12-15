@@ -219,6 +219,8 @@
       "models": {
         "gemini-4-neon": {"input": 3, "output": 15, "cache_read": 0.15},
         "gemini-nano-banana-3": {"input": 1.5, "output": 7.5, "modalities": {"image": {"output": 30}}},
+        "gemini-omni-1.2-flash": {"input": 1.5, "output": 9, "modalities": {"video": {"output": 12}}},
+        "gemini-omni-1.1-flash": {"input": 1.5, "output": 9, "modalities": {"video": {"output": 12}}},
         "gemini-4-hydrogen": {"input": 1.5, "output": 7.5, "cache_read": 0.075},
         "gemini-4-argon": {"input": 2, "output": 10, "cache_read": 0.1,
           "until": "2026-11-30", "then": {"input": 4, "output": 20, "cache_read": 0.2}},
