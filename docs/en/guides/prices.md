@@ -58,6 +58,25 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 - Outside the chart, point `LLM_PRICES_CONFIG_FILE` at the file. An inline `LLM_PRICES_CONFIG` is read at startup only.
 - `LLM_PRICES_SYNCED_FILE` can name a copy of the [published price table](../verify.md#price-table). When it passes the checks and is no older than the built-in table, it replaces the built-in table, and your prices still go over it; it is reread when it changes, like your file. Your prices still apply over it: a model you list keeps your price when the published one changes, and a `price_multiplier` scales the synced prices, so a model added later gets your discount too. If a newer table no longer has a provider you set a `price_multiplier` for, your file is rejected against it: at startup the agent prices with that table without your file, and while running it keeps the table it had; the log says which.
 
+## Keep the built-in table current
+
+Prices change between agent releases. With `priceSync` on, a CronJob takes each new [published price table](../verify.md#price-table) without an agent upgrade:
+
+```yaml
+builtinProbes:
+  llm:
+    priceSync:
+      enabled: true
+```
+
+- Every 6 hours (`schedule`), the CronJob pulls `ghcr.io/honeybee-studio/prices:latest`, checks the file's signature from the project's prices workflow on `main`, and writes it to the ConfigMap `<release>-honeybeepf-llm-prices-synced`. A failed pull or signature check leaves the last copy.
+- The agent reads that file as `LLM_PRICES_SYNCED_FILE` and takes it only if it passes the table checks and is no older than the built-in table. Your `prices` still apply over it, as above.
+- The CronJob's pods run as non-root with no capabilities, and their Role can get and patch only that ConfigMap. They need egress to `ghcr.io` and the Sigstore servers; the agent itself makes no request for prices.
+- The first copy arrives at the first scheduled run. To take it now: `kubectl create job --from=cronjob/<release>-honeybeepf-llm-prices-synced price-sync-now`.
+- `table` can point at a mirror of the artifact, since the signature travels with the file; `images` pins the oras, cosign and kubectl images by digest.
+- To take new prices only when you choose, set `table` to one version tag, such as `ghcr.io/honeybee-studio/prices:2026-12-14.949ca187`. The CronJob still checks its signature, and `latest` can no longer move the table forward or back.
+- Turning `priceSync` on or off changes the DaemonSet, so that one upgrade restarts the pods.
+
 ## Check it
 
 - The agent log names what changed, in the `prices_loaded` audit event: `replaced="gpt-5" added="my-vllm-llama"` ([logs](logs.md)).
