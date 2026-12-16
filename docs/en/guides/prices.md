@@ -69,7 +69,7 @@ builtinProbes:
       enabled: true
 ```
 
-- Every 6 hours (`schedule`), the CronJob pulls `ghcr.io/honeybee-studio/prices:latest`, checks the file's signature from the project's prices workflow on `main`, and writes it to the ConfigMap `<release>-honeybeepf-llm-prices-synced`. A failed pull or signature check leaves the last copy.
+- Every 6 hours (`schedule`), the CronJob pulls `ghcr.io/honeybee-studio/prices:latest`, checks the file's signature from the project's prices workflow on `main`, and writes it to the ConfigMap `<release>-honeybeepf-llm-prices-synced`. A failed pull or signature check leaves the last copy, and so does a table whose newest `checked` date is older than the copy's: moving the tag back to an earlier signed table cannot roll prices back. To go back on purpose, clear the copy first (`kubectl patch configmap <release>-honeybeepf-llm-prices-synced --type=json -p '[{"op":"remove","path":"/binaryData"}]'`).
 - The agent reads that file as `LLM_PRICES_SYNCED_FILE` and takes it only if it passes the table checks and is no older than the built-in table. Your `prices` still apply over it, as above.
 - The CronJob's pods run as non-root with no capabilities, and their Role can get and patch only that ConfigMap. They need egress to `ghcr.io` and the Sigstore servers; the agent itself makes no request for prices.
 - The first copy arrives at the first scheduled run. To take it now: `kubectl create job --from=cronjob/<release>-honeybeepf-llm-prices-synced price-sync-now`.

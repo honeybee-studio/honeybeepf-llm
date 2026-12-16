@@ -84,6 +84,16 @@ spec:
               args:
                 - |
                   oras pull "$TABLE" -o /work
+                  # Refuse a table older than the copy in use, so moving the tag to an earlier signed table cannot
+                  # roll prices back. YYYY-MM-DD dates sort as strings, as in the agent.
+                  newest() { grep -o '"checked": *"[0-9-]*"' "$1" | grep -o '[0-9]\{4\}-[0-9-]*' | sort | tail -n 1; }
+                  if [ -f /current/prices.json ]; then
+                    new=$(newest /work/prices.json); cur=$(newest /current/prices.json)
+                    if [ "$new" != "$cur" ] && [ "$(printf '%s\n' "$new" "$cur" | sort | head -n 1)" = "$new" ]; then
+                      echo "refusing $TABLE: its newest checked date $new is older than the copy in use ($cur)" >&2
+                      exit 1
+                    fi
+                  fi
                   printf '{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"%s"},"binaryData":{"prices.json":"%s"}}' \
                     "$NAME" "$(base64 -w0 /work/prices.json)" > /work/configmap.json
               env:
@@ -101,6 +111,9 @@ spec:
               volumeMounts:
                 - name: work
                   mountPath: /work
+                - name: current
+                  mountPath: /current
+                  readOnly: true
             - name: verify
               image: {{ .images.cosign | quote }}
               args:
@@ -139,5 +152,10 @@ spec:
             - name: work
               emptyDir:
                 sizeLimit: 32Mi
+            # The copy the agent uses now; absent before the first sync.
+            - name: current
+              configMap:
+                name: {{ $name }}
+                optional: true
 {{- end }}
 {{- end }}
