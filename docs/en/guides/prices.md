@@ -48,7 +48,7 @@ gpt-realtime-mini: {input: 0.6, cache_read: 0.06, output: 2.4,
                     modalities: {audio: {input: 10, cache_read: 0.3, output: 20}, image: {input: 0.8}}}
 ```
 
-A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads, Gemini `*TokensDetails`, Gemini Interactions `*_tokens_by_modality`).
+A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads, Gemini `*TokensDetails` with `cacheTokensDetails` for cache reads, Gemini Interactions `*_tokens_by_modality`).
 
 ## When it applies
 
@@ -57,6 +57,25 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 - Your table goes through the same checks as the built-in one. A rejected table is logged and the previous prices stay.
 - Outside the chart, point `LLM_PRICES_CONFIG_FILE` at the file. An inline `LLM_PRICES_CONFIG` is read at startup only.
 - `LLM_PRICES_SYNCED_FILE` can name a copy of the [published price table](../verify.md#price-table). When it passes the checks and is no older than the built-in table, it replaces the built-in table, and your prices still go over it; it is reread when it changes, like your file. Your prices still apply over it: a model you list keeps your price when the published one changes, and a `price_multiplier` scales the synced prices, so a model added later gets your discount too. If a newer table no longer has a provider you set a `price_multiplier` for, your file is rejected against it: at startup the agent prices with that table without your file, and while running it keeps the table it had; the log says which.
+
+## Keep the built-in table current
+
+Prices change between agent releases. With `priceSync` on, a CronJob takes each new [published price table](../verify.md#price-table) without an agent upgrade:
+
+```yaml
+builtinProbes:
+  llm:
+    priceSync:
+      enabled: true
+```
+
+- Every 6 hours (`schedule`), the CronJob pulls `ghcr.io/honeybee-studio/prices:latest`, checks the file's signature from the project's prices workflow on `main`, and writes it to the ConfigMap `<release>-honeybeepf-llm-prices-synced`. A failed pull or signature check leaves the last copy, and so does a table whose newest `checked` date is older than the copy's: moving the tag back to an earlier signed table cannot roll prices back. To go back on purpose, clear the copy first (`kubectl patch configmap <release>-honeybeepf-llm-prices-synced --type=json -p '[{"op":"remove","path":"/binaryData"}]'`).
+- The agent reads that file as `LLM_PRICES_SYNCED_FILE` and takes it only if it passes the table checks and is no older than the built-in table. Your `prices` still apply over it, as above.
+- The CronJob's pods run as non-root with no capabilities, and their Role can get and patch only that ConfigMap. They need egress to `ghcr.io` and the Sigstore servers; the agent itself makes no request for prices.
+- The first copy arrives at the first scheduled run. To take it now: `kubectl create job --from=cronjob/<release>-honeybeepf-llm-prices-synced price-sync-now`.
+- `table` can point at a mirror of the artifact, since the signature travels with the file; `images` pins the oras, cosign and kubectl images by digest.
+- To take new prices only when you choose, set `table` to one version tag, such as `ghcr.io/honeybee-studio/prices:2026-12-14.949ca187`. The CronJob still checks its signature, and `latest` can no longer move the table forward or back.
+- Turning `priceSync` on or off changes the DaemonSet, so that one upgrade restarts the pods.
 
 ## Check it
 

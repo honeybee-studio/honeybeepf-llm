@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 792a9eb6d1e1 -->
+<!-- translated from docs/en/cost.md, git blob cc60d8012666 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -88,6 +88,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 |---|---|
 | `served` | 프로바이더가 처리함 |
 | `declined` | 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한, 앞선 서버 측 폴백 시도. 토큰과 비용만 있고 요청 수나 지연 시간은 없음 |
+| `advisor` | 처리된 호출 안에서 일어난 Anthropic advisor 도구 호출. advisor 모델 이름으로 기록되고 그 모델의 가격으로 청구됨. 토큰과 비용만 있고 요청 수나 지연 시간은 없음 |
 
 오류로 기록된 호출에는 비용을 기록하지 않습니다.
 

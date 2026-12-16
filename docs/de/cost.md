@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 792a9eb6d1e1 -->
+<!-- translated from docs/en/cost.md, git blob cc60d8012666 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -88,6 +88,7 @@ Wie auf der Rechnung eines Anbieters. Anteile mit dem Wert null werden nicht add
 |---|---|
 | `served` | der Anbieter hat ihn bedient |
 | `declined` | ein früherer serverseitiger Fallback-Versuch, den der Anbieter zwar abgerechnet, dann aber umgeleitet hat: nur Token und Kosten, keine Anfragezahl und keine Latenz |
+| `advisor` | ein Aufruf des Anthropic-Advisor-Tools innerhalb des bedienten Aufrufs, unter dem Advisor-Modell und zu dessen Preisen abgerechnet: nur Token und Kosten, keine Anfragezahl und keine Latenz |
 
 Für Aufrufe, die als Fehler erfasst werden, werden keine Kosten verbucht.
 

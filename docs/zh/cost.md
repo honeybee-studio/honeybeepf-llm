@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 792a9eb6d1e1 -->
+<!-- translated from docs/en/cost.md, git blob cc60d8012666 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -88,6 +88,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 |---|---|
 | `served` | 服务商处理了它 |
 | `declined` | 服务端回退中较早的一次尝试：服务商已对它计费，但随后转由别处处理；只有 token 和成本，没有请求数或延迟 |
+| `advisor` | 已处理调用中的一次 Anthropic advisor 工具调用：记在 advisor 模型名下，按该模型的价格计费；只有 token 和成本，没有请求数或延迟 |
 
 被记录为错误的调用不记录成本。
 

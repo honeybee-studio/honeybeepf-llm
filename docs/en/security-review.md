@@ -92,6 +92,7 @@ CI loads and attaches the agent with exactly these capabilities on every kernel 
 | host `/sys/fs/cgroup`, read-only at `/host/sys/fs/cgroup` | pod attribution and the plaintext attach point |
 | `/sys/kernel/tracing`, `/sys/kernel/debug`, read-only | tracefs |
 | prices ConfigMap, read-only | only when `builtinProbes.llm.prices` is set |
+| synced prices ConfigMap, read-only | only when `builtinProbes.llm.priceSync.enabled` |
 
 No host path is mounted writable.
 
@@ -104,7 +105,7 @@ No host path is mounted writable.
 | `services` | get, list, watch | resolve plaintext providers' hosts | only with a `plaintext` provider |
 | `discovery.k8s.io/endpointslices` | get, list, watch | resolve those Services to pod IPs | only with a `plaintext` provider |
 
-No write verbs and no Secrets. The role is cluster-wide: the agent watches only its own node's pods, but the token can read every pod spec in the cluster, including literal environment values. `watch` on services and endpointslices is granted but unused.
+No write verbs and no Secrets. With `builtinProbes.llm.priceSync.enabled`, a separate ServiceAccount runs the price sync CronJob, non-root and with no capabilities; its Role can get and patch one ConfigMap, the synced price table, and nothing else. The agent's role is cluster-wide: the agent watches only its own node's pods, but the token can read every pod spec in the cluster, including literal environment values. `watch` on services and endpointslices is granted but unused.
 
 !!! danger "If the agent is compromised"
     These capabilities with uid 0 and `hostPID` amount to root on the node. `SYS_ADMIN` allows BPF programs that read or write any process's memory, and `SYS_PTRACE` with `hostPID` reaches every process's `/proc/<pid>/root`, including the host's own and filesystems that are not read-only. The agent's programs only read, but the boundary is the agent binary and image, not the kernel.
@@ -215,13 +216,13 @@ The agent is not a proxy, so a slow, crashed or detached agent never blocks a ca
 | Scanning | Trivy on every image CI builds, the release image included before it is pushed, failing on a high or critical vulnerability that has a fix, and daily on `latest`, reported under Security; CodeQL (Rust, Python, Actions) through GitHub's default setup; OpenSSF Scorecard weekly, behind the README badge; secret scanning with push protection |
 | Workflow tokens | `contents: read` by default; image and chart jobs get `packages: write`, the release job `contents: write` |
 | Images | `ghcr.io/honeybee-studio/honeybeepf-llm`: `latest` and `sha-<commit>` from `main`, `X.Y.Z` and `X.Y` from release tags. The same repository holds a `buildcache` tag and the `pr-<number>` images of earlier pull requests, so deploy a release tag or digest; the release chart runs its image by digest, so the chart's signature covers the image |
-| Signing | keyless cosign on every pushed image (with SBOM and provenance) and on the release chart, from 0.3.1, and on the release binaries. [Verify](verify.md) has the commands |
+| Signing | keyless cosign on every pushed image (with SBOM and provenance) and on the release chart, from 0.3.1, on the release binaries, and on the price table artifact and its file. [Verify](verify.md) has the commands |
 | Binary files | `ci/check-binary-provenance.sh` requires a sha256 and a regeneration command for every binary fixture |
 
 <details markdown>
 <summary>Workflow token details</summary>
 
-The image-publish job in `docker-publish.yml` and the image and chart jobs in `release.yml` raise the token to `packages: write`, and the GitHub release job in `release.yml` to `contents: write`; these jobs and the binaries' sign job, which runs only for a release and builds nothing, get `id-token: write` for signing; the docs deploy and Scorecard jobs get it to publish to GitHub Pages and to the Scorecard API. Pull requests push no image: the image-publish job runs only on `main`, so no pull request job gets `packages: write` or `id-token: write`. A pull request runs its own copy of the workflow, though, so anyone who can push a branch in the repository could add that back and change the shared build cache. Release builds do not read it: a release builds the image once to test, using a cache only that run writes, then again for the push. The image smoke test, which runs the new image privileged, runs in jobs with no registry login and no write or signing token.
+The image-publish job in `docker-publish.yml` and the image and chart jobs in `release.yml` raise the token to `packages: write`, and the GitHub release job in `release.yml` to `contents: write`; these jobs and the binaries' sign job, which runs only for a release and builds nothing, get `id-token: write` for signing. So does the publish job in `prices.yml`, with `packages: write`; it builds nothing either, and the job that runs cargo to check the table has only `contents: read`; the docs deploy and Scorecard jobs get it to publish to GitHub Pages and to the Scorecard API. Pull requests push no image: the image-publish job runs only on `main`, so no pull request job gets `packages: write` or `id-token: write`. A pull request runs its own copy of the workflow, though, so anyone who can push a branch in the repository could add that back and change the shared build cache. Release builds do not read it: a release builds the image once to test, using a cache only that run writes, then again for the push. The image smoke test, which runs the new image privileged, runs in jobs with no registry login and no write or signing token.
 
 </details>
 

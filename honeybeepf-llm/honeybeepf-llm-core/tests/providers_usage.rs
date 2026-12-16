@@ -286,6 +286,39 @@ fn test_gemini_splits_modalities_from_detail_arrays() {
     assert_eq!((u.prompt_tokens, u.completion_tokens), (1000, 800));
 }
 
+// 10,000 cached audio tokens and 100 new text tokens: the audio is billed at the audio cache-read rate.
+#[test]
+fn test_gemini_cached_audio_is_priced_at_the_audio_cache_rate() {
+    let table = PriceTable::builtin().expect("builtin price table");
+    let provider = default_provider(
+        "generativelanguage.googleapis.com",
+        "/v1beta/models/gemini-3-flash-preview:generateContent",
+    );
+    let response = json!({"modelVersion": "gemini-3-flash-preview", "usageMetadata": {
+        "promptTokenCount": 10100, "cachedContentTokenCount": 10000, "candidatesTokenCount": 50,
+        "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 100}, {"modality": "AUDIO", "tokenCount": 10000}],
+        "cacheTokensDetails": [{"modality": "AUDIO", "tokenCount": 10000}],
+        "candidatesTokensDetails": [{"modality": "TEXT", "tokenCount": 50}]}});
+    let u = provider.parse_usage(&response).expect("usage");
+    assert_eq!(u.cache_read_modalities, audio(10000));
+    let cost = table.cost(&u).expect("priced");
+    // gemini-3-flash-preview: text input $0.50/M, audio cache read $0.10/M.
+    assert!((cost.input - 0.000_05).abs() < 1e-12, "{cost:?}");
+    assert!((cost.cache_read - 0.001).abs() < 1e-12, "{cost:?}");
+}
+
+#[test]
+fn test_gemini_live_reads_cached_modalities() {
+    let registry = ProviderRegistry::with_defaults();
+    let message = json!({"serverContent": {"turnComplete": true},
+        "usageMetadata": {"promptTokenCount": 900, "cachedContentTokenCount": 800, "responseTokenCount": 40,
+            "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 100}, {"modality": "AUDIO", "tokenCount": 800}],
+            "cacheTokensDetails": [{"modality": "AUDIO", "tokenCount": 800}],
+            "responseTokensDetails": [{"modality": "AUDIO", "tokenCount": 40}]}});
+    let u = parse_in_order(&registry.providers, &message).expect("live usage");
+    assert_eq!(u.cache_read_modalities, audio(800));
+}
+
 #[test]
 fn test_text_only_call_has_no_modality_split() {
     let provider = default_provider("api.openai.com", "/v1/chat/completions");
@@ -581,28 +614,122 @@ fn test_anthropic_compaction_iterations_are_left_alone() {
     assert!(usage.iterations.is_empty());
 }
 
-// The advisor tool sums its executor `message` entries into the top level and ends on a `message`
-// entry, so billing them again would double-count. Only a fallback (last entry `fallback_message`)
-// is handled, so this records just the served total.
+// The advisor tool docs' usage example: the top level sums only the executor `message` entries, and
+// the advisor call is billed apart at its own model's rates, so it is its own iteration.
 #[test]
-fn test_anthropic_advisor_iterations_are_not_double_counted() {
+fn test_anthropic_advisor_iteration_is_billed_under_the_advisor_model() {
     let provider = default_provider("api.anthropic.com", "/v1/messages");
     let response = json!({
         "type": "message",
         "model": "claude-sonnet-5-5",
         "usage": {
-            "input_tokens": 412, "output_tokens": 1701,
+            "input_tokens": 1760, "cache_read_input_tokens": 412,
+            "cache_creation_input_tokens": 0, "output_tokens": 531,
             "iterations": [
-                {"type": "message", "model": "claude-sonnet-5-5", "input_tokens": 412, "output_tokens": 89},
-                {"type": "advisor_message", "model": "claude-opus-5-5", "input_tokens": 823, "output_tokens": 1612},
-                {"type": "message", "model": "claude-sonnet-5-5", "input_tokens": 0, "output_tokens": 1612}
+                {"type": "message", "input_tokens": 412, "cache_read_input_tokens": 0,
+                 "cache_creation_input_tokens": 0, "output_tokens": 89},
+                {"type": "advisor_message", "model": "claude-opus-5-5", "input_tokens": 823,
+                 "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 1612},
+                {"type": "message", "input_tokens": 1348, "cache_read_input_tokens": 412,
+                 "cache_creation_input_tokens": 0, "output_tokens": 442}
             ]
         }
     });
 
     let usage = provider.parse_usage(&response).unwrap();
-    assert_eq!((usage.prompt_tokens, usage.completion_tokens), (412, 1701));
-    assert!(usage.iterations.is_empty());
+    assert_eq!(usage.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!((usage.prompt_tokens, usage.completion_tokens), (2172, 531));
+    assert_eq!(usage.cache_read_tokens, Some(412));
+    assert_eq!(usage.iterations.len(), 1);
+    let advisor = &usage.iterations[0];
+    assert!(advisor.advisor);
+    assert!(!advisor.cost_suppressed);
+    assert_eq!(advisor.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(
+        (advisor.prompt_tokens, advisor.completion_tokens),
+        (823, 1612)
+    );
+    assert_eq!(advisor.cache_read_tokens, Some(0));
+}
+
+// Each consult is its own billed sub-inference; the second one reads the first one's cache. An
+// advisor entry without a model cannot be priced or labelled and is dropped.
+#[test]
+fn test_anthropic_every_advisor_call_is_its_own_iteration() {
+    let provider = default_provider("api.anthropic.com", "/v1/messages");
+    let response = json!({
+        "type": "message",
+        "model": "claude-haiku-5-5",
+        "usage": {
+            "input_tokens": 900, "output_tokens": 300,
+            "iterations": [
+                {"type": "message", "input_tokens": 100, "output_tokens": 50},
+                {"type": "advisor_message", "model": "claude-opus-5-5", "input_tokens": 800,
+                 "cache_creation_input_tokens": 700, "output_tokens": 500},
+                {"type": "message", "input_tokens": 300, "output_tokens": 100},
+                {"type": "advisor_message", "model": "claude-opus-5-5", "input_tokens": 200,
+                 "cache_read_input_tokens": 700, "output_tokens": 400},
+                {"type": "advisor_message", "input_tokens": 5, "output_tokens": 5},
+                {"type": "message", "input_tokens": 500, "output_tokens": 150}
+            ]
+        }
+    });
+
+    let usage = provider.parse_usage(&response).unwrap();
+    assert_eq!((usage.prompt_tokens, usage.completion_tokens), (900, 300));
+    let advisors: Vec<_> = usage
+        .iterations
+        .iter()
+        .map(|a| {
+            (
+                a.advisor,
+                a.prompt_tokens,
+                a.completion_tokens,
+                a.cache_read_tokens,
+                a.cache_write_tokens,
+            )
+        })
+        .collect();
+    assert_eq!(
+        advisors,
+        [
+            (true, 1500, 500, None, Some(700)),
+            (true, 900, 400, Some(700), None)
+        ]
+    );
+}
+
+// An advisor call inside a server-side fallback response is still an advisor call, not a declined
+// attempt of the fallback.
+#[test]
+fn test_anthropic_advisor_inside_a_fallback_is_not_a_declined_attempt() {
+    let provider = default_provider("api.anthropic.com", "/v1/messages");
+    let response = json!({
+        "type": "message",
+        "model": "claude-opus-4-8",
+        "usage": {
+            "input_tokens": 412, "output_tokens": 264,
+            "iterations": [
+                {"type": "message", "model": "claude-fable-5", "input_tokens": 535, "output_tokens": 40},
+                {"type": "advisor_message", "model": "claude-opus-5-5", "input_tokens": 823, "output_tokens": 1612},
+                {"type": "fallback_message", "model": "claude-opus-4-8", "input_tokens": 412, "output_tokens": 264}
+            ]
+        }
+    });
+
+    let usage = provider.parse_usage(&response).unwrap();
+    let kinds: Vec<_> = usage
+        .iterations
+        .iter()
+        .map(|a| (a.model.as_deref(), a.advisor))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (Some("claude-opus-5-5"), true),
+            (Some("claude-fable-5"), false)
+        ]
+    );
 }
 
 #[test]
@@ -941,6 +1068,7 @@ fn test_custom_provider_reads_every_flat_field() -> Result<(), serde_json::Error
         inference_geo: Some("us".to_string()),
         iterations: Vec::new(),
         cost_suppressed: false,
+        advisor: false,
     };
     assert_eq!(format!("{usage:?}"), format!("{expected:?}"));
 

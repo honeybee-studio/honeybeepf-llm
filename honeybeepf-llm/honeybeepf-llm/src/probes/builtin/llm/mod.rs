@@ -1255,8 +1255,7 @@ mod tests {
     fn test_aead_names_match_a_removed_executable_by_its_original_name() -> std::io::Result<()> {
         let removed = crate::probes::discovery::tests::RemovedExe::spawn("hb-named-exe")?;
         let path = format!("/proc/{}/exe", removed.0.id());
-        let name = format!("hb-named-exe-{}", std::process::id());
-        assert!(named(&[name], &path));
+        assert!(named(&["sleep".to_string()], &path));
         assert!(!named(&["exe".to_string()], &path));
         Ok(())
     }

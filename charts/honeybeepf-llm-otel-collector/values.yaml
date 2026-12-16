@@ -123,9 +123,12 @@ opentelemetry-collector:
       prometheus.io/port: "8889"
       prometheus.io/path: "/metrics"
 
-  # ServiceMonitor is disabled because we use annotation-based scraping defined above.
+  # Off: the bundled Prometheus scrapes by the annotations above. With the Prometheus Operator, turn it on and set
+  # extraLabels.release to your stack's release; it scrapes the prometheus exporter port (8889).
   serviceMonitor:
     enabled: false
+    metricsEndpoints:
+      - port: prometheus
 
   podMonitor:
     enabled: false

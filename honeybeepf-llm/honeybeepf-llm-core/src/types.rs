@@ -106,12 +106,14 @@ pub struct UsageInfo {
     pub speed: Option<String>,
     /// Where inference ran (Anthropic `global`, `us`).
     pub inference_geo: Option<String>,
-    /// Earlier billed attempts of a server-side fallback response, each under its own model;
-    /// empty unless the response carried `usage.iterations`.
+    /// Billed inferences the top-level usage leaves out (declined fallback attempts, advisor calls),
+    /// each under its own model; empty unless the response carried `usage.iterations`.
     pub iterations: Vec<UsageInfo>,
     /// A declined fallback attempt whose refusal category is not billed before output: its tokens
     /// are still recorded, but no cost.
     pub cost_suppressed: bool,
+    /// An advisor tool sub-inference, billed at the advisor model's rates, not a fallback attempt.
+    pub advisor: bool,
 }
 
 /// Lightweight struct for SSE chunk detection (only checks if usage field exists)

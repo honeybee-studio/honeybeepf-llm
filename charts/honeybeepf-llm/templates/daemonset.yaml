@@ -108,6 +108,10 @@ spec:
             - name: LLM_PRICES_CONFIG_FILE
               value: /etc/honeybeepf-llm/prices/prices.json
             {{- end }}
+            {{- if .Values.builtinProbes.llm.priceSync.enabled }}
+            - name: LLM_PRICES_SYNCED_FILE
+              value: /etc/honeybeepf-llm/prices-synced/prices.json
+            {{- end }}
             # Only these ConfigMap keys become variables: an edit to the ConfigMap cannot add others
             # (LD_PRELOAD would run code as root on every node). ci/test-chart-env.sh checks the list.
             {{- range list "RUST_LOG" "LOG_FORMAT" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "OTEL_METRIC_EXPORT_INTERVAL" "BUILTIN_PROBES__LLM" "BUILTIN_PROBES__LLM_EXECUTABLES" "BUILTIN_PROBES__LLM_DETECT_BY_SHAPE" "BUILTIN_PROBES__LLM_AEAD" "BUILTIN_PROBES__LLM_AEAD_EXECUTABLES" "BUILTIN_PROBES__LLM_NAMESPACES" "BUILTIN_PROBES__LLM_POD_LABELS" "LLM_PROVIDERS_CONFIG" "LLM_PRICES_CONFIG" }}
@@ -143,6 +147,11 @@ spec:
             {{- if .Values.builtinProbes.llm.prices }}
             - mountPath: /etc/honeybeepf-llm/prices
               name: prices
+              readOnly: true
+            {{- end }}
+            {{- if .Values.builtinProbes.llm.priceSync.enabled }}
+            - mountPath: /etc/honeybeepf-llm/prices-synced
+              name: prices-synced
               readOnly: true
             {{- end }}
           {{- with .Values.resources }}
@@ -181,4 +190,11 @@ spec:
             items:
               - key: LLM_PRICES_CONFIG
                 path: prices.json
+        {{- end }}
+        {{- if .Values.builtinProbes.llm.priceSync.enabled }}
+        # Empty until the first sync run; the agent then rereads it like your prices.
+        - name: prices-synced
+          configMap:
+            name: {{ include "honeybeepf-llm.fullname" . }}-prices-synced
+            optional: true
         {{- end }}
