@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 04738218ef9e -->
+<!-- translated from docs/en/metrics.md, git blob 42df0fc931be -->
 
 # 메트릭 { #metrics }
 
@@ -19,6 +19,8 @@
 | `honeybeepf_llm_latency_seconds` | 히스토그램 | 요청 메트릭과 같음 |
 | `honeybeepf_llm_responses_unparsed_total` | 카운터 | `reason`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
 | `honeybeepf_llm_usage_over_cap_total` | 카운터 | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
+| `honeybeepf_llm_agent_session_active_seconds_total` | 카운터 | `model`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` ([Managed Agents 세션](#managed-agents-sessions)) |
+| `honeybeepf_llm_agent_session_tool_requests_total` | 카운터 | 위와 같고 `tool`(`web_search` / `web_fetch`)이 더 붙음 |
 
 ## 에이전트 자체 메트릭 { #the-agents-own-metrics }
 
@@ -47,13 +49,29 @@
 |---|---|
 | `model` | 응답에 적힌 모델. 응답에 없으면(Gemini Decisions, Bedrock Converse) 요청 최상위의 `model` 또는 Bedrock `/model/{id}/...` 경로의 모델 ID(추론 프로필 ARN은 제외). 둘 다 없으면 `unknown`. 값은 공백 없는 출력 가능한 ASCII 문자 1~128자일 때만 사용함 |
 | `transport` | `tls`, 또는 소켓에서 캡처한 호출([평문 HTTP](guides/plaintext.md))이면 `plain`. 요청, 토큰, 지연 시간 메트릭에만 있음 |
-| `operation` | `chat` 또는 `embeddings`. 요청, 토큰, 지연 시간 메트릭에 있음 |
+| `operation` | `chat`, `embeddings`, 또는 [Managed Agents 세션](#managed-agents-sessions)의 토큰이면 `agent_session`. 요청, 토큰, 지연 시간 메트릭에 있음 |
 | `modality` | `text`, `image`, `audio`, `video` 중 하나로, 토큰 메트릭에 있음. text는 나머지를 뺀 값 |
 | `attempt` | `served`. 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한 앞선 폴백 시도면 `declined`, Anthropic advisor 도구 호출이면 advisor 모델 이름으로 `advisor`(둘 다 토큰과 비용만 있고 요청 수는 없음). [비용과 가격](cost.md#attempt-served-or-declined) 참고 |
 | `match` | 목록에 없는 호스트로 가는 호출을 [형태](guides/detect-by-shape.md)로 매칭했으면 `shape`. 호스트로 매칭한 호출에는 없으므로, `{match!="shape"}`는 호스트로 매칭한 호출만 남김 |
 | `hop` | `gateway: true`인 프로바이더 항목으로 가는 호출이면 `gateway`. 그 외에는 없으므로, `{hop!="gateway"}`는 클러스터 안의 게이트웨이를 거치는 호출을 한 번만 셈([게이트웨이를 거치는 호출](cost.md#calls-through-a-gateway)) |
 
 Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 자체 레이블을 붙입니다. 이 레이블은 호출한 쪽이 아니라 에이전트의 파드와 노드, Collector의 네임스페이스를 가리킵니다.
+
+## Managed Agents 세션 { #managed-agents-sessions }
+
+Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하므로, 그 호출은 노드를 지나가지 않습니다. 노드를 지나가는 것은 세션의 누적 합계이고, 처음에는 세션을 만드는 응답(`POST /v1/sessions`, HTTP/1.1에서 읽음)에 들어 있습니다. 에이전트는 세션마다 마지막 합계를 기억해 두고, 늘어난 만큼만 호출한 파드 아래에 기록합니다.
+
+| 기록되는 것 | 세션의 어떤 값에서 |
+|---|---|
+| `operation="agent_session"`이 붙은 `llm_tokens_total`, `llm_cache_read_tokens_total`, `llm_cache_write_tokens_total` | 입력, 출력, 캐시 읽기, 캐시 쓰기 토큰 |
+| `llm_cost_usd_total{cost_type="agent_session"}` | 정가 기준 비용: 모델 토큰, 런타임, 서버 도구를 Anthropic 정가로 계산([비용과 가격](cost.md#cost_type-how-the-cost-is-split)) |
+| `llm_agent_session_active_seconds_total` | 스레드가 하나 이상 실행 중이던 초. 런타임 과금의 기준 시간 |
+| `llm_agent_session_tool_requests_total` | 서버가 실행한 웹 검색과 가져오기 |
+
+- `model`은 세션 생성 응답에 나온 에이전트의 모델이고, 에이전트가 그 응답을 보지 못했으면 `unknown`입니다. 멀티 에이전트 세션의 토큰은 모두 메인 에이전트의 모델 아래에 들어갑니다.
+- 에이전트가 생성을 보지 못한 세션(재시작 전에 만들어졌거나, 다른 노드의 파드가 만든 세션)은 기준값부터 시작합니다. 첫 보고는 세지 않으므로, 이전 사용량은 두 번 세는 대신 빠집니다. 한 노드의 세션이 4,096개를 넘으면 가장 오래 보고가 없던 세션을 지우고, 그 세션이 다시 보고하면 기준값부터 다시 시작합니다.
+- 같은 보고를 두 번 보면 아무것도 더하지 않습니다.
+- 보고는 호출이 아니므로 `llm_requests_total`이나 지연 시간을 더하지 않습니다.
 
 ## 보았지만 기록하지 못한 호출 { #calls-seen-but-not-recorded }
 
@@ -72,7 +90,7 @@ Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 �
 | `stream_error` | 응답 스트림이 마지막 usage 대신 프로바이더의 `event: error` 프레임으로 끝나서(Gemini Interactions, Anthropic Messages, OpenAI Responses에서, 상태 코드는 200인 응답) 정확한 토큰 수가 전송되지 않았음 |
 | `too_many_websockets` | 노드에서 다른 WebSocket 1024개를 읽고 있을 때 Realtime, Responses, Gemini Live WebSocket이 열림. 연결마다 한 번 집계하며, 그 연결의 호출은 읽지 않음 |
 | `parser_failed` | 연결의 데이터에서 파서가 실패함(에이전트의 버그). 그 연결은 버리고 더 이상 읽지 않지만, 노드의 다른 모든 연결은 계속 기록함 |
-| `agent_session` | Claude Managed Agents 세션 호출(`POST /v1/sessions`, `/v1/sessions/{id}/events`). 보이기는 하지만 usage가 세션의 누적 합계이므로, 일부러 여기에 집계하고 호출 하나의 토큰으로 읽지 않음. 버려진 호출이 아님 |
+| `agent_session` | Claude Managed Agents 세션 호출(`POST /v1/sessions`, `/v1/sessions/{id}/events`). 보이기는 하지만 usage가 세션의 누적 합계이므로, 호출은 일부러 여기에 집계하고 합계는 [늘어난 만큼](#managed-agents-sessions) 기록함. 버려진 호출이 아님 |
 
 링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스. WebSocket은 1시간 뒤)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다.
 
