@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 7f216f63c666 -->
+<!-- translated from docs/en/cost.md, git blob cc01959b04d8 -->
 
 # Custos e preços { #cost-and-prices }
 
@@ -87,6 +87,7 @@ Como na fatura de um provedor. Uma parte igual a zero não é somada, então uma
 |---|---|
 | `served` | o provedor a atendeu |
 | `declined` | uma tentativa anterior de fallback do lado do servidor que o provedor cobrou, mas desviou para outro destino: só tokens e custo, sem contagem de requisições nem latência |
+| `advisor` | uma chamada à ferramenta advisor da Anthropic dentro da chamada atendida, sob o modelo advisor e cobrada pelos preços dele: só tokens e custo, sem contagem de requisições nem latência |
 
 Chamadas registradas como erro não geram custo.
 

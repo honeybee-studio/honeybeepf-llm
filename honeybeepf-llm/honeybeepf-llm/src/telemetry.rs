@@ -128,12 +128,13 @@ impl Prices {
     }
 }
 
-/// Which attempt of a server-side fallback a metric row is; a closed two-value `attempt` label
-/// so a declined attempt's billed tokens and cost are not read as a served call to that model.
+/// Which inference of a call a metric row is; a closed `attempt` label so a declined fallback
+/// attempt's or an advisor's billed tokens and cost are not read as a served call to that model.
 #[derive(Clone, Copy)]
 enum Attempt {
     Served,
     Declined,
+    Advisor,
 }
 
 impl Attempt {
@@ -141,6 +142,7 @@ impl Attempt {
         match self {
             Attempt::Served => "served",
             Attempt::Declined => "declined",
+            Attempt::Advisor => "advisor",
         }
     }
 }
@@ -370,8 +372,8 @@ impl HoneyBeeMetrics {
         labels.truncate(base);
     }
 
-    /// Record a served call, then the billed tokens and cost of each earlier server-side fallback
-    /// attempt under its own model. The served call owns the one request count and its latency;
+    /// Record a served call, then the billed tokens and cost of each declined fallback attempt and
+    /// advisor call under its own model. The served call owns the one request count and its latency;
     /// `attrs_for(model, status, attempt)` builds the label set, pod labels included.
     fn record_llm_call(
         &self,
@@ -395,11 +397,12 @@ impl HoneyBeeMetrics {
                 continue;
             }
             let model = attempt.model.as_deref().unwrap_or("unknown");
-            self.record_tokens(
-                attempt,
-                transport,
-                attrs_for(model, "success", Attempt::Declined),
-            );
+            let kind = if attempt.advisor {
+                Attempt::Advisor
+            } else {
+                Attempt::Declined
+            };
+            self.record_tokens(attempt, transport, attrs_for(model, "success", kind));
         }
     }
 

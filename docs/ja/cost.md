@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 7f216f63c666 -->
+<!-- translated from docs/en/cost.md, git blob cc01959b04d8 -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -87,6 +87,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 |---|---|
 | `served` | プロバイダーが処理した |
 | `declined` | サーバー側フォールバックで先に行われた試行のうち、プロバイダーが課金したうえで別の処理先に回したもの。トークン数とコストのみで、リクエスト数やレイテンシーは記録しない |
+| `advisor` | 処理された呼び出しの中で行われた Anthropic advisor ツールの呼び出し。advisor モデルの名前で記録し、そのモデルの価格で課金される。トークン数とコストのみで、リクエスト数やレイテンシーは記録しない |
 
 エラーとして記録された呼び出しには、コストは記録されません。
 

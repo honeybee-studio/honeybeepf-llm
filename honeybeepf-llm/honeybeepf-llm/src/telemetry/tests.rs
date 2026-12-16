@@ -604,6 +604,74 @@ fn llm_suppressed_fallback_attempt_records_tokens_but_no_cost() -> Result<()> {
 }
 
 #[test]
+fn llm_advisor_call_is_billed_at_its_own_model_on_an_advisor_row() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let json = r#"{"version": "t", "providers": [{"name": "p", "source": "s", "checked": "2026-12-16",
+        "models": {"claude-sonnet-5-5": {"input": 2, "output": 10, "cache_read": 0.1},
+                   "claude-opus-5-5": {"input": 4, "output": 20, "cache_read": 0.2}}}]}"#;
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(Some(json)));
+    // The advisor tool docs' usage example, executor Sonnet 5.5 and advisor Opus 5.5.
+    let usage = UsageInfo {
+        prompt_tokens: 2172,
+        completion_tokens: 531,
+        cache_read_tokens: Some(412),
+        model: Some("claude-sonnet-5-5".to_string()),
+        iterations: vec![UsageInfo {
+            prompt_tokens: 823,
+            completion_tokens: 1612,
+            model: Some("claude-opus-5-5".to_string()),
+            advisor: true,
+            ..UsageInfo::default()
+        }],
+        ..UsageInfo::default()
+    };
+    metrics.record_llm_call(
+        &usage,
+        "claude-sonnet-5-5",
+        1.0,
+        false,
+        Transport::Tls,
+        |model, status, attempt| {
+            vec![
+                KeyValue::new("model", model.to_string()),
+                KeyValue::new("status", status.to_string()),
+                KeyValue::new("attempt", attempt.as_str()),
+            ]
+        },
+    );
+
+    let rm = collect(&reader)?;
+    let attr = |attrs: &[KeyValue], key: &str| {
+        attrs
+            .iter()
+            .find(|kv| kv.key.as_str() == key)
+            .map(|kv| kv.value.to_string())
+    };
+    let cost = |attempt: &str, model: &str| -> f64 {
+        rm.sum_f64("llm_cost_usd_total").map_or(0.0, |sum| {
+            sum.data_points
+                .iter()
+                .filter(|p| attr(&p.attributes, "attempt").as_deref() == Some(attempt))
+                .filter(|p| attr(&p.attributes, "model").as_deref() == Some(model))
+                .map(|p| p.value)
+                .sum()
+        })
+    };
+    let requests: u64 = rm
+        .sum_u64("llm_requests_total")
+        .map_or(0, |sum| sum.data_points.iter().map(|p| p.value).sum());
+    assert_eq!(requests, 1);
+    // Executor: 1760 x $2 + 412 x $0.10 + 531 x $10; advisor: 823 x $4 + 1612 x $20 (per 1M).
+    assert!((cost("served", "claude-sonnet-5-5") - 0.008_871_2).abs() < 1e-9);
+    assert!((cost("advisor", "claude-opus-5-5") - 0.035_532).abs() < 1e-9);
+    assert!(cost("served", "claude-opus-5-5").abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
 fn llm_unparsed_calls_are_counted_by_reason() -> Result<()> {
     let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
     let provider = SdkMeterProvider::builder()

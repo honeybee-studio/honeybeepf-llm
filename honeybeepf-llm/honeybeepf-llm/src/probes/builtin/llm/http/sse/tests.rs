@@ -101,6 +101,54 @@ fn anthropic_mid_output_fallback_sse_reads_served_model_from_the_iteration() {
 }
 
 #[test]
+fn anthropic_advisor_sse_counts_the_advisor_once_from_the_last_iterations() {
+    // A message_delta follows each advisor result with the iterations so far; the final one lists
+    // them all. The last array wins, so the advisor call is one iteration, not two.
+    let body = concat!(
+        "event: message_start\n",
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"claude-sonnet-5-5\",",
+        "\"usage\":{\"input_tokens\":412,\"output_tokens\":1}}}\n\n",
+        "event: content_block_start\n",
+        "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"advisor_tool_result\",",
+        "\"tool_use_id\":\"srvtoolu_1\",\"content\":{\"type\":\"advisor_result\",\"text\":\"data: [DONE]\"}}}\n\n",
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"usage\":{\"input_tokens\":412,\"output_tokens\":89,\"iterations\":[",
+        "{\"type\":\"message\",\"input_tokens\":412,\"output_tokens\":89},",
+        "{\"type\":\"advisor_message\",\"model\":\"claude-opus-5-5\",\"input_tokens\":823,\"output_tokens\":1612}]}}\n\n",
+        "event: message_delta\n",
+        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":1760,",
+        "\"cache_read_input_tokens\":412,\"output_tokens\":531,\"iterations\":[",
+        "{\"type\":\"message\",\"input_tokens\":412,\"output_tokens\":89},",
+        "{\"type\":\"advisor_message\",\"model\":\"claude-opus-5-5\",\"input_tokens\":823,\"output_tokens\":1612},",
+        "{\"type\":\"message\",\"input_tokens\":1348,\"cache_read_input_tokens\":412,\"output_tokens\":442}]}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    );
+    let response = http11_sse(body);
+    let head = response.len() - body.len();
+    // Read as it streams, split at every byte: the mid-stream message_delta never settles the call.
+    let mut progress = ResponseProgress::default();
+    let mut last = None;
+    for end in head..=response.len() {
+        let read = Http11Parser.parse_response_from(&response[..end], &mut progress);
+        if let Some(info) = &read {
+            assert_eq!(info.completion_tokens, 531, "settled early at {end}");
+        }
+        last = read;
+    }
+    let info = last.expect("usage");
+    assert_eq!(info.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!((info.prompt_tokens, info.completion_tokens), (2172, 531));
+    assert_eq!(info.iterations.len(), 1);
+    let advisor = &info.iterations[0];
+    assert!(advisor.advisor);
+    assert_eq!(advisor.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(
+        (advisor.prompt_tokens, advisor.completion_tokens),
+        (823, 1612)
+    );
+}
+
+#[test]
 fn anthropic_fallback_sse_reads_category_from_content_block_start() {
     // Declined before output: the refusal category rides a content_block_start fallback block,
     // which the cursor must capture so a billed category (here `bio`) keeps its cost.
