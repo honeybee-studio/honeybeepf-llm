@@ -47,7 +47,8 @@ pub struct ModalityConfig {
     /// Gemini: array of `{modality, tokenCount}` for output (e.g. `candidatesTokensDetails`), or of
     /// `{modality, tokens}` (Interactions `output_tokens_by_modality`).
     pub output_array: Option<String>,
-    /// Gemini: array of `{modality, tokens}` for the cached input (Interactions `cached_tokens_by_modality`).
+    /// Gemini: array of `{modality, tokenCount}` for the cached input (e.g. `cacheTokensDetails`), or of
+    /// `{modality, tokens}` (Interactions `cached_tokens_by_modality`).
     pub cache_read_array: Option<String>,
 }
 

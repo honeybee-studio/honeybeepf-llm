@@ -48,7 +48,7 @@ gpt-realtime-mini: {input: 0.6, cache_read: 0.06, output: 2.4,
                     modalities: {audio: {input: 10, cache_read: 0.3, output: 20}, image: {input: 0.8}}}
 ```
 
-A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads, Gemini `*TokensDetails`, Gemini Interactions `*_tokens_by_modality`).
+A modality without its own price pays the base `input`, `cache_read` or `output`. The modality split comes from the response's usage (OpenAI `*_tokens_details`, Realtime `input_token_details.cached_tokens_details` for cache reads, Gemini `*TokensDetails` with `cacheTokensDetails` for cache reads, Gemini Interactions `*_tokens_by_modality`).
 
 ## When it applies
 

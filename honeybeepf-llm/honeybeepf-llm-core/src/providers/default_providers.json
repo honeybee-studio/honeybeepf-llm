@@ -196,7 +196,8 @@
         "cache_read_tokens": "cachedContentTokenCount",
         "required_field": "responseTokenCount",
         "input_modality_array": "promptTokensDetails",
-        "output_modality_array": "responseTokensDetails"
+        "output_modality_array": "responseTokensDetails",
+        "cache_read_modality_array": "cacheTokensDetails"
       },
       "request_extractor": "none"
     },
@@ -220,7 +221,8 @@
         "cache_read_tokens": "cachedContentTokenCount",
         "model_path": "modelVersion",
         "input_modality_array": "promptTokensDetails",
-        "output_modality_array": "candidatesTokensDetails"
+        "output_modality_array": "candidatesTokensDetails",
+        "cache_read_modality_array": "cacheTokensDetails"
       },
       "request_extractor": "contents"
     },

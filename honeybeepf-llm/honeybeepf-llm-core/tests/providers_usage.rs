@@ -286,6 +286,39 @@ fn test_gemini_splits_modalities_from_detail_arrays() {
     assert_eq!((u.prompt_tokens, u.completion_tokens), (1000, 800));
 }
 
+// 10,000 cached audio tokens and 100 new text tokens: the audio is billed at the audio cache-read rate.
+#[test]
+fn test_gemini_cached_audio_is_priced_at_the_audio_cache_rate() {
+    let table = PriceTable::builtin().expect("builtin price table");
+    let provider = default_provider(
+        "generativelanguage.googleapis.com",
+        "/v1beta/models/gemini-3-flash-preview:generateContent",
+    );
+    let response = json!({"modelVersion": "gemini-3-flash-preview", "usageMetadata": {
+        "promptTokenCount": 10100, "cachedContentTokenCount": 10000, "candidatesTokenCount": 50,
+        "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 100}, {"modality": "AUDIO", "tokenCount": 10000}],
+        "cacheTokensDetails": [{"modality": "AUDIO", "tokenCount": 10000}],
+        "candidatesTokensDetails": [{"modality": "TEXT", "tokenCount": 50}]}});
+    let u = provider.parse_usage(&response).expect("usage");
+    assert_eq!(u.cache_read_modalities, audio(10000));
+    let cost = table.cost(&u).expect("priced");
+    // gemini-3-flash-preview: text input $0.50/M, audio cache read $0.10/M.
+    assert!((cost.input - 0.000_05).abs() < 1e-12, "{cost:?}");
+    assert!((cost.cache_read - 0.001).abs() < 1e-12, "{cost:?}");
+}
+
+#[test]
+fn test_gemini_live_reads_cached_modalities() {
+    let registry = ProviderRegistry::with_defaults();
+    let message = json!({"serverContent": {"turnComplete": true},
+        "usageMetadata": {"promptTokenCount": 900, "cachedContentTokenCount": 800, "responseTokenCount": 40,
+            "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 100}, {"modality": "AUDIO", "tokenCount": 800}],
+            "cacheTokensDetails": [{"modality": "AUDIO", "tokenCount": 800}],
+            "responseTokensDetails": [{"modality": "AUDIO", "tokenCount": 40}]}});
+    let u = parse_in_order(&registry.providers, &message).expect("live usage");
+    assert_eq!(u.cache_read_modalities, audio(800));
+}
+
 #[test]
 fn test_text_only_call_has_no_modality_split() {
     let provider = default_provider("api.openai.com", "/v1/chat/completions");
