@@ -63,12 +63,28 @@ impl ConfigurableProvider {
         }
 
         let mut info = self.read_usage(usage, json)?;
+        let entries = response
+            .identity
+            .iterations_path
+            .as_ref()
+            .and_then(|path| get_nested_value(usage, path))
+            .and_then(Value::as_array);
+
+        // The top level sums only the executor's `message` entries; each advisor call is billed
+        // apart at its own model's rates. Compaction entries are left alone.
+        for entry in entries.into_iter().flatten().filter(|e| is_advisor(e)) {
+            if let Some(mut advisor) = self.read_usage(entry, entry)
+                && advisor.model.is_some()
+            {
+                advisor.advisor = true;
+                info.iterations.push(advisor);
+            }
+        }
 
         // Server-side fallback: the served attempt is the final `fallback_message` entry that the
-        // top-level usage already counts. Advisor and compaction also use `usage.iterations` but
-        // relate to the top level differently, so engage only when that entry is last.
-        if let Some(path) = &response.identity.iterations_path
-            && let Some(entries) = get_nested_value(usage, path).and_then(Value::as_array)
+        // top-level usage already counts. Compaction relates to the top level differently, so
+        // engage only when that entry is last.
+        if let Some(entries) = entries
             && let Some(served) = entries.last()
             && served.get("type").and_then(Value::as_str) == Some("fallback_message")
         {
@@ -81,7 +97,10 @@ impl ConfigurableProvider {
             // refusal category is read from the `content` fallback block that names the same
             // declined model in `from.model`, not by position: block and attempt counts can differ.
             let categories = fallback_categories(json);
-            for entry in &entries[..entries.len() - 1] {
+            for entry in entries[..entries.len() - 1]
+                .iter()
+                .filter(|e| !is_advisor(e))
+            {
                 if let Some(mut attempt) = self.read_usage(entry, entry)
                     && attempt.model.is_some()
                 {
@@ -152,8 +171,13 @@ impl ConfigurableProvider {
             inference_geo: optional_text(usage, &pricing.inference_geo),
             iterations: Vec::new(),
             cost_suppressed: false,
+            advisor: false,
         })
     }
+}
+
+fn is_advisor(entry: &Value) -> bool {
+    entry.get("type").and_then(Value::as_str) == Some("advisor_message")
 }
 
 struct Tokens {
