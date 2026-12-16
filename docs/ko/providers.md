@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 64b0a5bdcc55 -->
+<!-- translated from docs/en/providers.md, git blob 3ad2068d8852 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -21,7 +21,7 @@
 | Anthropic Messages | ✅ | ✅ | ✅ 읽기/쓰기 |
 | Google Gemini (`generateContent`, `streamGenerateContent`) | ✅ | ✅ | ✅ 읽기 |
 | Google Gemini Interactions API (Gemini API와 Vertex AI) | ✅ | ✅ | ✅ 읽기 |
-| Google Gemini Decisions API (`gemini-decision-1`)¹ | ✅ | | |
+| Google Gemini Decisions API (`gemini-decision-1`, `gemini-decision-2`)¹ | ✅ | | |
 | Azure OpenAI | ✅ Chat Completions | ✅ Responses API | |
 | Google Vertex AI (Gemini) | ✅ | ✅ | |
 | Vertex AI, Google Cloud, Microsoft Foundry의 Claude | ✅ | ✅ | ✅ 읽기/쓰기 |
@@ -30,7 +30,7 @@
 | Meta Model API, Muse Spark (`api.meta.ai`) | ✅ | ✅ | |
 | [OpenAI 호환 프로바이더](#openai-compatible-providers) | Chat Completions | | |
 
-¹ 입력 토큰만 기록합니다. 응답에 모델 이름이 없으므로 이 호출에는 가격이 매겨지지 않습니다.
+¹ 입력 토큰만 기록합니다. 응답에 모델 이름이 없어 요청 본문의 모델을 씁니다. HTTP/2에서는 아직 읽지 못해 그 호출에는 가격이 매겨지지 않습니다.
 
 압축된 응답(`gzip`, `br`, `zstd`, `deflate`)은 스트림을 포함해 압축을 풀어 읽습니다.
 

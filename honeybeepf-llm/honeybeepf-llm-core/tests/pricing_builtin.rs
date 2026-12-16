@@ -74,6 +74,7 @@ fn test_builtin_prices_match_the_pricing_pages() {
         (NOV_30, call("gemini-4-hydrogen", 10000, 2000).read(4000), Ok(0.0243)),
         (NOV_30 + 1, million("gemini-4-carbon"), Ok(4.0)),
         (NOV_30, million("gemini-decision-1"), Ok(0.1)),
+        (NOV_30, million("gemini-decision-2"), Ok(0.1)),
         // GPT-6.2: 10000×$8 + 4000×$0.40 + 2000×$40 for Astra; Sol long context 300000×$4 + 1000×$15,
         // and Fast (priority) doubles both.
         (NOV_30, call("gpt-6.2-astra", 14000, 2000).read(4000), Ok(0.1616)),
