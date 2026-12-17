@@ -64,8 +64,9 @@ pub struct HoneyBeeEngine {
 
 impl HoneyBeeEngine {
     pub fn new(settings: Settings, bytecode: &[u8]) -> Result<Self> {
-        bump_memlock_rlimit()?;
-        let tail_call_ok = u8::from(KernelVersion::current().is_ok_and(tail_call_allowed));
+        let kernel = KernelVersion::current().ok();
+        bump_memlock_rlimit(kernel);
+        let tail_call_ok = u8::from(kernel.is_some_and(tail_call_allowed));
         info!(
             "LLM probes keep the task stack (empty tail call): {}",
             tail_call_ok == 1
@@ -515,16 +516,28 @@ pub fn deny_dumps() {
     }
 }
 
-fn bump_memlock_rlimit() -> Result<()> {
+fn bump_memlock_rlimit(kernel: Option<KernelVersion>) {
     let rlim = libc::rlimit {
         rlim_cur: libc::RLIM_INFINITY,
         rlim_max: libc::RLIM_INFINITY,
     };
     let ret = unsafe { libc::setrlimit(libc::RLIMIT_MEMLOCK, &rlim) };
-    if ret != 0 {
-        warn!("Failed to increase rlimit");
+    if ret == 0 {
+        return;
     }
-    Ok(())
+    let e = std::io::Error::last_os_error();
+    if memlock_limits_maps(kernel) {
+        warn!(
+            "RLIMIT_MEMLOCK not raised ({e}): kernels before 5.11 need CAP_SYS_RESOURCE to load the probes"
+        );
+    } else {
+        debug!("RLIMIT_MEMLOCK not raised ({e}); this kernel does not need it");
+    }
+}
+
+/// Whether BPF maps count against RLIMIT_MEMLOCK: before 5.11 (memcg accounting), or when the version is unknown.
+fn memlock_limits_maps(kernel: Option<KernelVersion>) -> bool {
+    kernel.is_none_or(|k| k < KernelVersion::new(5, 11, 0))
 }
 
 /// The node whose pods the watcher lists. In a pod only `K8S_NODE_NAME` names it: the pod's hostname is the
@@ -578,6 +591,14 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+
+    #[test]
+    fn memlock_matters_only_before_5_11() {
+        assert!(memlock_limits_maps(Some(KernelVersion::new(5, 10, 0))));
+        assert!(memlock_limits_maps(None));
+        assert!(!memlock_limits_maps(Some(KernelVersion::new(5, 11, 0))));
+        assert!(!memlock_limits_maps(Some(KernelVersion::new(6, 8, 0))));
+    }
 
     #[tokio::test]
     async fn sigterm_stops_the_wait_instead_of_killing_the_agent() -> std::io::Result<()> {
