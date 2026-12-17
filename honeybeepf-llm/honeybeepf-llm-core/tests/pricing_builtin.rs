@@ -193,6 +193,7 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
         (NOV_30, gemini_voice("gemini-3.8-live"), Ok(0.000795)),
         (NOV_30, gemini_voice("gemini-3.8-live-extended-thinking"), Ok(0.000795)),
         (NOV_30, gemini_voice("gemini-4-live"), Ok(0.000795)),
+        (NOV_30, gemini_voice("gemini-live-1"), Ok(0.000795)),
         // Live Translate is priced for audio only: 18000×$3.50 + 42000×$21. Text tokens have no price.
         (NOV_30, call("gemini-4-live-translate", 18000, 42000).in_modalities(audio(18000)).out_modalities(audio(42000)), Ok(0.945)),
         (NOV_30, call("gemini-3.5-live-translate-preview", 18000, 42000).in_modalities(audio(18000)).out_modalities(audio(42000)), Ok(0.945)),
@@ -207,7 +208,8 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
         // Nano Banana 3: an image prompt and one 1K image (1120 tokens) with a caption,
         // 1000×$1.50 + 100×$7.50 + 1120×$30.
         (DEC_31, call("gemini-nano-banana-3", 1000, 1220).in_modalities(image(258)).out_modalities(image(1120)), Ok(0.03585)),
-        // No Live model lists a cached-input price.
+        // Gemini Live 1 is the first Live model with a cached-input price: 500×$0.75 + 500×$0.0375.
+        (NOV_30, call("gemini-live-1", 1000, 0).read(500), Ok(0.00039375)),
         (NOV_30, call("gemini-3.8-live", 1000, 0).read(500), MISSING),
         (NOV_30, million("gemini-robotics-er-2-streaming-preview"), Ok(1.0)),
         (DEC_31 + 1, million("gemini-robotics-er-2-streaming-preview"), Ok(2.0)),
