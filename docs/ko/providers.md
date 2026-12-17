@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 3ad2068d8852 -->
+<!-- translated from docs/en/providers.md, git blob 4bacd3723a71 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -79,11 +79,14 @@ k3s의 파드에서도 `python:3.12-slim`, `python:3.13-alpine`, `node:24-slim`�
 | 런타임 | TLS 라이브러리 | 보임 |
 |---|---|:-:|
 | Python (CPython: slim, Alpine, 배포판) | 공유 `libssl` | ✅ |
+| uv가 설치한 Python (python-build-standalone) | `python` 실행 파일 안의 OpenSSL, 심볼 테이블에 있음 | ✅ |
 | Node.js 공식 바이너리와 `node:` 이미지 | `node` 실행 파일에 내장된 OpenSSL | ✅ |
 | 배포판 패키지의 Node.js | 공유 `libssl` | ✅ |
 | curl과 그 밖에 `libssl`에 링크된 프로그램 | 공유 `libssl` | ✅ |
+| .NET, Ruby, PHP (curl), native-tls를 쓰는 Rust | 공유 `libssl` | ✅ |
 | Go 1.20+, 스트립 여부 무관, amd64와 arm64 | 실행 파일 안의 `crypto/tls` | ✅ |
 | GnuTLS에 링크된 프로그램 | 공유 `libgnutls` | ✅ |
+| netty-tcnative를 쓰는 Netty 기반 Java (Azure SDK, gRPC-Java) | netty-tcnative 안의 BoringSSL, 심볼 테이블에 있음 | ✅ |
 | 1.20 이전 Go, `crypto/tls` 포크(uTLS), rustls, Java (JSSE), NSS | 프로브 없음 | ❌ |
 
 클러스터에서 보이지 않는 워크로드를 나열하려면 [보이지 않는 워크로드 찾기](guides/coverage.md)를 참고하세요.
