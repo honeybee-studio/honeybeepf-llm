@@ -1,4 +1,5 @@
 mod aead;
+pub(crate) mod agent_sessions;
 mod background;
 mod conn_filter;
 #[cfg(feature = "k8s")]

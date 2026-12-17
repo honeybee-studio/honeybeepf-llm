@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob cc01959b04d8 -->
+<!-- translated from docs/en/cost.md, git blob cc60d8012666 -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -80,6 +80,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `cache_read` | プロバイダーのキャッシュから提供されたプロンプトトークン |
 | `cache_write` | プロバイダーのキャッシュに書き込まれたプロンプトトークン |
 | `output` | すべての補完トークン (推論トークンを含む) |
+| `agent_session` | [Managed Agents セッション](metrics.md#managed-agents-sessions)のリスト価格で数えたコストの増分: モデルのトークン、実行時間、サーバー側ツールを Anthropic のリスト価格で計算した、セッション自身が報告する値。この行には `price_table_version` がありません |
 
 ### `attempt`: 処理されたか、見送られたか { #attempt-served-or-declined }
 

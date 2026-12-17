@@ -9,6 +9,7 @@ use crate::probes::builtin::llm::background::BackgroundCalls;
 use crate::probes::builtin::llm::http::{self, ProtocolParser};
 use crate::telemetry::Transport;
 
+mod agent_route;
 mod background;
 mod h2_route;
 mod ws_route;
@@ -574,6 +575,7 @@ impl StreamProcessor {
                     if self.record_only {
                         if http::Http11Parser::is_complete_response(&self.read_buf) {
                             self.state = ProcessorState::Finished;
+                            self.note_created_session(background, ctx);
                             return Self::count_unparsed(UnparsedReason::AgentSession, ctx);
                         }
                     } else {

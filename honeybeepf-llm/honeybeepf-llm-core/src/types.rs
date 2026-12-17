@@ -13,6 +13,9 @@ pub enum Operation {
     Chat,
     /// Embedding calls, billed on input tokens only.
     Embeddings,
+    /// Tokens a Claude Managed Agents session's running totals grew by; never set from a provider file.
+    #[serde(skip)]
+    AgentSession,
 }
 
 impl Operation {
@@ -21,6 +24,7 @@ impl Operation {
         match self {
             Self::Chat => "chat",
             Self::Embeddings => "embeddings",
+            Self::AgentSession => "agent_session",
         }
     }
 }

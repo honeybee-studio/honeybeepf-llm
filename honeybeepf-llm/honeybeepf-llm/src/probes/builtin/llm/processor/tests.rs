@@ -263,7 +263,7 @@ fn unparsed(out: &[Outcome]) -> Vec<UnparsedReason> {
 
 const SESSION_REQUEST: &[u8] = b"POST /v1/sessions HTTP/1.1\r\nHost: api.anthropic.com\r\nContent-Type: application/json\r\n\r\n{\"system\":\"You are helpful\"}";
 const EVENTS_REQUEST: &[u8] = b"POST /v1/sessions/sess_1/events HTTP/1.1\r\nHost: api.anthropic.com\r\nContent-Type: application/json\r\n\r\n{\"events\":[]}";
-// The session object carries a cumulative session total; it must be counted, never recorded as tokens.
+// The session object carries a cumulative session total: the call is counted, the total kept for the session.
 const SESSION_RESPONSE: &str = r#"{"id":"sess_1","type":"session","usage":{"input_tokens":5000,"output_tokens":3200,"cache_read_input_tokens":20000,"list_cost":{"amount":"187","currency":"USD"}}}"#;
 // An events send is acknowledged with no usage; the call is still a session call and must be counted.
 const EVENTS_ACK: &str = r#"{"data":[{"id":"evt_1","type":"user.message"}]}"#;
@@ -290,6 +290,24 @@ fn test_managed_agents_session_call_is_counted_agent_session_not_recorded() {
         &h1("application/json", MESSAGES_RESPONSE),
     );
     assert_eq!(next.last(), Some(&Outcome::Recorded), "{next:?}");
+}
+
+#[test]
+fn test_managed_agents_create_response_starts_its_session_totals() {
+    use crate::probes::builtin::llm::agent_sessions::{Total, Totals};
+    let mut bg = BackgroundCalls::default();
+    let mut p = StreamProcessor::new();
+    let out = exchange_with(
+        &mut p,
+        &mut bg,
+        SESSION_REQUEST,
+        &h1("application/json", SESSION_RESPONSE),
+    );
+    assert_eq!(unparsed(&out), [UnparsedReason::AgentSession], "{out:?}");
+    // Created here, so a later report grows from the create response's totals, not from a baseline.
+    let later = Totals::from_usage(&serde_json::json!({"input_tokens": 5100})).expect("usage");
+    let (growth, _) = bg.sessions.report("sess_1", later).expect("grew");
+    assert_eq!(growth[Total::Input], 100);
 }
 
 #[test]

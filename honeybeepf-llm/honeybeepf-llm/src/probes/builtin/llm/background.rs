@@ -39,6 +39,8 @@ impl PendingCall {
 #[derive(Default)]
 pub struct BackgroundCalls {
     calls: HashMap<Box<str>, PendingCall>,
+    /// Managed Agents session totals, node-wide for the same reason: a session's reports reach any connection.
+    pub sessions: super::agent_sessions::AgentSessions,
 }
 
 impl BackgroundCalls {
