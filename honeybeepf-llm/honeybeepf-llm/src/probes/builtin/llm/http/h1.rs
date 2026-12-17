@@ -4,7 +4,7 @@ use honeybeepf_llm_core::byte_utils;
 use honeybeepf_llm_core::chunked::{ChunkRules, ChunkState, ChunkWalk};
 use honeybeepf_llm_core::types::UsageInfo;
 
-use super::body::{BackgroundState, extract_text_from_json, is_response_id, parse_response_json};
+use super::body::{BackgroundState, is_response_id, parse_response_json};
 use super::encoding;
 use super::eventstream::{EventStreamCursor, parse_event_stream_body};
 use super::registry::{PROVIDER_REGISTRY, detect_by_shape, is_llm_path};
@@ -357,13 +357,6 @@ impl ProtocolParser for Http11Parser {
             }
         }
         None
-    }
-
-    fn extract_request_text(&self, buffer: &[u8]) -> String {
-        let body_start = byte_utils::find_pattern(buffer, b"\r\n\r\n").map_or(0, |i| i + 4);
-
-        let json_body = String::from_utf8_lossy(&buffer[body_start..]);
-        extract_text_from_json(&json_body)
     }
 
     fn parse_response(&self, buffer: &[u8]) -> Option<UsageInfo> {

@@ -80,7 +80,6 @@ builtinProbes:
     #       prompt_tokens: "prompt_eval_count" # Field name for input tokens
     #       completion_tokens: "eval_count"    # Field name for output tokens
     #       model_path: "model"
-    #     request_extractor: "messages"       # How to extract prompt text (messages, contents, prompt, input)
     # In-cluster plaintext (non-TLS) capture: add `plaintext: { port }` to a provider whose hosts are
     # Services the app calls over HTTP. The agent captures those calls at the socket layer (no proxy)
     # and records them with transport="plain". It needs cgroup v2 and kernel 5.10+, and the chart then

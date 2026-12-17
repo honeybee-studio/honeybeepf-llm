@@ -56,9 +56,6 @@ pub trait ProtocolParser: Send + Sync {
     /// Uses the global PROVIDER_REGISTRY for host/path matching.
     fn detect_request(&self, buffer: &[u8]) -> Option<Detected>;
 
-    /// Extract request text for token estimation
-    fn extract_request_text(&self, buffer: &[u8]) -> String;
-
     /// Parse response buffer. Returns UsageInfo if complete.
     fn parse_response(&self, buffer: &[u8]) -> Option<UsageInfo>;
 

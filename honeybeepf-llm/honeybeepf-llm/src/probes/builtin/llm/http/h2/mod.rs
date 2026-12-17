@@ -12,7 +12,7 @@ use serde_json::Value;
 use honeybeepf_llm_core::byte_utils;
 use honeybeepf_llm_core::types::UsageInfo;
 
-use super::body::{extract_text_from_json, is_responses_event, parse_response_json_value};
+use super::body::{is_responses_event, parse_response_json_value};
 use super::registry::{KNOWN_HOSTS, is_llm_path};
 use super::{Detected, ProtocolParser};
 
@@ -72,20 +72,6 @@ impl ProtocolParser for Http2Parser {
 
     fn writes_during_response(&self) -> bool {
         true
-    }
-
-    fn extract_request_text(&self, buffer: &[u8]) -> String {
-        let json_objects = byte_utils::extract_h2_json_all(buffer);
-        for payload in &json_objects {
-            let json_str = String::from_utf8_lossy(payload);
-            let text = extract_text_from_json(&json_str);
-            if !text.is_empty() {
-                return text;
-            }
-        }
-
-        let text = String::from_utf8_lossy(buffer);
-        extract_text_from_json(&text)
     }
 
     fn parse_response(&self, buffer: &[u8]) -> Option<UsageInfo> {
