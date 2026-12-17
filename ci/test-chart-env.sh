@@ -29,4 +29,10 @@ if [ -n "$missing" ]; then
   echo "::error::ConfigMap keys not passed to the agent: ${missing//$'\n'/ }"
   exit 1
 fi
+# A collector CA only applies over TLS: with a plaintext endpoint the install must fail, not send in the clear.
+if helm template env charts/honeybeepf-llm --set output.otlp.endpoint=c:4317 --set output.otlp.caSecret=ca >/dev/null 2>&1; then
+  echo "::error::output.otlp.caSecret with a plaintext endpoint renders; it must fail"
+  exit 1
+fi
+helm template env charts/honeybeepf-llm --set output.otlp.endpoint=https://c:4317 --set output.otlp.caSecret=ca >/dev/null
 echo "ok - $(echo "$config" | wc -l) ConfigMap keys, all passed by name"

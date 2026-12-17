@@ -18,7 +18,7 @@ output:
     # CA in caSecret if set, else the system roots.
     endpoint: ""
     # Secret in the release namespace with the collector's CA (key ca.crt), for a private CA; it replaces the system
-    # roots. Used with https:// only.
+    # roots. Needs an https:// endpoint; the install fails otherwise.
     caSecret: ""
     # Secret key holding gRPC headers to send, for example an auth token: "authorization=Bearer <token>"
     # (comma-separated key=value pairs, the OTEL_EXPORTER_OTLP_HEADERS format).
