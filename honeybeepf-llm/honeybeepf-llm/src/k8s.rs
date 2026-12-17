@@ -295,17 +295,28 @@ impl PodResolver {
             // The bare watcher re-lists on the next poll after an error; without backoff a 403 is a busy loop.
             let stream = watcher(api, watcher_config).default_backoff();
             tokio::pin!(stream);
+            // (namespace, name) of each pod a (re-)list returned so far; a re-list sends no Delete for the rest.
+            let mut listed: Option<HashSet<(String, String)>> = None;
 
             while let Some(event) = stream.next().await {
                 match event {
                     Ok(watcher::Event::Apply(pod) | watcher::Event::InitApply(pod)) => {
+                        if let (Some(listed), Some(name)) = (listed.as_mut(), &pod.metadata.name) {
+                            let namespace = pod.metadata.namespace.clone().unwrap_or_default();
+                            listed.insert((namespace, name.clone()));
+                        }
                         let cronjob = resolver.lookup_cronjob(&jobs_client, &pod).await;
                         resolver.apply_pod_event(&pod, false, cronjob);
                     }
                     Ok(watcher::Event::Delete(pod)) => {
                         resolver.apply_pod_event(&pod, true, None);
                     }
-                    Ok(watcher::Event::Init | watcher::Event::InitDone) => {}
+                    Ok(watcher::Event::Init) => listed = Some(HashSet::new()),
+                    Ok(watcher::Event::InitDone) => {
+                        if let Some(listed) = listed.take() {
+                            resolver.forget_pods_not_listed(&listed);
+                        }
+                    }
                     Err(e) => {
                         // One line per backoff step, not per request.
                         warn!("K8s pod watcher error: {e}. Will retry.");
@@ -398,6 +409,23 @@ impl PodResolver {
                 }
                 kept
             });
+        }
+    }
+
+    /// Drop every stored pod a completed (re-)list did not return: it was deleted while the watch was down.
+    fn forget_pods_not_listed(&self, listed: &HashSet<(String, String)>) {
+        let mut gone: HashMap<String, Vec<String>> = HashMap::new();
+        if let Ok(store) = self.pod_store.read() {
+            for (cid, info) in store.iter() {
+                if !listed.contains(&(info.namespace.clone(), info.pod_name.clone())) {
+                    gone.entry(info.namespace.clone())
+                        .or_default()
+                        .push(cid.clone());
+                }
+            }
+        }
+        for (namespace, cids) in gone {
+            self.forget_containers(&namespace, &cids);
         }
     }
 
@@ -1044,6 +1072,94 @@ mod tests {
         assert!(
             n <= 10,
             "{n} API requests in 2 s: the watcher retries without backoff"
+        );
+    }
+
+    /// A pod deleted while the watch was down (410 Gone, then a re-list) gets no Delete event and must still go.
+    #[tokio::test]
+    async fn test_relist_forgets_pods_deleted_while_watch_was_down() {
+        use std::sync::atomic::AtomicUsize;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (lists, watches) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let relist = Arc::new(tokio::sync::Notify::new());
+        let cid = "ab".repeat(32);
+        let pod = format!(
+            r#"{{"apiVersion":"v1","kind":"Pod","metadata":{{"name":"p-1","namespace":"team-a","uid":"u1","resourceVersion":"1"}},"status":{{"containerStatuses":[{{"name":"c","containerID":"containerd://{cid}","image":"x","imageID":"","ready":true,"restartCount":0}}]}}}}"#
+        );
+        let (l, w, r) = (
+            Arc::clone(&lists),
+            Arc::clone(&watches),
+            Arc::clone(&relist),
+        );
+        let server = tokio::spawn(async move {
+            while let Ok((mut conn, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 8192];
+                let n = conn.read(&mut buf).await.unwrap_or(0);
+                let is_watch = String::from_utf8_lossy(&buf[..n])
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line.contains("watch=true"));
+                let (l, w, r, pod) = (Arc::clone(&l), Arc::clone(&w), Arc::clone(&r), pod.clone());
+                tokio::spawn(async move {
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n";
+                    let body = if is_watch && w.fetch_add(1, Ordering::Relaxed) == 0 {
+                        r#"{"type":"ERROR","object":{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","reason":"Expired","code":410}}"#.to_string() + "\n"
+                    } else if is_watch {
+                        let _ = conn.write_all(format!("{head}\r\n").as_bytes()).await;
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        return;
+                    } else {
+                        // The pod is gone by the re-list, which waits until the test saw the first list stored.
+                        let items = if l.fetch_add(1, Ordering::Relaxed) == 0 {
+                            pod
+                        } else {
+                            r.notified().await;
+                            String::new()
+                        };
+                        format!(
+                            r#"{{"kind":"PodList","apiVersion":"v1","metadata":{{"resourceVersion":"5"}},"items":[{items}]}}"#
+                        )
+                    };
+                    let resp = format!("{head}Content-Length: {}\r\n\r\n{body}", body.len());
+                    let _ = conn.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let config = kube::Config::new(format!("http://{addr}").parse().unwrap());
+        let client = Client::try_from(config).unwrap();
+        let resolver = Arc::new(PodResolver {
+            cgroup_v2: false,
+            ..PodResolver::new()
+        });
+        let watcher = resolver.spawn_pod_watcher(client, "node-a");
+        let stored = || resolver.stored_ids("team-a", "p-1");
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while stored().is_empty() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            stored(),
+            [cid[..12].to_string()],
+            "the first list stores the pod"
+        );
+        relist.notify_one();
+        while !stored().is_empty() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        watcher.abort();
+        server.abort();
+        let (lists, watches) = (
+            lists.load(Ordering::Relaxed),
+            watches.load(Ordering::Relaxed),
+        );
+        assert!(lists >= 2, "no re-list (lists {lists}, watches {watches})");
+        assert!(
+            stored().is_empty(),
+            "a pod missing from the re-list is still stored"
         );
     }
 
