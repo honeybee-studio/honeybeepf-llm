@@ -215,7 +215,7 @@
     {
       "name": "gemini",
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
-      "checked": "2026-12-16",
+      "checked": "2026-12-17",
       "models": {
         "gemini-4-neon": {"input": 3, "output": 15, "cache_read": 0.15},
         "gemini-nano-banana-3": {"input": 1.5, "output": 7.5, "modalities": {"image": {"output": 30}}},
@@ -245,6 +245,8 @@
         "gemini-2.5-flash-lite": {"input": 0.1, "output": 0.4, "cache_read": 0.01, "modalities": {"audio": {"input": 0.3, "cache_read": 0.03}}},
         "gemini-3.8-live": {"input": 0.75, "output": 4.5, "modalities": {"audio": {"input": 3, "output": 12}, "image": {"input": 1}, "video": {"input": 1}}},
         "gemini-3.8-live-extended-thinking": {"input": 0.75, "output": 4.5, "modalities": {"audio": {"input": 3, "output": 12}, "image": {"input": 1}, "video": {"input": 1}}},
+        "gemini-live-1": {"input": 0.75, "output": 4.5, "cache_read": 0.0375,
+          "modalities": {"audio": {"input": 3, "output": 12, "cache_read": 0.15}, "image": {"input": 1, "cache_read": 0.05}, "video": {"input": 1, "cache_read": 0.05}}},
         "gemini-4-live": {"input": 0.75, "output": 4.5, "modalities": {"audio": {"input": 3, "output": 12}, "image": {"input": 1}, "video": {"input": 1}}},
         "gemini-4-live-translate": {"modalities": {"audio": {"input": 3.5, "output": 21}}},
         "gemini-3.5-live-translate-preview": {"modalities": {"audio": {"input": 3.5, "output": 21}}},
