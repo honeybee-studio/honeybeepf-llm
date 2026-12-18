@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob cc60d8012666 -->
+<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -31,6 +31,14 @@
 비용은 정가 × 토큰 수로, 계정에서 빠지는 것(크레딧, 약정·볼륨 할인, 무료 사용량)을 빼기 전 금액입니다. 청구서에서 크레딧과 할인을 빼기 전 금액과 비교하거나, 계약 가격을 [직접 정한 가격](guides/prices.md)으로 넣으세요. 에이전트가 보지 못하는 호출(같은 키로 클러스터 밖에서 한 호출 등)은 청구서에는 있지만 메트릭에는 없습니다.
 
 2027-01-12부터 Gemini 4 모델은 캐시 쓰기를 입력 단가의 1.25배로 과금합니다. 응답에는 캐시에서 읽은 토큰 수는 있지만 캐시에 쓴 토큰 수는 없어서, 쓴 토큰은 1.25배가 아니라 보통 입력 단가로 계산되고 메트릭이 청구서보다 낮게 나옵니다. 캐시 쓰기를 끈 요청은 보통 입력 단가를 내므로 이때는 둘이 맞습니다.
+
+청구서와 비교할 수 있도록 청구 기간 동안의 네임스페이스별 지출을 구합니다(비용 대시보드에서는 기간 패널에 Grafana의 "This month" 범위를 고르세요):
+
+```promql
+sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[30d]))
+```
+
+Prometheus가 아직 보관 중인 데이터만 포함합니다. 함께 제공되는 설치에서는 35일이며, [데이터 보관 기간](install.md#how-long-the-bundled-prometheus-keeps-data)을 참고하세요.
 
 ## 워크로드별 지출 { #spend-per-workload }
 

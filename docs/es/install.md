@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
+<!-- translated from docs/en/install.md, git blob 5f228d7bb0b5 -->
 
 # Instalación { #install }
 
@@ -52,6 +52,21 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
 ```
 
 Cada línea es un espacio de nombres y su gasto en USD a los precios de lista de la [tabla de precios](cost.md). Las llamadas a modelos sin precio se cuentan en su lugar en `honeybeepf_llm_unpriced_tokens_total`.
+
+### Cuánto tiempo guarda los datos el Prometheus incluido { #how-long-the-bundled-prometheus-keeps-data }
+
+El Prometheus incluido guarda 35 días de métricas, como máximo 7 GB, en un volumen de 8Gi de la StorageClass predeterminada del clúster, así que un mes natural de gasto sobrevive a un reinicio de Prometheus. Con su recolección cada minuto, una serie ocupa unos 100 KB en 35 días, así que 10.000 series necesitan alrededor de 1 GB; `target_pod_name` hace que el número crezca a medida que los pods van y vienen.
+
+En un clúster sin StorageClass predeterminada, el volumen se queda en `Pending` y Prometheus no arranca. Indique una clase o, en un clúster de pruebas, guarde los datos solo hasta que el pod se reinicie:
+
+```bash
+helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+  --set prometheus.server.persistentVolume.storageClass=<class>
+# o, los datos se pierden cuando el pod se reinicia:
+#   --set prometheus.server.persistentVolume.enabled=false
+```
+
+Para guardar más de un mes, aumente juntos `prometheus.server.retention`, `prometheus.server.retentionSize` y `prometheus.server.persistentVolume.size`, o envíe las métricas a un almacenamiento a largo plazo (Thanos, Mimir, VictoriaMetrics) con `remote_write` de Prometheus.
 
 ## Un collector fuera del clúster { #a-collector-outside-the-cluster }
 
