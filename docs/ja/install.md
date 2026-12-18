@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 285608ce2cf4 -->
+<!-- translated from docs/en/install.md, git blob 9483aa040538 -->
 
 # インストール { #install }
 
@@ -54,6 +54,21 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
 ```
 
 各行は Namespace と、[価格表](cost.md)の定価で計算した USD の支出です。価格のないモデルへの呼び出しは、代わりに `honeybeepf_llm_unpriced_tokens_total` に数えられます。
+
+### 同梱の Prometheus がデータを保持する期間 { #how-long-the-bundled-prometheus-keeps-data }
+
+同梱の Prometheus は、クラスターのデフォルト StorageClass の 8Gi ボリュームに、最大 7 GB までメトリクスを 35 日間保持します。そのため、1 か月分の支出は Prometheus が再起動しても残ります。1 分ごとのスクレイプでは 1 つの系列が 35 日間で約 100 KB を使うので、10,000 系列で約 1 GB が必要です。`target_pod_name` があるため、Pod の作成と削除に応じて系列の数が増えます。
+
+デフォルト StorageClass がないクラスターでは、ボリュームが `Pending` のままになり、Prometheus は起動しません。クラスを指定するか、テスト用クラスターでは Pod が再起動するまでだけデータを保持してください。
+
+```bash
+helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+  --set prometheus.server.persistentVolume.storageClass=<class>
+# または、Pod の再起動でデータが失われる設定:
+#   --set prometheus.server.persistentVolume.enabled=false
+```
+
+1 か月より長く保持するには、`prometheus.server.retention`、`prometheus.server.retentionSize`、`prometheus.server.persistentVolume.size` を一緒に増やすか、Prometheus の `remote_write` で長期保存先 (Thanos、Mimir、VictoriaMetrics) にメトリクスを送ってください。
 
 ## クラスター外の Collector { #a-collector-outside-the-cluster }
 

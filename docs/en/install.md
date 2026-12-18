@@ -50,6 +50,21 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
 
 Each line is a namespace and its spend in USD at the list prices of the [price table](cost.md). Calls to models with no price are counted in `honeybeepf_llm_unpriced_tokens_total` instead.
 
+### How long the bundled Prometheus keeps data
+
+The bundled Prometheus keeps 35 days of metrics, at most 7 GB, on an 8Gi volume from the cluster's default StorageClass, so a calendar month of spend survives a Prometheus restart. At its 1-minute scrape a series takes about 100 KB over 35 days, so 10,000 series need about 1 GB; `target_pod_name` makes the count grow as pods come and go.
+
+On a cluster with no default StorageClass the volume stays `Pending` and Prometheus does not start. Name a class, or, on a test cluster, keep the data only until the pod restarts:
+
+```bash
+helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+  --set prometheus.server.persistentVolume.storageClass=<class>
+# or, data lost when the pod restarts:
+#   --set prometheus.server.persistentVolume.enabled=false
+```
+
+To keep more than a month, raise `prometheus.server.retention`, `prometheus.server.retentionSize` and `prometheus.server.persistentVolume.size` together, or send the metrics to a long-term store (Thanos, Mimir, VictoriaMetrics) with Prometheus `remote_write`.
+
 ## A collector outside the cluster
 
 To send metrics to a collector outside the cluster, use TLS and, if the collector requires it, an auth header:

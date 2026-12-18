@@ -1,8 +1,12 @@
 prometheus:
   server:
+    # A calendar month plus the day the alerts look back (offset 1d), on a volume of the default StorageClass.
+    # retentionSize drops the oldest blocks before the volume fills, so a full volume does not stop Prometheus.
     persistentVolume:
-      enabled: false
-    retention: "2d"
+      enabled: true
+      size: 8Gi
+    retention: "35d"
+    retentionSize: "7GB"
     resources:
       limits:
         cpu: 500m

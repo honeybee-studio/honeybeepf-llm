@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 285608ce2cf4 -->
+<!-- translated from docs/en/install.md, git blob 9483aa040538 -->
 
 # 安装 { #install }
 
@@ -54,6 +54,21 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
 ```
 
 每行是一个命名空间及其按[价格表](cost.md)标价计算的 USD 支出。调用无价格模型的 token 改为计入 `honeybeepf_llm_unpriced_tokens_total`。
+
+### 随附的 Prometheus 保留数据的时间 { #how-long-the-bundled-prometheus-keeps-data }
+
+随附的 Prometheus 将指标保留 35 天，最多 7 GB，存放在集群默认 StorageClass 提供的 8Gi 卷上，因此一个自然月的支出在 Prometheus 重启后仍然保留。按每分钟一次的抓取，一个序列 35 天约占 100 KB，因此 10,000 个序列约需 1 GB；`target_pod_name` 会让序列数随 Pod 的创建和删除而增长。
+
+在没有默认 StorageClass 的集群中，卷会停留在 `Pending`，Prometheus 不会启动。请指定一个存储类；在测试集群中，也可以只把数据保留到 Pod 重启为止：
+
+```bash
+helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+  --set prometheus.server.persistentVolume.storageClass=<class>
+# 或者，Pod 重启时数据会丢失：
+#   --set prometheus.server.persistentVolume.enabled=false
+```
+
+要保留超过一个月，请同时调大 `prometheus.server.retention`、`prometheus.server.retentionSize` 和 `prometheus.server.persistentVolume.size`，或者用 Prometheus 的 `remote_write` 把指标发送到长期存储（Thanos、Mimir、VictoriaMetrics）。
 
 ## 集群外部的收集器 { #a-collector-outside-the-cluster }
 
