@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob e173538d2ab8 -->
+<!-- translated from docs/en/install.md, git blob be452dc234c8 -->
 
 # 설치 { #install }
 
@@ -52,6 +52,21 @@ curl -s localhost:9090/api/v1/query --data-urlencode \
 ```
 
 각 줄은 네임스페이스와 [가격표](cost.md)의 정가로 계산한 USD 지출입니다. 가격이 없는 모델 호출은 대신 `honeybeepf_llm_unpriced_tokens_total`에 집계됩니다.
+
+### 함께 제공되는 Prometheus의 보관 기간 { #how-long-the-bundled-prometheus-keeps-data }
+
+함께 제공되는 Prometheus는 메트릭을 35일 동안, 최대 7 GB까지 클러스터 기본 StorageClass의 8Gi 볼륨에 보관하므로, 한 달치 지출이 Prometheus가 재시작돼도 남습니다. 1분마다 수집하면 시계열 하나가 35일 동안 약 100 KB를 차지하므로 시계열 10,000개에 약 1 GB가 필요합니다. `target_pod_name` 때문에 pod가 생기고 사라질수록 시계열 수가 늘어납니다.
+
+기본 StorageClass가 없는 클러스터에서는 볼륨이 `Pending`에 머물고 Prometheus가 시작되지 않습니다. 클래스를 지정하거나, 테스트 클러스터라면 pod가 재시작될 때까지만 데이터를 보관하세요:
+
+```bash
+helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+  --set prometheus.server.persistentVolume.storageClass=<class>
+# 또는, pod가 재시작되면 데이터가 사라짐:
+#   --set prometheus.server.persistentVolume.enabled=false
+```
+
+한 달보다 길게 보관하려면 `prometheus.server.retention`, `prometheus.server.retentionSize`, `prometheus.server.persistentVolume.size`를 함께 늘리거나, Prometheus `remote_write`로 장기 저장소(Thanos, Mimir, VictoriaMetrics)에 메트릭을 보내세요.
 
 ## 클러스터 외부의 Collector { #a-collector-outside-the-cluster }
 

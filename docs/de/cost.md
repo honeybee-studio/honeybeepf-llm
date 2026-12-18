@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob cc60d8012666 -->
+<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -31,6 +31,14 @@ Bevor Sie einer Summe vertrauen, vergleichen Sie die Kosten mit `llm_unpriced_to
 Die Kosten sind Listenpreis mal Token, vor allem, was Ihr Konto abzieht: Guthaben, Rabatte für zugesagte Nutzung oder Volumen und kostenlose Kontingente. Vergleichen Sie sie mit dem Rechnungsbetrag vor Guthaben und Rabatten, oder tragen Sie Ihre Vertragspreise als [eigene Preise](guides/prices.md) ein. Aufrufe, die der Agent nicht sieht, etwa von außerhalb des Clusters mit demselben Schlüssel, stehen auf der Rechnung, aber nicht in den Metriken.
 
 Ab dem 12.01.2027 berechnen Gemini-4-Modelle Cache-Schreibvorgänge mit dem 1,25-Fachen des Input-Preises. Ihre Antworten nennen die aus dem Cache gelesenen Token, aber nicht die in den Cache geschriebenen, daher wird jedes geschriebene Token zum einfachen Input-Preis statt zum 1,25-Fachen gezählt, und die Metriken liegen unter der Rechnung. Eine Anfrage, die Cache-Schreibvorgänge abschaltet, zahlt den einfachen Input-Preis; dann stimmen beide überein.
+
+Ausgaben pro Namespace über einen Abrechnungszeitraum, zum Vergleich mit der Rechnung (wählen Sie im Kosten-Dashboard für die Zeitraum-Panels Grafanas Bereich "This month"):
+
+```promql
+sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[30d]))
+```
+
+Das umfasst nur die Daten, die Prometheus noch aufbewahrt: 35 Tage bei der mitgelieferten Installation, siehe [wie lange es Daten aufbewahrt](install.md#how-long-the-bundled-prometheus-keeps-data).
 
 ## Ausgaben pro Workload { #spend-per-workload }
 
