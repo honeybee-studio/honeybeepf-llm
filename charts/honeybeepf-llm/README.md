@@ -56,7 +56,9 @@ a Collector and the Grafana cost dashboard, and covers uninstall.
 | `builtinProbes.llm.detectByShape` | `false` | Experimental: record OpenAI-, Anthropic- or Gemini-shaped calls to hosts no provider lists |
 | `builtinProbes.llm.aead` | `false` | Experimental: record programs with a built-in BoringSSL or aws-lc, such as Claude Code ([guide](https://honeybee-studio.github.io/honeybeepf-llm/guides/built-in-tls/)) |
 | `builtinProbes.llm.aeadExecutables` | `[]` | Limit `aead` to executables of these names, e.g. `[claude, codex]` |
-| `alerts.prometheusRule.enabled`, `alerts.budgets` | off, `{}` | Spend, budget and capture-health alerts as a PrometheusRule ([alerts](https://honeybee-studio.github.io/honeybeepf-llm/alerts/)) |
+| `alerts.budgets` and the other `alerts.*` | `{}` | Daily budgets and thresholds of the spend and capture-health alerts ([alerts](https://honeybee-studio.github.io/honeybeepf-llm/alerts/)) |
+| `alerts.configMap.enabled` | `true` | Alert rules in ConfigMap `honeybeepf-llm-alert-rules`, which the bundled Prometheus loads when it runs in the same namespace |
+| `alerts.prometheusRule.enabled` | `false` | The same rules as a PrometheusRule for the Prometheus Operator |
 | `logFormat` | `text` | `json` writes one JSON object per line; audit events have target `audit` ([logs](https://honeybee-studio.github.io/honeybeepf-llm/guides/logs/)) |
 | `resources` | 50m / 128Mi requested | Sized from the benchmark |
 

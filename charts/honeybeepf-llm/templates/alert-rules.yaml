@@ -1,0 +1,13 @@
+{{- if dig "configMap" "enabled" true .Values.alerts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  # Fixed name: the bundled Prometheus chart mounts this ConfigMap from its own namespace by this name.
+  name: honeybeepf-llm-alert-rules
+  labels:
+    {{- include "honeybeepf-llm.labels" . | nindent 4 }}
+data:
+  honeybeepf-llm.rules.yml: |
+    groups:
+      {{- include "honeybeepf-llm.alertGroups" . | trim | nindent 6 }}
+{{- end }}
