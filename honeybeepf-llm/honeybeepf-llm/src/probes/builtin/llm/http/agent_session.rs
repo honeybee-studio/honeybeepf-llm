@@ -1,18 +1,52 @@
-//! Claude Managed Agents sessions: the session a create call made, with the running usage totals it starts with.
+//! Claude Managed Agents sessions: the running usage totals a session reports in its create response and
+//! its event stream (`GET /v1/sessions/{id}/events/stream`), read without keeping the stream's body.
 
 use serde_json::Value;
 
 use honeybeepf_llm_core::types::MAX_MODEL_LEN;
 
-use super::h1;
+use super::encoding::SseDecoder;
+use super::h1::{self, Framing};
+use super::json_ends::BodyWalk;
+use super::registry::PROVIDER_REGISTRY;
 use crate::probes::builtin::llm::agent_sessions::Totals;
 
 /// Longest session id taken; real ones are about 30 bytes.
 const MAX_ID_LEN: usize = 64;
-/// The path that creates a session.
+/// Longest event line kept; usage and model events are a few KB, a longer line is skipped unread.
+const MAX_LINE: usize = 1024 * 1024;
+/// The path that creates a session; every session call shares it, so the configured provider decides the host.
 const SESSIONS: &str = "/v1/sessions";
 
-/// The model of a session's agent: an id, or a config naming one.
+/// What one event-stream line says about its session.
+#[derive(Debug, PartialEq)]
+pub enum SessionEvent {
+    /// `session.usage`: the session's running totals.
+    Usage(Totals),
+    /// `session.updated` with the agent's model.
+    Model(Box<str>),
+}
+
+/// The session event an SSE line carries, if it is one the totals need.
+pub fn stream_event(line: &[u8]) -> Option<SessionEvent> {
+    let data = line.strip_prefix(b"data:")?;
+    // Most lines are messages and tool calls: skip them before parsing.
+    if !(contains(data, b"\"session.usage\"") || contains(data, b"\"session.updated\"")) {
+        return None;
+    }
+    let event: Value = serde_json::from_slice(data).ok()?;
+    match event.get("type")?.as_str()? {
+        "session.usage" => Totals::from_usage(event.get("usage")?).map(SessionEvent::Usage),
+        "session.updated" => agent_model(&event).map(SessionEvent::Model),
+        _ => None,
+    }
+}
+
+fn contains(data: &[u8], pattern: &[u8]) -> bool {
+    honeybeepf_llm_core::byte_utils::contains_pattern(data, pattern)
+}
+
+/// The model of a session or `session.updated` event's agent: an id, or a config naming one.
 fn agent_model(session: &Value) -> Option<Box<str>> {
     let model = session.pointer("/agent/model")?;
     let id = model
@@ -30,14 +64,37 @@ fn session_id(id: &str) -> Option<Box<str>> {
     valid.then(|| id.into())
 }
 
-/// Method and path without its query of a request head.
-fn request_line(buffer: &[u8]) -> Option<(String, String)> {
+/// Method, path without its query, and Host of a request head.
+fn request_line(buffer: &[u8]) -> Option<(String, String, String)> {
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut req = httparse::Request::new(&mut headers);
     req.parse(buffer).ok()?;
     let path = req.path?;
+    let host = req
+        .headers
+        .iter()
+        .find(|h| h.name.eq_ignore_ascii_case("Host"))
+        .map(|h| String::from_utf8_lossy(h.value).into_owned())?;
     let path = path.split_once('?').map_or(path, |(p, _)| p);
-    Some((req.method?.to_owned(), path.to_owned()))
+    Some((req.method?.to_owned(), path.to_owned(), host))
+}
+
+/// Whether the configured Managed Agents provider lists `host`.
+fn sessions_host(host: &str) -> bool {
+    PROVIDER_REGISTRY
+        .find_provider(host, SESSIONS)
+        .is_some_and(|p| p.record_only)
+}
+
+/// The session whose event stream this request opens, on a host the Managed Agents provider lists.
+pub fn stream_request(buffer: &[u8]) -> Option<Box<str>> {
+    let (method, path, host) = request_line(buffer)?;
+    let id = path
+        .strip_prefix("/v1/sessions/")?
+        .strip_suffix("/events/stream")?;
+    (method == "GET" && sessions_host(&host))
+        .then(|| session_id(id))
+        .flatten()
 }
 
 /// A session this node saw created: its id, its agent's model and the totals it started with.
@@ -49,7 +106,7 @@ pub struct Created {
 
 /// The session a whole `POST /v1/sessions` exchange created, from its 2xx response body.
 pub fn created(request: &[u8], response: &[u8]) -> Option<Created> {
-    let (method, path) = request_line(request)?;
+    let (method, path, _) = request_line(request)?;
     if method != "POST" || path != SESSIONS {
         return None;
     }
@@ -69,6 +126,121 @@ pub fn created(request: &[u8], response: &[u8]) -> Option<Created> {
             .and_then(Totals::from_usage)
             .unwrap_or_default(),
     })
+}
+
+/// How the start of an event-stream response reads.
+pub enum Start {
+    /// The response head has not all arrived.
+    Waiting,
+    /// Nothing more to read: not an event stream (an error answer), or its body already ended.
+    Done,
+    Events(EventStream),
+}
+
+/// A session's event stream, read line by line as it passes; the body is not kept.
+pub struct EventStream {
+    /// The body framing while every byte was seen; None once a capture gap left only raw lines.
+    walk: Option<BodyWalk>,
+    decoder: Option<SseDecoder>,
+    /// Bytes of a line not ended yet.
+    line: Vec<u8>,
+    /// The line in progress passed MAX_LINE, so it is dropped up to its end.
+    skipping: bool,
+}
+
+impl EventStream {
+    /// Takes over the buffered start of a response, reading the events in it.
+    pub fn start(buffer: &[u8], on_event: &mut impl FnMut(SessionEvent)) -> Start {
+        let (framing, body, decoder) = if let Some((framing, body)) = h1::plain_sse_body(buffer) {
+            (framing, body, None)
+        } else if let Some((framing, body, coding)) = h1::encoded_sse_body(buffer) {
+            let Some(decoder) = SseDecoder::new_for(&coding) else {
+                return Start::Done;
+            };
+            (framing, body, Some(decoder))
+        } else if h1::Http11Parser::response_status(buffer).is_some() {
+            return Start::Done;
+        } else {
+            return Start::Waiting;
+        };
+        let length = match framing {
+            Framing::Length(len) => Some(len),
+            Framing::Chunked => None,
+            Framing::UntilClose => Some(usize::MAX),
+        };
+        let mut stream = Self {
+            walk: Some(BodyWalk::new(length)),
+            decoder,
+            line: Vec::new(),
+            skipping: false,
+        };
+        if stream.feed(body, on_event) {
+            Start::Events(stream)
+        } else {
+            Start::Done
+        }
+    }
+
+    /// Reads the next body bytes; false when the body has ended or cannot be read on.
+    pub fn feed(&mut self, data: &[u8], on_event: &mut impl FnMut(SessionEvent)) -> bool {
+        let Self {
+            walk,
+            decoder,
+            line,
+            skipping,
+        } = self;
+        let mut lines = |bytes: &[u8]| split_lines(line, skipping, bytes, on_event);
+        let Some(walk) = walk else {
+            lines(data);
+            return true;
+        };
+        let followed = walk.feed(data, &mut |body| match decoder {
+            Some(dec) => dec.push(body, &mut |decoded| {
+                lines(decoded);
+                true
+            }),
+            None => lines(body),
+        });
+        followed && !walk.ended() && decoder.as_ref().is_none_or(SseDecoder::healthy)
+    }
+
+    /// Bytes were lost: the framing cannot be followed past the gap, so later bytes are read as raw lines,
+    /// where a chunk-size line is skipped like any line that is not an event. A coded body stops here.
+    pub fn lost_bytes(&mut self) -> bool {
+        self.walk = None;
+        self.line.clear();
+        self.skipping = true;
+        self.decoder.is_none()
+    }
+}
+
+/// Hand each line `bytes` completes to `on_event`, keeping the unfinished rest in `line`.
+fn split_lines(
+    line: &mut Vec<u8>,
+    skipping: &mut bool,
+    mut bytes: &[u8],
+    on_event: &mut impl FnMut(SessionEvent),
+) {
+    while let Some(end) = bytes.iter().position(|&b| b == b'\n') {
+        if !*skipping && line.len() + end <= MAX_LINE {
+            line.extend_from_slice(&bytes[..end]);
+            if let Some(event) = stream_event(line.trim_ascii()) {
+                on_event(event);
+            }
+        }
+        line.clear();
+        *skipping = false;
+        bytes = &bytes[end + 1..];
+    }
+    if *skipping {
+        return;
+    }
+    if line.len() + bytes.len() > MAX_LINE {
+        line.clear();
+        *skipping = true;
+    } else {
+        line.extend_from_slice(bytes);
+    }
 }
 
 #[cfg(test)]
@@ -128,3 +300,6 @@ mod tests {
         assert!(created(REQUEST, bad_id.as_bytes()).is_none());
     }
 }
+
+#[cfg(test)]
+mod stream_tests;

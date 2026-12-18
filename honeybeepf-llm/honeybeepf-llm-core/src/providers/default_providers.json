@@ -419,7 +419,7 @@
     },
     {
       "name": "anthropic-agents",
-      "note": "Claude Managed Agents session paths (/v1/sessions, /v1/sessions/*/events), api.anthropic.com only; record_only makes the processor count each call under the agent_session reason and never read the response, whose usage is a running session total. required_field list_cost keeps the entry from matching another provider's response in the host-independent usage parse.",
+      "note": "Claude Managed Agents session paths (/v1/sessions, /v1/sessions/*/events), api.anthropic.com only; record_only makes the processor count each call under the agent_session reason instead of reading the response as one call's usage, which is a running session total; the totals in the create response and the event stream (/v1/sessions/*/events/stream) are recorded as what they grew by. required_field list_cost keeps the entry from matching another provider's response in the host-independent usage parse.",
       "hosts": ["api.anthropic.com"],
       "paths": ["/v1/sessions$", "/v1/sessions/*/events$"],
       "record_only": true,

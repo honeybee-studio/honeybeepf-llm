@@ -54,7 +54,7 @@ The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k
 
 ## Managed Agents sessions
 
-A Claude Managed Agents session runs its model calls on Anthropic's side, so they never cross the node. What crosses it is the session's running totals, first in the response that creates the session (`POST /v1/sessions`, read over HTTP/1.1). The agent keeps each session's last totals and records only what they grew by, under the pod that made the call.
+A Claude Managed Agents session runs its model calls on Anthropic's side, so they never cross the node. What crosses it is the session's running totals: in the response that creates the session (`POST /v1/sessions`) and in each `session.usage` event on its event stream (`GET /v1/sessions/{id}/events/stream`), sent when the session goes idle. The agent keeps each session's last totals and records only what they grew by, under the pod that reads the stream.
 
 | Recorded | From the session's |
 |---|---|
@@ -63,10 +63,11 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 | `llm_agent_session_active_seconds_total` | seconds with at least one thread running, the duration its runtime is billed on |
 | `llm_agent_session_tool_requests_total` | web searches and fetches run by the server |
 
-- `model` is the agent's model as the create response names it, and `unknown` if the agent did not see it. A multi-agent session's tokens all go under its main agent's model.
+- `model` is the agent's model as the create response or a `session.updated` event names it, and `unknown` if the agent saw neither. A multi-agent session's tokens all go under its main agent's model.
 - A session the agent did not see created (before a restart, or created by a pod on another node) starts from a baseline: its first report is not counted, so earlier usage is missed rather than counted twice. With more than 4,096 sessions on a node, the one reported least recently is dropped and starts over from a baseline if it reports again.
-- A report seen twice adds nothing.
+- A report seen twice, by two streams of one session on a node, adds nothing. Pods on two nodes reading the same session each record it.
 - A report is not a call: it adds no `llm_requests_total` or latency.
+- The event stream is read over HTTP/1.1. Over HTTP/2 the session calls are counted under `agent_session` only.
 
 ## Calls seen but not recorded
 

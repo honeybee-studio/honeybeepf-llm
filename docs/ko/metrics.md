@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 42df0fc931be -->
+<!-- translated from docs/en/metrics.md, git blob 21037e3585d7 -->
 
 # 메트릭 { #metrics }
 
@@ -59,7 +59,7 @@ Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 �
 
 ## Managed Agents 세션 { #managed-agents-sessions }
 
-Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하므로, 그 호출은 노드를 지나가지 않습니다. 노드를 지나가는 것은 세션의 누적 합계이고, 처음에는 세션을 만드는 응답(`POST /v1/sessions`, HTTP/1.1에서 읽음)에 들어 있습니다. 에이전트는 세션마다 마지막 합계를 기억해 두고, 늘어난 만큼만 호출한 파드 아래에 기록합니다.
+Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하므로, 그 호출은 노드를 지나가지 않습니다. 노드를 지나가는 것은 세션의 누적 합계이고, 세션을 만드는 응답(`POST /v1/sessions`)과, 세션이 쉬는 상태가 될 때 이벤트 스트림(`GET /v1/sessions/{id}/events/stream`)으로 오는 각 `session.usage` 이벤트에 들어 있습니다. 에이전트는 세션마다 마지막 합계를 기억해 두고, 늘어난 만큼만 스트림을 읽는 파드 아래에 기록합니다.
 
 | 기록되는 것 | 세션의 어떤 값에서 |
 |---|---|
@@ -68,10 +68,11 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `llm_agent_session_active_seconds_total` | 스레드가 하나 이상 실행 중이던 초. 런타임 과금의 기준 시간 |
 | `llm_agent_session_tool_requests_total` | 서버가 실행한 웹 검색과 가져오기 |
 
-- `model`은 세션 생성 응답에 나온 에이전트의 모델이고, 에이전트가 그 응답을 보지 못했으면 `unknown`입니다. 멀티 에이전트 세션의 토큰은 모두 메인 에이전트의 모델 아래에 들어갑니다.
+- `model`은 세션 생성 응답이나 `session.updated` 이벤트에 나온 에이전트의 모델이고, 에이전트가 둘 다 보지 못했으면 `unknown`입니다. 멀티 에이전트 세션의 토큰은 모두 메인 에이전트의 모델 아래에 들어갑니다.
 - 에이전트가 생성을 보지 못한 세션(재시작 전에 만들어졌거나, 다른 노드의 파드가 만든 세션)은 기준값부터 시작합니다. 첫 보고는 세지 않으므로, 이전 사용량은 두 번 세는 대신 빠집니다. 한 노드의 세션이 4,096개를 넘으면 가장 오래 보고가 없던 세션을 지우고, 그 세션이 다시 보고하면 기준값부터 다시 시작합니다.
-- 같은 보고를 두 번 보면 아무것도 더하지 않습니다.
+- 한 노드에서 한 세션의 스트림 두 개가 같은 보고를 두 번 보내도 아무것도 더하지 않습니다. 서로 다른 두 노드의 파드가 같은 세션을 읽으면 각자 기록합니다.
 - 보고는 호출이 아니므로 `llm_requests_total`이나 지연 시간을 더하지 않습니다.
+- 이벤트 스트림은 HTTP/1.1에서 읽습니다. HTTP/2에서는 세션 호출이 `agent_session`으로만 집계됩니다.
 
 ## 보았지만 기록하지 못한 호출 { #calls-seen-but-not-recorded }
 

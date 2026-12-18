@@ -186,7 +186,7 @@ impl BodyWalk {
         }
     }
 
-    fn ended(&self) -> bool {
+    pub(super) fn ended(&self) -> bool {
         self.length == Some(0) || self.chunks.state() == ChunkState::Ended
     }
 

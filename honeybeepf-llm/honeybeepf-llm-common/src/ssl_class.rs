@@ -5,8 +5,8 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SslClass {
     Unknown = 0,
-    /// Last request is a POST, a GET of a Responses object whose usage may arrive only there, or a GET that
-    /// may open a Realtime, Responses or Gemini Live WebSocket.
+    /// Last request is a POST, a GET of a Responses object whose usage may arrive only there, a GET that
+    /// may open a Realtime, Responses or Gemini Live WebSocket, or a GET of a Managed Agents session.
     Send = 1,
     /// Last request is another method: drop until the next request.
     SkipRequest = 2,
@@ -70,12 +70,14 @@ impl ClassEntry {
 /// `GET /openai/v1/responses/`.
 pub type GetHead = [u64; 4];
 
-/// Whether a GET head asks for a stored Responses object, which carries a background call's usage, or may
-/// open a WebSocket on a Realtime, Responses or Gemini Live (`/ws/google.…`) path; userspace reads the
-/// Upgrade header and skips the rest.
+/// Whether a GET head asks for a stored Responses object, which carries a background call's usage, may
+/// open a WebSocket on a Realtime, Responses or Gemini Live (`/ws/google.…`) path, or reads a Managed
+/// Agents session, whose event stream reports its running totals; userspace skips the rest.
 #[inline(always)]
 pub fn requests_response(head: &GetHead) -> bool {
     const GOOGLE_WS: u64 = first(b"/ws/goog");
+    const SESSIONS: u64 = first(b"/v1/sess");
+    const IONS: u64 = first(b"ions/\0\0\0") & 0xff_ffff_ffff;
     // Where the path starts after `GET `, `/v1`, `/openai`, `/openai/v1`; the prefix bytes are not
     // compared, so another prefix of the same length only sends a GET userspace ignores.
     path_at(head, 4)
@@ -85,6 +87,7 @@ pub fn requests_response(head: &GetHead) -> bool {
         // google-genai joins its base URL with a second slash: `GET //ws/google.…`.
         || word_at(head, 4) == GOOGLE_WS
         || word_at(head, 5) == GOOGLE_WS
+        || word_at(head, 4) == SESSIONS && word_at(head, 12) & 0xff_ffff_ffff == IONS
 }
 
 /// The first 8 bytes of `p` as a little-endian word.
@@ -240,6 +243,21 @@ mod tests {
         }
         assert_eq!(class_after(SkipRequest, b"POST /v1/messages"), Send);
         assert_eq!(class_after(Unknown, b"POSTX /"), Unknown);
+    }
+
+    #[test]
+    fn managed_agents_session_get_is_sent() {
+        let stream =
+            b"GET /v1/sessions/sesn_011CZ/events/stream HTTP/1.1\r\nHost: api.anthropic.com\r\n";
+        assert_eq!(class_after(Unknown, stream), Send);
+        assert_eq!(after(after_read(entry(Send)), stream), entry(Send));
+        for other in [
+            &b"GET /v1/sessions HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n"[..],
+            b"GET /v1/sessionsX/s/events/stream HTTP/1.1\r\n\r\n",
+            b"GET /v2/sessions/sesn_1/events/stream HTTP/1.1\r\n",
+        ] {
+            assert_eq!(class_after(Unknown, other), SkipRequest, "{other:?}");
+        }
     }
 
     #[test]

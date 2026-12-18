@@ -38,6 +38,8 @@ enum ProcessorState {
     Http2(Box<http::H2Conn>),
     /// A WebSocket upgrade to a Realtime or Responses path: each response recorded as it ends.
     WebSocket(Box<ws_route::WsConn>),
+    /// A Managed Agents session event stream: each usage report recorded as it arrives.
+    AgentStream(Box<agent_route::AgentStream>),
     /// Finished or Invalid
     Finished,
 }
@@ -250,6 +252,11 @@ impl StreamProcessor {
         matches!(self.state, ProcessorState::WebSocket(_))
     }
 
+    /// Whether the connection stays open between turns: a WebSocket or a session event stream.
+    pub fn is_long_lived(&self) -> bool {
+        self.is_websocket() || self.is_agent_stream()
+    }
+
     /// Whether the kernel should now drop this connection's calls; asked once.
     pub fn take_skip(&mut self) -> bool {
         std::mem::take(&mut self.skip)
@@ -280,6 +287,11 @@ impl StreamProcessor {
         }
         if self.is_websocket() {
             return self.feed_websocket(direction, data, offset, len, truncated, ctx);
+        }
+        if let Some(outcome) =
+            self.feed_agent_stream(direction, data, offset, len, truncated, background, ctx)
+        {
+            return outcome;
         }
         let end = offset.saturating_add(data.len() as u32);
         let limit = match self.transport {
@@ -474,6 +486,11 @@ impl StreamProcessor {
 
     /// Count the response in progress as unparsed rather than record it as a 0-token failure; a poll's is not a call.
     fn drop_response(&mut self, reason: UnparsedReason, ctx: &CallContext) -> Outcome {
+        // A session event stream is not a call: a later report catches up on what this one missed.
+        if self.is_agent_stream() {
+            self.state = ProcessorState::Finished;
+            return Outcome::Pending;
+        }
         if !self.is_llm() {
             return Outcome::Pending;
         }
@@ -622,6 +639,7 @@ impl StreamProcessor {
             // handle_fragment routes HTTP/2 and WebSocket before this point, so they are never reached here.
             ProcessorState::Http2(conn) => self.state = ProcessorState::Http2(conn),
             ProcessorState::WebSocket(ws) => self.state = ProcessorState::WebSocket(ws),
+            ProcessorState::AgentStream(s) => self.state = ProcessorState::AgentStream(s),
             ProcessorState::Finished => {}
         }
         Outcome::Pending
@@ -715,6 +733,14 @@ impl StreamProcessor {
                     ProcessorState::Finished
                 }
             };
+        }
+        if let Some(session) = http::agent_session::stream_request(&self.write_buf) {
+            debug!(
+                "[LLM] Detected Managed Agents event stream (PID: {})",
+                ctx.pid
+            );
+            self.spoke_http = true;
+            return ProcessorState::AgentStream(Box::new(agent_route::AgentStream::new(session)));
         }
         let (version, path, parser): (&str, String, Box<dyn ProtocolParser>) =
             if let Some(d) = http::Http11Parser.detect_request(&self.write_buf) {
