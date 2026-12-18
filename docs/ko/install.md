@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
+<!-- translated from docs/en/install.md, git blob e173538d2ab8 -->
 
 # 설치 { #install }
 
@@ -69,6 +69,22 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --rese
 `--reset-then-reuse-values`(Helm 3.14 이상)는 전에 설정한 값은 유지하고 나머지는 지금 설치하는 차트에서 가져오므로, 새 차트는 자기 이미지를 실행합니다. `--reuse-values`를 쓰면 이전 차트의 이미지 다이제스트가 그대로 남습니다.
 
 `https://` 엔드포인트는 `caSecret`이 설정되어 있으면 그 CA로, 아니면 시스템 루트 인증서로 검증합니다. `host:port`와 `http://`는 평문으로 유지됩니다.
+
+## kube-prometheus-stack { #kube-prometheus-stack }
+
+Prometheus Operator는 ServiceMonitor가 가리키는 대상을 스크레이프하고 PrometheusRule에서 규칙을 불러오며, 둘 다 kube-prometheus-stack 릴리스의 `release` 레이블로 고릅니다. 함께 제공되는 Prometheus는 설치하지 않고 둘을 켭니다(0.6.0보다 새 차트).
+
+```bash
+helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+  --set opentelemetry-collector.serviceMonitor.enabled=true \
+  --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
+helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+  --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
+  --set alerts.prometheusRule.enabled=true \
+  --set alerts.prometheusRule.labels.release=kube-prometheus-stack
+```
+
+ServiceMonitor는 Collector의 `prometheus` 포트인 8889를 스크레이프합니다. 대신 이미 운영 중인 Collector를 쓰려면 `output.otlp.endpoint`를 그 Collector로 지정하세요. 그 `prometheus` exporter는 exporter의 `namespace`를 설정하지 않은 한 에이전트의 메트릭 이름을 그대로 저장합니다.
 
 ## 권한과 리소스 { #permissions-and-resources }
 

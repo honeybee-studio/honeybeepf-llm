@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
+<!-- translated from docs/en/install.md, git blob e173538d2ab8 -->
 
 # Instalación { #install }
 
@@ -69,6 +69,22 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --rese
 `--reset-then-reuse-values` (Helm 3.14 o posterior) conserva los valores que fijó antes y toma todo lo demás del chart que instala ahora, así que un chart más nuevo ejecuta su propia imagen; `--reuse-values` conservaría el digest de imagen del chart anterior.
 
 Un endpoint `https://` se verifica con la CA de `caSecret` si está definida y, si no, con los certificados raíz del sistema; `host:port` y `http://` no se cifran.
+
+## kube-prometheus-stack { #kube-prometheus-stack }
+
+El Prometheus Operator recopila lo que nombra un ServiceMonitor y carga reglas desde un PrometheusRule, ambos seleccionados por la etiqueta `release` de su release de kube-prometheus-stack. Omita el Prometheus incluido y active ambos (charts posteriores a 0.6.0):
+
+```bash
+helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+  --set opentelemetry-collector.serviceMonitor.enabled=true \
+  --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
+helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+  --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
+  --set alerts.prometheusRule.enabled=true \
+  --set alerts.prometheusRule.labels.release=kube-prometheus-stack
+```
+
+El ServiceMonitor recopila el puerto `prometheus` del Collector, el 8889. Para usar en su lugar un Collector que ya ejecuta, apunte `output.otlp.endpoint` a él: su exporter `prometheus` guarda los nombres de métricas del agente tal como son, siempre que el `namespace` del exporter quede sin definir.
 
 ## Permisos y recursos { #permissions-and-resources }
 

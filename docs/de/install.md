@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 62fff102abd4 -->
+<!-- translated from docs/en/install.md, git blob e173538d2ab8 -->
 
 # Installation { #install }
 
@@ -69,6 +69,22 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --rese
 `--reset-then-reuse-values` (Helm 3.14 oder neuer) behält die zuvor gesetzten Werte und nimmt alles andere aus dem Chart, das Sie jetzt installieren, sodass ein neueres Chart sein eigenes Image ausführt; `--reuse-values` würde den Image-Digest des vorherigen Charts behalten.
 
 Ein `https://`-Endpunkt wird gegen die CA aus `caSecret` geprüft, sofern gesetzt, andernfalls gegen die Root-Zertifikate des Systems; `host:port` und `http://` bleiben unverschlüsselt.
+
+## kube-prometheus-stack { #kube-prometheus-stack }
+
+Der Prometheus Operator fragt ab, was ein ServiceMonitor benennt, und lädt Regeln aus einer PrometheusRule; beide werden über das Label `release` Ihres kube-prometheus-stack-Releases ausgewählt. Lassen Sie das mitgelieferte Prometheus weg und schalten Sie beide ein (Charts nach 0.6.0):
+
+```bash
+helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+  --set opentelemetry-collector.serviceMonitor.enabled=true \
+  --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
+helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+  --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
+  --set alerts.prometheusRule.enabled=true \
+  --set alerts.prometheusRule.labels.release=kube-prometheus-stack
+```
+
+Der ServiceMonitor fragt den `prometheus`-Port des Collectors ab, 8889. Um stattdessen einen Collector zu verwenden, den Sie bereits betreiben, richten Sie `output.otlp.endpoint` auf ihn: Sein `prometheus`-Exporter speichert die Metriknamen des Agenten unverändert, solange der `namespace` des Exporters nicht gesetzt ist.
 
 ## Berechtigungen und Ressourcen { #permissions-and-resources }
 

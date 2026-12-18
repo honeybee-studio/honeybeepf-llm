@@ -21,8 +21,8 @@ The agent exports OpenTelemetry metrics; the names below are as Prometheus store
 
 | Metric | Type | Labels | What it shows |
 |---|---|---|---|
-| `honeybeepf_active_probes` | gauge | `probe` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
-| `honeybeepf_llm_events_total` | counter | `stage` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_active_probes` | gauge | `probe`, `k8s_node_name` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
+| `honeybeepf_llm_events_total` | counter | `stage`, `k8s_node_name` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
 | `honeybeepf_llm_h2_resynced_total` | counter | the pod labels | HTTP/2 directions re-anchored after a capture gap |
 | `honeybeepf_llm_h2_midjoin_recorded_total` | counter | the pod labels | calls recorded on an HTTP/2 connection the agent joined mid-stream, its host unknown |
 | `honeybeepf_llm_provider_config_info` | gauge, always 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | the provider set the agent matches calls with |
