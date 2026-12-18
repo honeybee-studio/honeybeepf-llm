@@ -412,11 +412,21 @@ pub fn get_process_libraries(pid: u32) -> Result<HashSet<String>> {
             let host_path = resolve_host_path(process.pid, &path_buf);
             if host_path.exists() {
                 paths.insert(host_path.to_string_lossy().to_string());
+            } else if deleted_tcnative(&path_buf) {
+                // Netty deletes the library it unpacked once it is loaded; the mapping still opens it.
+                let (start, end) = map.address;
+                paths.insert(format!("/proc/{pid}/map_files/{start:x}-{end:x}"));
             }
         }
     }
 
     Ok(paths)
+}
+
+/// Whether `path` names a deleted netty-tcnative library, as a process's maps show it.
+fn deleted_tcnative(path: &Path) -> bool {
+    let path = path.to_string_lossy();
+    path.ends_with(DELETED) && path.contains("netty_tcnative")
 }
 
 #[cfg(test)]

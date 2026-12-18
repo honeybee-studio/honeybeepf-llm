@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob f7a07113e902 -->
+<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
 
 # 동작 원리 { #how-it-works }
 
@@ -17,6 +17,7 @@ LLM 프로바이더를 호출하는 앱은 요청을 평문으로 TLS 라이브�
 |---|---|
 | 공유 `libssl.so`를 매핑함(Python, 배포판 패키지의 Node.js, curl) | 그 라이브러리의 `SSL_read`, `SSL_write`와 각각의 `_ex` 변형 |
 | 공유 `libgnutls.so`를 매핑함(GnuTLS를 쓰는 프로그램) | 그 라이브러리의 `gnutls_record_send`, `gnutls_record_recv` |
+| netty-tcnative를 매핑함(Netty 위의 Java: Azure SDK, gRPC. 파일을 지운 뒤에도) | 심볼 테이블에 있는 `SSL_read`, `SSL_write`(라이브러리를 로드한 뒤 10초 안에) |
 | 실행 파일에 OpenSSL이 내장되어 있음(공식 Node.js 바이너리, uv가 설치한 Python) | 실행 파일 안의 같은 함수(내보낸 함수 또는 심볼 테이블에 있는 함수) |
 | Go 1.20+ 실행 파일임 | `crypto/tls` `(*Conn).Write`, `Read`, `Read`의 각 반환 지점. Go 함수 테이블에서 찾으며, 스트립된 바이너리도 포함 |
 

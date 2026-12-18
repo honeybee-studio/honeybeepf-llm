@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob f7a07113e902 -->
+<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
 
 # Funktionsweise { #how-it-works }
 
@@ -17,6 +17,7 @@ Der Agent läuft als DaemonSet, ein Pod pro Node. Er untersucht jeden Prozess au
 |---|---|
 | lädt eine gemeinsam genutzte `libssl.so` (Python, Node.js aus Distributionspaketen, curl) | `SSL_read`, `SSL_write` und deren `_ex`-Varianten in dieser Bibliothek |
 | lädt eine gemeinsam genutzte `libgnutls.so` (Programme, die GnuTLS nutzen) | `gnutls_record_send`, `gnutls_record_recv` in dieser Bibliothek |
+| lädt netty-tcnative (Java mit Netty: das Azure SDK, gRPC), auch nachdem die Datei gelöscht wurde | `SSL_read`, `SSL_write` aus der Symboltabelle, innerhalb von 10 s nach dem Laden der Bibliothek |
 | hat OpenSSL in seine ausführbare Datei einkompiliert (die offiziellen Node.js-Binaries, von uv installiertes Python) | dieselben Funktionen in der ausführbaren Datei, exportiert oder in ihrer Symboltabelle |
 | ist ein Go-Binary ab Go 1.20 | `crypto/tls` `(*Conn).Write`, `Read` und jeden Rücksprung aus `Read`, gefunden über die Go-Funktionstabelle, auch bei gestrippten Binaries |
 
