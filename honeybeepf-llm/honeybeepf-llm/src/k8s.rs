@@ -661,29 +661,6 @@ fn is_container_id(s: &str) -> bool {
 /// number matches `bpf_get_current_cgroup_id()`. We find it by searching for the
 /// container ID in the cgroup filesystem.
 fn lookup_cgroup_id_by_container(short_container_id: &str) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-
-    fn walk_dir(dir: &std::path::Path, needle: &str) -> Option<u64> {
-        let entries = std::fs::read_dir(dir).ok()?;
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if name_str.contains(needle)
-                && let Ok(meta) = std::fs::metadata(&path)
-            {
-                return Some(meta.ino());
-            }
-            if let Some(id) = walk_dir(&path, needle) {
-                return Some(id);
-            }
-        }
-        None
-    }
-
     // The chart mounts the host's cgroup tree at /host/sys/fs/cgroup; outside a pod, /sys/fs/cgroup is the host's.
     let host_path = std::path::Path::new("/host/sys/fs/cgroup");
     let path = if host_path.exists() {
@@ -691,7 +668,37 @@ fn lookup_cgroup_id_by_container(short_container_id: &str) -> Option<u64> {
     } else {
         std::path::Path::new("/sys/fs/cgroup")
     };
-    walk_dir(path, short_container_id)
+    find_cgroup_inode(path, short_container_id)
+}
+
+/// Inode of the first cgroup below `dir` that is the container's own (see `is_container_cgroup`).
+fn find_cgroup_inode(dir: &std::path::Path, short_container_id: &str) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        if is_container_cgroup(&entry.file_name().to_string_lossy(), short_container_id)
+            && let Ok(meta) = std::fs::metadata(&path)
+        {
+            return Some(meta.ino());
+        }
+        if let Some(id) = find_cgroup_inode(&path, short_container_id) {
+            return Some(id);
+        }
+    }
+    None
+}
+
+/// Whether cgroup `name` (`<id>`, `<runtime>-<id>` or `<runtime>-<id>.scope`) is the container's own cgroup.
+fn is_container_cgroup(name: &str, short_container_id: &str) -> bool {
+    let name = name.strip_suffix(".scope").unwrap_or(name);
+    let (prefix, id) = name.rsplit_once('-').unwrap_or(("", name));
+    // CRI-O names its monitor's cgroup crio-conmon-<id>, under the pod or system.slice; TLS runs in crio-<id>.
+    id.starts_with(short_container_id) && !prefix.ends_with("conmon")
 }
 
 #[cfg(test)]
@@ -762,6 +769,52 @@ mod tests {
         let line = "0::/";
         let id = parse_container_id_from_cgroup_line(line);
         assert_eq!(id, None);
+    }
+
+    #[test]
+    fn test_cgroup_lookup_skips_crio_conmon_cgroup() {
+        use std::os::unix::fs::MetadataExt;
+        let root = std::env::temp_dir().join(format!("hb-cgroup-lookup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // (container cgroup, conmon cgroup created before or after it): cgroupfs, systemd, systemd with conmon_cgroup = "pod".
+        let layouts = [
+            (
+                "kubepods/besteffort/pod{i}/crio-{id}",
+                Some("kubepods/besteffort/pod{i}/crio-conmon-{id}"),
+            ),
+            (
+                "kubepods.slice/pod{i}.slice/crio-{id}.scope",
+                Some("system.slice/crio-conmon-{id}.scope"),
+            ),
+            (
+                "kubepods.slice/pod{i}.slice/crio-{id}.scope",
+                Some("kubepods.slice/pod{i}.slice/crio-conmon-{id}.scope"),
+            ),
+            ("kubepods/burstable/pod{i}/{id}", None),
+            (
+                "kubepods.slice/pod{i}.slice/cri-containerd-{id}.scope",
+                None,
+            ),
+        ];
+        for (i, (container, conmon)) in layouts.iter().enumerate() {
+            for conmon_first in [true, false] {
+                let id = format!("{i:x}{}", u8::from(conmon_first)).repeat(32);
+                let path =
+                    |p: &str| root.join(p.replace("{i}", &i.to_string()).replace("{id}", &id));
+                let mut dirs = vec![path(container)];
+                dirs.extend(conmon.map(path));
+                if conmon_first {
+                    dirs.reverse();
+                }
+                for dir in &dirs {
+                    std::fs::create_dir_all(dir).expect("mkdir");
+                }
+                let want = std::fs::metadata(path(container)).expect("stat").ino();
+                let got = find_cgroup_inode(&root, &id[..12]);
+                assert_eq!(got, Some(want), "{container} with conmon {conmon:?}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
