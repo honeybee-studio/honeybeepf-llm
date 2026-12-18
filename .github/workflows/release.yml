@@ -58,25 +58,31 @@ jobs:
           GHCR_USER: ${{ github.actor }}
         run: printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GHCR_USER" --password-stdin
 
-      # Checked before anything is pushed, and only "not found" counts as free: a registry error must not
-      # let a release be overwritten.
+      # Checked before anything is pushed, and only "not found" (or "denied" for the wrapper charts) counts as free:
+      # a registry error must not let a release be overwritten.
       - name: Image and chart versions are not released yet
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
           free() {
-            local out
+            local out unknown='not found|manifest[ _]unknown|name[ _]unknown'
+            if [[ $1 == --or-denied ]]; then
+              unknown+='|denied'
+              shift
+            fi
             if out=$("$@" 2>&1); then
               echo "::error::$VERSION is already released ($*); a release is never overwritten"
               return 1
-            elif ! grep -qiE 'not found|manifest[ _]unknown|name[ _]unknown' <<<"$out"; then
+            elif ! grep -qiE "$unknown" <<<"$out"; then
               echo "::error::cannot tell whether $VERSION exists ($*): $out"
               return 1
             fi
           }
           free docker buildx imagetools inspect "$IMAGE:$VERSION"
-          for chart in $CHARTS; do
-            free helm show chart "$CHART_REPO/$chart" --version "$VERSION"
+          free helm show chart "$CHART_REPO/honeybeepf-llm" --version "$VERSION"
+          # ghcr answers "denied" for a package it never stored, and a token denied reading a package cannot push over it.
+          for chart in honeybeepf-llm-otel-collector honeybeepf-llm-prometheus; do
+            free --or-denied helm show chart "$CHART_REPO/$chart" --version "$VERSION"
           done
 
   # The release image is tested before it is pushed. Code built into it runs as root on this runner (the smoke
