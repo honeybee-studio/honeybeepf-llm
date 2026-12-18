@@ -186,14 +186,14 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
 
-  chart:
-    name: Push chart
+  # Dependency builds download the Collector and Prometheus subcharts from their upstream repositories, so they
+  # run here with no write or signing token; the chart job only pushes and signs these files.
+  chart-package:
+    name: Package charts
     needs: [version, image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
-      id-token: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
       DIGEST: ${{ needs.image.outputs.digest }}
@@ -210,6 +210,41 @@ jobs:
           values=charts/honeybeepf-llm/values.yaml
           sed -i "s|^  digest: \"\"\r\$|  digest: \"$DIGEST\"\r|" "$values"
           grep -q "^  digest: \"$DIGEST\"" "$values"
+
+      - name: Package charts
+        run: |
+          mkdir dist
+          for chart in $CHARTS; do
+            helm dependency build "charts/$chart"
+            helm package "charts/$chart" --version "$VERSION" --app-version "$VERSION" --destination dist
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: charts
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  chart:
+    name: Push charts
+    needs: [version, chart-package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: charts
+          path: dist
 
       - name: Log in to GitHub Container Registry
         env:
@@ -228,18 +263,10 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      # All three are packaged before any is pushed, so a failed dependency download publishes nothing.
-      - name: Package charts
-        run: |
-          for chart in $CHARTS; do
-            helm dependency build "charts/$chart"
-            helm package "charts/$chart" --version "$VERSION" --app-version "$VERSION"
-          done
-
       - name: Push and sign charts
         run: |
           for chart in $CHARTS; do
-            helm push "$chart-$VERSION.tgz" "$CHART_REPO" 2>&1 | tee push.log
+            helm push "dist/$chart-$VERSION.tgz" "$CHART_REPO" 2>&1 | tee push.log
             digest=$(sed -n 's/^Digest: //p' push.log)
             test -n "$digest"
             cosign sign --yes "${CHART_REPO#oci://}/$chart@$digest"
