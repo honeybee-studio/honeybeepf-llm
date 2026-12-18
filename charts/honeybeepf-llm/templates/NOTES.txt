@@ -8,7 +8,7 @@ Recorded calls show in the agent log:
   kubectl logs -n {{ .Release.Namespace }} ds/{{ include "honeybeepf-llm.fullname" . }} -f | grep 'LLM SUCCESS'
 {{- if .Values.output.otlp.endpoint }}
 
-Metrics go to {{ .Values.output.otlp.endpoint }} over OTLP, for example llm_cost_usd_total by target_namespace and
+Metrics go to {{ .Values.output.otlp.endpoint }} over OTLP, for example honeybeepf_llm_cost_usd_total by target_namespace and
 target_workload_name. Dashboards: https://github.com/honeybee-studio/honeybeepf-llm/tree/v{{ .Chart.AppVersion }}/docs/grafana
 {{- else }}
 

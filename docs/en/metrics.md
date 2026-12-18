@@ -1,10 +1,10 @@
 # Metrics
 
-The agent exports OpenTelemetry metrics; the names below are as Prometheus stores them, with the `honeybeepf_` prefix the bundled collector adds. Cost metrics are on [Cost and prices](cost.md).
+The agent exports OpenTelemetry metrics under the names below, which Prometheus stores unchanged through a Collector's `prometheus` exporter. Cost metrics are on [Cost and prices](cost.md).
 
 ## The metrics
 
-| Metric (as stored by the bundled Prometheus) | Type | Labels |
+| Metric | Type | Labels |
 |---|---|---|
 | `honeybeepf_llm_requests_total` | counter | `model`, `status`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
 | `honeybeepf_llm_tokens_total` | counter | same, plus `token_type` (`prompt` / `completion`) |
@@ -50,7 +50,7 @@ The agent exports OpenTelemetry metrics; the names below are as Prometheus store
 | `match` | `shape` for a call to an unlisted host matched by its [shape](guides/detect-by-shape.md); absent for a call matched by its host, so `{match!="shape"}` keeps only those |
 | `hop` | `gateway` for a call to a provider entry with `gateway: true`; absent otherwise, so `{hop!="gateway"}` counts a call through an in-cluster gateway once ([Calls through a gateway](cost.md#calls-through-a-gateway)) |
 
-The collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those name the agent's pod and node and the collector's namespace, not the caller.
+The bundled collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those name the agent's pod and node and the collector's namespace, not the caller.
 
 ## Managed Agents sessions
 

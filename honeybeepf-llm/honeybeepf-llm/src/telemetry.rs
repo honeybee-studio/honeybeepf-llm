@@ -36,7 +36,7 @@ use prices::{PriceFile, PriceInputs, inline_prices, load_prices_over, start_pric
 /// Metric export interval in seconds
 const METRIC_EXPORT_INTERVAL_SECS: u64 = 30;
 
-/// `llm_latency_seconds` bucket bounds; the SDK default is millisecond-scale (0, 5, 10, … 10000).
+/// `honeybeepf_llm_latency_seconds` bucket bounds; the SDK default is millisecond-scale (0, 5, 10, … 10000).
 const LLM_LATENCY_BOUNDARIES_SECS: [f64; 18] = [
     0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 45.0, 60.0, 90.0, 120.0,
     180.0, 300.0,
@@ -55,7 +55,7 @@ fn active_probes_map() -> &'static RwLock<HashMap<String, u64>> {
     ACTIVE_PROBES.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-/// Pods per workload and TLS state, from the LLM probe's coverage scan (`llm_tls_coverage_pods`).
+/// Pods per workload and TLS state, from the LLM probe's coverage scan (`honeybeepf_llm_tls_coverage_pods`).
 #[cfg(feature = "k8s")]
 static TLS_COVERAGE: OnceLock<std::sync::Mutex<Coverage>> = OnceLock::new();
 
@@ -67,7 +67,7 @@ pub(crate) fn tls_coverage() -> &'static std::sync::Mutex<Coverage> {
 #[cfg(feature = "k8s")]
 fn register_tls_coverage(meter: &Meter) {
     let _gauge = meter
-        .u64_observable_gauge("llm_tls_coverage_pods")
+        .u64_observable_gauge("honeybeepf_llm_tls_coverage_pods")
         .with_description(
             "Pods on the node by whether the TLS probes can read their calls (tls: hooked, \
              openssl_not_hooked, go, java, other)",
@@ -92,7 +92,7 @@ fn register_tls_coverage(meter: &Meter) {
         .build();
 }
 
-/// Labels of `llm_provider_config_info`, set once when the LLM probe starts.
+/// Labels of `honeybeepf_llm_provider_config_info`, set once when the LLM probe starts.
 static PROVIDER_CONFIG: OnceLock<Vec<KeyValue>> = OnceLock::new();
 
 /// honeybeepf-llm metrics collection
@@ -191,66 +191,66 @@ impl HoneyBeeMetrics {
         Self {
             // === LLM ===
             llm_requests_total: meter
-                .u64_counter("llm_requests_total")
+                .u64_counter("honeybeepf_llm_requests_total")
                 .with_description("Total number of LLM requests, by transport (tls|plain)")
                 .with_unit("requests")
                 .build(),
             llm_tokens_total: meter
-                .u64_counter("llm_tokens_total")
+                .u64_counter("honeybeepf_llm_tokens_total")
                 .with_description("Total number of LLM tokens processed, by transport (tls|plain)")
                 .with_unit("tokens")
                 .build(),
             // Separate counters, not token_type values: these are subsets of the prompt count,
-            // so summing llm_tokens_total stays the true total (OTel cache_read/cache_write counters).
+            // so summing honeybeepf_llm_tokens_total stays the true total (OTel cache_read/cache_write counters).
             llm_cache_read_tokens_total: meter
-                .u64_counter("llm_cache_read_tokens_total")
+                .u64_counter("honeybeepf_llm_cache_read_tokens_total")
                 .with_description(
-                    "Prompt tokens served from the provider cache, already in llm_tokens_total",
+                    "Prompt tokens served from the provider cache, already in honeybeepf_llm_tokens_total",
                 )
                 .with_unit("tokens")
                 .build(),
             llm_cache_write_tokens_total: meter
-                .u64_counter("llm_cache_write_tokens_total")
+                .u64_counter("honeybeepf_llm_cache_write_tokens_total")
                 .with_description(
-                    "Prompt tokens written to the provider cache, already in llm_tokens_total",
+                    "Prompt tokens written to the provider cache, already in honeybeepf_llm_tokens_total",
                 )
                 .with_unit("tokens")
                 .build(),
             // Subset of the completion count, for the same reason.
             llm_reasoning_tokens_total: meter
-                .u64_counter("llm_reasoning_tokens_total")
+                .u64_counter("honeybeepf_llm_reasoning_tokens_total")
                 .with_description(
-                    "Completion tokens spent on reasoning, already in llm_tokens_total",
+                    "Completion tokens spent on reasoning, already in honeybeepf_llm_tokens_total",
                 )
                 .with_unit("tokens")
                 .build(),
             llm_latency_seconds: meter
-                .f64_histogram("llm_latency_seconds")
+                .f64_histogram("honeybeepf_llm_latency_seconds")
                 .with_description("Latency of LLM requests, by transport (tls|plain)")
                 .with_unit("s")
                 .with_boundaries(LLM_LATENCY_BOUNDARIES_SECS.to_vec())
                 .build(),
             llm_responses_unparsed_total: meter
-                .u64_counter("llm_responses_unparsed_total")
+                .u64_counter("honeybeepf_llm_responses_unparsed_total")
                 .with_description(
                     "LLM calls not recorded because no usage could be read, by reason",
                 )
                 .with_unit("responses")
                 .build(),
-            // No unit on these three: the Prometheus exporter appends a unit the name lacks, which would
-            // store `llm_usage_over_cap_responses_total` instead of the name the alert and docs use.
+            // No unit on these three: the Prometheus exporter appends a unit the name lacks, which would store
+            // `honeybeepf_llm_usage_over_cap_responses_total` instead of the name the alert and docs use.
             llm_h2_resynced_total: meter
-                .u64_counter("llm_h2_resynced_total")
+                .u64_counter("honeybeepf_llm_h2_resynced_total")
                 .with_description("HTTP/2 directions re-anchored after a capture gap")
                 .build(),
             llm_h2_midjoin_recorded_total: meter
-                .u64_counter("llm_h2_midjoin_recorded_total")
+                .u64_counter("honeybeepf_llm_h2_midjoin_recorded_total")
                 .with_description(
                     "LLM calls recorded on an HTTP/2 connection joined mid-stream (host unknown)",
                 )
                 .build(),
             llm_usage_over_cap_total: meter
-                .u64_counter("llm_usage_over_cap_total")
+                .u64_counter("honeybeepf_llm_usage_over_cap_total")
                 .with_description(
                     "LLM calls whose response reports more output tokens than the request allowed",
                 )
@@ -260,13 +260,13 @@ impl HoneyBeeMetrics {
             llm_unpriced_tokens_total,
             // No unit: the Prometheus exporter would append it to a name that already ends in seconds.
             llm_agent_session_active_seconds_total: meter
-                .f64_counter("llm_agent_session_active_seconds_total")
+                .f64_counter("honeybeepf_llm_agent_session_active_seconds_total")
                 .with_description(
                     "Seconds Claude Managed Agents sessions had a thread running, the runtime they are billed on",
                 )
                 .build(),
             llm_agent_session_tool_requests_total: meter
-                .u64_counter("llm_agent_session_tool_requests_total")
+                .u64_counter("honeybeepf_llm_agent_session_tool_requests_total")
                 .with_description(
                     "Server-run tool requests of Claude Managed Agents sessions, by tool (web_search|web_fetch)",
                 )
@@ -322,18 +322,18 @@ impl HoneyBeeMetrics {
     fn cost_counters(meter: &Meter) -> (Counter<f64>, Counter<f64>, Counter<u64>) {
         // No unit on the USD counters: the Prometheus exporter would append it to the name.
         let cost = meter
-            .f64_counter("llm_cost_usd_total")
+            .f64_counter("honeybeepf_llm_cost_usd_total")
             .with_description("Cost of LLM calls in USD from the price table, by cost_type")
             .build();
         let savings = meter
-            .f64_counter("llm_cache_savings_ceiling_usd_total")
+            .f64_counter("honeybeepf_llm_cache_savings_ceiling_usd_total")
             .with_description(
                 "Upper bound on USD caching could save: uncached input rebilled at the \
                  model's cache-read price; cache_price=assumed_free when the model has none",
             )
             .build();
         let unpriced = meter
-            .u64_counter("llm_unpriced_tokens_total")
+            .u64_counter("honeybeepf_llm_unpriced_tokens_total")
             .with_description(
                 "Tokens of LLM calls the price table could not price, by reason; never counted as $0",
             )
@@ -488,7 +488,7 @@ impl HoneyBeeMetrics {
         );
     }
 
-    /// Split one direction's tokens across `llm_tokens_total` by modality; text is the remainder, so
+    /// Split one direction's tokens across `honeybeepf_llm_tokens_total` by modality; text is the remainder, so
     /// the modality series still sum to the total. Only the non-text modalities present are emitted.
     fn record_token_modalities(
         &self,
@@ -715,7 +715,7 @@ fn install(
     let node = node_attr(&resource());
     let probe_node = node.clone();
     let _active_probes_gauge = meter
-        .u64_observable_gauge("active_probes")
+        .u64_observable_gauge("honeybeepf_active_probes")
         .with_description("Number of currently active eBPF probes")
         .with_unit("probes")
         .with_callback(move |observer| {
@@ -731,7 +731,7 @@ fn install(
 
     // Kernel LLM event pipeline counters (cumulative, read from the LLM_STATS map)
     let _llm_events_counter = meter
-        .u64_observable_counter("llm_events_total")
+        .u64_observable_counter("honeybeepf_llm_events_total")
         .with_description("SSL events seen by the LLM eBPF probes, by pipeline stage")
         .with_unit("events")
         .with_callback(move |observer| {
@@ -757,7 +757,7 @@ fn install(
 /// A constant 1 whose labels name the provider set, so a config change shows as a new series.
 fn register_provider_config_info(meter: &Meter, labels: &'static OnceLock<Vec<KeyValue>>) {
     let _gauge = meter
-        .u64_observable_gauge("llm_provider_config_info")
+        .u64_observable_gauge("honeybeepf_llm_provider_config_info")
         .with_description("LLM provider set the agent matches calls with; always 1, see the labels")
         .with_callback(move |observer| {
             if let Some(labels) = labels.get() {
@@ -767,7 +767,7 @@ fn register_provider_config_info(meter: &Meter, labels: &'static OnceLock<Vec<Ke
         .build();
 }
 
-/// Record the provider set the LLM probe runs with, for `llm_provider_config_info`.
+/// Record the provider set the LLM probe runs with, for `honeybeepf_llm_provider_config_info`.
 pub fn record_provider_config(config_hash: &str, providers: &str, count: usize, replaced: &str) {
     let _ = PROVIDER_CONFIG.set(provider_config_labels(
         config_hash,
