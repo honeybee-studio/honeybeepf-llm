@@ -8,6 +8,8 @@ env:
   IMAGE: ghcr.io/honeybee-studio/honeybeepf-llm
   # Not oci://ghcr.io/honeybee-studio: helm pushes there as honeybeepf-llm:<version>, the image's own tag.
   CHART_REPO: oci://ghcr.io/honeybee-studio/charts
+  # The collector and Prometheus charts ship at the agent's version, so an install pins all three to one.
+  CHARTS: honeybeepf-llm honeybeepf-llm-otel-collector honeybeepf-llm-prometheus
   # Never the shared buildcache, which pull request runs can push to: only this run writes this cache.
   RUN_CACHE: type=gha,scope=release-${{ github.run_id }}
 
@@ -58,7 +60,7 @@ jobs:
 
       # Checked before anything is pushed, and only "not found" counts as free: a registry error must not
       # let a release be overwritten.
-      - name: Image and chart version are not released yet
+      - name: Image and chart versions are not released yet
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
@@ -73,7 +75,9 @@ jobs:
             fi
           }
           free docker buildx imagetools inspect "$IMAGE:$VERSION"
-          free helm show chart "$CHART_REPO/honeybeepf-llm" --version "$VERSION"
+          for chart in $CHARTS; do
+            free helm show chart "$CHART_REPO/$chart" --version "$VERSION"
+          done
 
   # The release image is tested before it is pushed. Code built into it runs as root on this runner (the smoke
   # test is privileged), so this job has no registry login and no write or signing token.
@@ -224,13 +228,22 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Package, push and sign chart
+      # All three are packaged before any is pushed, so a failed dependency download publishes nothing.
+      - name: Package charts
         run: |
-          helm package charts/honeybeepf-llm --version "$VERSION" --app-version "$VERSION"
-          helm push "honeybeepf-llm-$VERSION.tgz" "$CHART_REPO" 2>&1 | tee push.log
-          digest=$(sed -n 's/^Digest: //p' push.log)
-          test -n "$digest"
-          cosign sign --yes "${CHART_REPO#oci://}/honeybeepf-llm@$digest"
+          for chart in $CHARTS; do
+            helm dependency build "charts/$chart"
+            helm package "charts/$chart" --version "$VERSION" --app-version "$VERSION"
+          done
+
+      - name: Push and sign charts
+        run: |
+          for chart in $CHARTS; do
+            helm push "$chart-$VERSION.tgz" "$CHART_REPO" 2>&1 | tee push.log
+            digest=$(sed -n 's/^Digest: //p' push.log)
+            test -n "$digest"
+            cosign sign --yes "${CHART_REPO#oci://}/$chart@$digest"
+          done
 
       - name: Install oras
         uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
@@ -276,8 +289,10 @@ jobs:
             "" \
             "Chart: \`helm install honeybeepf-llm $CHART_REPO/honeybeepf-llm --version $VERSION\`" \
             "" \
+            "The bundled Collector and Prometheus: \`$CHART_REPO/honeybeepf-llm-otel-collector\` and \`$CHART_REPO/honeybeepf-llm-prometheus\`, same version" \
+            "" \
             "Binaries for running without Kubernetes: \`honeybeepf-llm-$VERSION-linux-amd64.tar.gz\` and \`-arm64\`, glibc 2.28 or later" \
             "" \
-            "The image, the chart and the binaries are signed with keyless cosign; see docs/en/verify.md to verify them." >notes.md
+            "The image, the charts and the binaries are signed with keyless cosign; see docs/en/verify.md to verify them." >notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "honeybeepf-llm $VERSION" --notes-file notes.md --generate-notes dist/*

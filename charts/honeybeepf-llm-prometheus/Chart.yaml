@@ -1,7 +1,8 @@
 apiVersion: v2
 name: honeybeepf-llm-prometheus
 description: A Helm chart for honeybeepf-llm prometheus
-version: 1.0.0
+version: 0.6.0
+appVersion: "0.6.0"
 dependencies:
   - name: prometheus
     version: 25.8.0

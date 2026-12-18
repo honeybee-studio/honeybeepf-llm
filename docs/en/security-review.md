@@ -216,7 +216,7 @@ The agent is not a proxy, so a slow, crashed or detached agent never blocks a ca
 | Scanning | Trivy on every image CI builds, the release image included before it is pushed, failing on a high or critical vulnerability that has a fix, and daily on `latest`, reported under Security; CodeQL (Rust, Python, Actions) through GitHub's default setup; OpenSSF Scorecard weekly, behind the README badge; secret scanning with push protection |
 | Workflow tokens | `contents: read` by default; image and chart jobs get `packages: write`, the release job `contents: write` |
 | Images | `ghcr.io/honeybee-studio/honeybeepf-llm`: `latest` and `sha-<commit>` from `main`, `X.Y.Z` and `X.Y` from release tags. The same repository holds a `buildcache` tag and the `pr-<number>` images of earlier pull requests, so deploy a release tag or digest; the release chart runs its image by digest, so the chart's signature covers the image |
-| Signing | keyless cosign on every pushed image (with SBOM and provenance) and on the release chart, from 0.3.1, on the release binaries, and on the price table artifact and its file. [Verify](verify.md) has the commands |
+| Signing | keyless cosign on every pushed image (with SBOM and provenance) and on the release chart, from 0.3.1, on the release Collector and Prometheus charts from 0.7.0, on the release binaries, and on the price table artifact and its file. [Verify](verify.md) has the commands |
 | Binary files | `ci/check-binary-provenance.sh` requires a sha256 and a regeneration command for every binary fixture |
 
 <details markdown>
