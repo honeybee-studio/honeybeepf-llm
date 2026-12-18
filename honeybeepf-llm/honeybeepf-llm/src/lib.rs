@@ -44,9 +44,9 @@ use crate::probes::{
 
 /// Inode of the root PID namespace (PROC_PID_INIT_INO); any other means the agent runs in a nested one.
 const INIT_PIDNS_INO: u64 = 0xEFFF_FFFC;
-/// In a nested PID namespace, the fewest seconds between two /proc rescans an exec or libssl open asks for.
+/// In a nested PID namespace, the fewest seconds between two /proc rescans an exec or TLS library open asks for.
 const RESCAN_DEBOUNCE_SECS: u64 = 2;
-/// In a nested PID namespace, a /proc rescan every this many discovery ticks (5 s), for libssl loaded after exec.
+/// In a nested PID namespace, a /proc rescan every this many discovery ticks (5 s), for TLS libraries loaded after exec.
 const RESCAN_EVERY_TICKS: u32 = 2;
 
 pub struct HoneyBeeEngine {
@@ -302,7 +302,7 @@ impl HoneyBeeEngine {
                         q.drain(..).collect()
                     };
                     for open in opens {
-                        debug!("libssl open: {} (PID: {})", open.path, open.pid);
+                        debug!("TLS library open: {} (PID: {})", open.path, open.pid);
                         let root = PathBuf::from(format!("/proc/{}/root", open.pid));
                         // Process gone: not marked seen, so the kernel reports the next open again.
                         let Some(host_path) = resolve_in_root(&root, Path::new(&open.path)) else {

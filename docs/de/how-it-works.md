@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob e681d7d51419 -->
+<!-- translated from docs/en/how-it-works.md, git blob f7a07113e902 -->
 
 # Funktionsweise { #how-it-works }
 
@@ -20,7 +20,7 @@ Der Agent läuft als DaemonSet, ein Pod pro Node. Er untersucht jeden Prozess au
 | hat OpenSSL in seine ausführbare Datei einkompiliert (die offiziellen Node.js-Binaries, von uv installiertes Python) | dieselben Funktionen in der ausführbaren Datei, exportiert oder in ihrer Symboltabelle |
 | ist ein Go-Binary ab Go 1.20 | `crypto/tls` `(*Conn).Write`, `Read` und jeden Rücksprung aus `Read`, gefunden über die Go-Funktionstabelle, auch bei gestrippten Binaries |
 
-Er hängt sich auch an Prozesse, die später starten: Eine Probe auf `exec` und auf das Öffnen einer `libssl`-Datei meldet ihm neue Prozesse. Programme mit einem anderen TLS-Stack, etwa rustls oder Javas JSSE, werden noch nicht erfasst; die [Abdeckungsmetrik](guides/coverage.md) listet sie auf.
+Er hängt sich auch an Prozesse, die später starten: Eine Probe auf `exec` und auf das Öffnen einer `libssl`- oder `libgnutls`-Datei meldet ihm neue Prozesse. Programme mit einem anderen TLS-Stack, etwa rustls oder Javas JSSE, werden noch nicht erfasst; die [Abdeckungsmetrik](guides/coverage.md) listet sie auf.
 
 ## 2. Klartext kopieren { #2-copy-the-plaintext }
 

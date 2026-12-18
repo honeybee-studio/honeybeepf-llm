@@ -157,6 +157,7 @@ impl LlmStat {
     }
 }
 
+pub mod lib_open;
 pub mod ssl_class;
 
 #[repr(C)]
@@ -297,7 +298,7 @@ pub struct ExecEvent {
 #[cfg(feature = "user")]
 unsafe impl aya::Pod for ExecEvent {}
 
-/// Emitted when a process opens a `libssl.so*` path for reading.
+/// Emitted when a process opens a `libssl.so*` or `libgnutls.so*` path for reading.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LibOpenEvent {
