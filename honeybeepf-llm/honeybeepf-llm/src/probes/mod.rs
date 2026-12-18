@@ -392,7 +392,7 @@ pub fn setup_exec_watch(bpf: &mut Ebpf) -> Result<(ExecPidQueue, ExecNotify)> {
     Ok((queue, notify))
 }
 
-/// A `libssl.so*` open reported by the kernel.
+/// A `libssl.so*` or `libgnutls.so*` open reported by the kernel.
 pub struct LibOpen {
     pub pid: u32,
     /// As the process passed it to open(), relative to its own root.
@@ -405,7 +405,7 @@ pub struct LibOpen {
 pub type LibOpenQueue = Arc<Mutex<VecDeque<LibOpen>>>;
 pub type LibOpenSeen = AyaHashMap<MapData, [u64; 2], u64>;
 
-/// Set up the do_sys_openat2 hook (fentry, else kprobe) that reports `libssl.so*` opens before their first SSL call.
+/// Set up the do_sys_openat2 hook (fentry, else kprobe) that reports TLS library opens before their first call.
 /// If it fails to attach, only this hook is lost and exec re-discovery still runs.
 pub fn setup_lib_open_watch(bpf: &mut Ebpf) -> Result<(LibOpenQueue, ExecNotify, LibOpenSeen)> {
     // fentry runs on every open without the kprobe trap; the kprobe covers kernels without BTF.
@@ -446,7 +446,7 @@ pub fn setup_lib_open_watch(bpf: &mut Ebpf) -> Result<(LibOpenQueue, ExecNotify,
             q.push_back(open);
         } else {
             warn!(
-                "libssl open queue full, dropping {} (PID: {})",
+                "TLS library open queue full, dropping {} (PID: {})",
                 open.path, open.pid
             );
         }

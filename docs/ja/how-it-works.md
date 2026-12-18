@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 782615e097fe -->
+<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
 
 # 仕組み { #how-it-works }
 
@@ -21,7 +21,7 @@ LLM プロバイダーを呼び出すアプリは、リクエストを平文の�
 | OpenSSL が実行ファイルに組み込まれている (公式の Node.js バイナリー、uv がインストールした Python) | 実行ファイル内の同じ関数 (エクスポートされたもの、またはシンボルテーブルにあるもの) |
 | Go 1.20 以降の実行ファイル | `crypto/tls` の `(*Conn).Write`、`Read`、および `Read` の各 return。Go の関数テーブルから見つけるため、strip されたバイナリーにも対応します |
 
-後から起動したプロセスにもアタッチします。`exec` と `libssl` ファイルのオープンに仕掛けたプローブによって、新しいプロセスを検知します。rustls や Java の JSSE など、別の TLS スタックを使うプログラムはまだ観測できません。こうしたプログラムは[カバレッジメトリクス](guides/coverage.md)で一覧できます。
+後から起動したプロセスにもアタッチします。`exec` と、`libssl` または `libgnutls` ファイルのオープンに仕掛けたプローブによって、新しいプロセスを検知します。rustls や Java の JSSE など、別の TLS スタックを使うプログラムはまだ観測できません。こうしたプログラムは[カバレッジメトリクス](guides/coverage.md)で一覧できます。
 
 ## 2. 平文をコピーする { #2-copy-the-plaintext }
 
