@@ -616,6 +616,7 @@ fn extract_container_ids_from_pod(pod: &Pod) -> Vec<String> {
 /// - v2: `0::/kubepods/besteffort/pod<uid>/<64-hex-container-id>`
 /// - v1: `12:memory:/kubepods/besteffort/pod<uid>/<64-hex-container-id>`
 /// - systemd scope: `cri-containerd-<64hex>.scope` or `docker-<64hex>.scope`
+/// - CRI-O cgroupfs: `crio-<64hex>`
 fn extract_container_id(pid: u32) -> Option<String> {
     let path = format!("/proc/{pid}/cgroup");
     let content = std::fs::read_to_string(&path).ok()?;
@@ -643,23 +644,10 @@ fn parse_container_id_from_cgroup_line(line: &str) -> Option<String> {
     // Get the last path segment
     let last_segment = path.rsplit('/').next()?;
 
-    // Check for scope-style (systemd/cri): "cri-containerd-<64hex>.scope" or "docker-<64hex>.scope"
-    if last_segment.ends_with(".scope") {
-        let inner = last_segment.trim_end_matches(".scope");
-        // Extract the hex ID after the last '-'
-        if let Some(hex_id) = inner.rsplit('-').next()
-            && is_container_id(hex_id)
-        {
-            return Some(hex_id[..12].to_string());
-        }
-    }
-
-    // Check for plain container ID as last path segment
-    if is_container_id(last_segment) {
-        return Some(last_segment[..12].to_string());
-    }
-
-    None
+    // "<64hex>", systemd "cri-containerd-<64hex>.scope", or CRI-O cgroupfs "crio-<64hex>" (no ".scope").
+    let inner = last_segment.strip_suffix(".scope").unwrap_or(last_segment);
+    let hex_id = inner.rsplit('-').next()?;
+    is_container_id(hex_id).then(|| hex_id[..12].to_string())
 }
 
 /// Check if a string looks like a 64-char hex container ID.
@@ -736,6 +724,30 @@ mod tests {
         let line = "0::/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod456.slice/docker-a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2.scope";
         let id = parse_container_id_from_cgroup_line(line);
         assert_eq!(id, Some("a1b2c3d4e5f6".to_string()));
+    }
+
+    #[test]
+    fn test_parse_cgroup_crio_with_and_without_scope() {
+        let hex = "a1b2c3d4e5f6".repeat(5) + "a1b2";
+        let want = Some("a1b2c3d4e5f6".to_string());
+        let lines = [
+            format!(
+                "0::/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod1.slice/crio-{hex}.scope"
+            ),
+            format!("0::/kubepods/besteffort/pod1234/crio-{hex}"),
+            format!("12:memory:/kubepods/burstable/pod1234/crio-{hex}"),
+        ];
+        for line in &lines {
+            assert_eq!(parse_container_id_from_cgroup_line(line), want, "{line}");
+        }
+        // The pod's own cgroup, and a name whose last part is not a whole 64-hex id.
+        for line in [
+            "0::/kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-pod1a2b3c4d_5e6f.slice",
+            &format!("0::/kubepods/besteffort/pod1234/crio-{}", &hex[..63]),
+            &format!("0::/kubepods/besteffort/pod1234/crio-{}x", &hex[..63]),
+        ] {
+            assert_eq!(parse_container_id_from_cgroup_line(line), None, "{line}");
+        }
     }
 
     #[test]
