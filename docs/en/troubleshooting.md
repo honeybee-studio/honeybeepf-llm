@@ -36,6 +36,7 @@ Work down this list; most cases are one of the first three.
 | `usage_absent` | a streaming call without `stream_options.include_usage`, or an API that returns no usage (some embeddings) | send `stream_options: {"include_usage": true}` on OpenAI-compatible streams |
 | `capture_lost` | the agent fell behind and the node's ring buffer was full, or one read was over 16 KB | check `llm_events_total{stage="reserve_fail"}`; the [benchmark](benchmark.md) shows the CPU it needs at a given call rate |
 | `connection_closed`, `next_request` | the response ended before its usage, such as a cancelled request | usually expected; alert only on a sudden rise |
+| `usage_unsupported` | calls to Gemini's OpenAI-compatible endpoint, whose usage leaves out thinking tokens | to record their tokens and cost, call Gemini through its native API (`generateContent`) |
 
 The chart's `LLMCallsNotRecorded` [alert](alerts.md) fires when the share of such calls passes a threshold.
 

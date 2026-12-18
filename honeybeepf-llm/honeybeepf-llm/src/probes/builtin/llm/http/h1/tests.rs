@@ -1,6 +1,7 @@
 use super::super::chunk_cases;
 use super::super::test_support::tokens;
 use super::*;
+use crate::probes::builtin::llm::processor::UnparsedReason;
 use crate::telemetry::MatchedBy;
 
 #[test]
@@ -135,7 +136,11 @@ fn managed_agents_session_posts_are_detected_as_record_only() {
             .detect_request(req.as_bytes())
             .unwrap_or_else(|| panic!("{path} not detected"));
         assert_eq!(detected.path, path);
-        assert!(detected.record_only, "{path}");
+        assert_eq!(
+            detected.record_only,
+            Some(UnparsedReason::AgentSession),
+            "{path}"
+        );
     }
     // The event stream is a GET, and the Messages path stays a normal recorded call.
     let stream =
@@ -143,7 +148,7 @@ fn managed_agents_session_posts_are_detected_as_record_only() {
     assert!(Http11Parser.detect_request(stream).is_none());
     let messages = b"POST /v1/messages HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n{}";
     let msg = Http11Parser.detect_request(messages).expect("messages");
-    assert!(!msg.record_only);
+    assert_eq!(msg.record_only, None);
 }
 
 // Shape detection: the flag gates admission (has_foreign_host) and detection (detect_request)

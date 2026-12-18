@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 21037e3585d7 -->
+<!-- translated from docs/en/metrics.md, git blob 8baee97902b1 -->
 
 # 메트릭 { #metrics }
 
@@ -92,15 +92,16 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `too_many_websockets` | 노드에서 다른 WebSocket 1024개를 읽고 있을 때 Realtime, Responses, Gemini Live WebSocket이 열림. 연결마다 한 번 집계하며, 그 연결의 호출은 읽지 않음 |
 | `parser_failed` | 연결의 데이터에서 파서가 실패함(에이전트의 버그). 그 연결은 버리고 더 이상 읽지 않지만, 노드의 다른 모든 연결은 계속 기록함 |
 | `agent_session` | Claude Managed Agents 세션 호출(`POST /v1/sessions`, `/v1/sessions/{id}/events`). 보이기는 하지만 usage가 세션의 누적 합계이므로, 호출은 일부러 여기에 집계하고 합계는 [늘어난 만큼](#managed-agents-sessions) 기록함. 버려진 호출이 아님 |
+| `usage_unsupported` | 읽으면 토큰 수가 틀리게 나오므로 에이전트가 usage를 읽지 않는 엔드포인트로 간 호출. `completion_tokens`에서 사고(thinking) 토큰이 빠지는 Gemini의 OpenAI 호환 Chat Completions(Gemini API와 Vertex AI)가 해당함([프로바이더](providers.md#openai-compatible-providers)). 토큰과 비용 없이 일부러 집계함. 버려진 호출이 아님 |
 
 링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스. WebSocket은 1시간 뒤)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다.
 
 평문 HTTP 수신은 64 KB까지 통째로 캡처합니다. 루프백이나 GRO 이후 skb 하나가 담을 수 있는 최대 크기입니다. 그보다 큰 수신은 호출이 여전히 기록되는지와 관계없이 `llm_events_total{stage="plain_recv_truncated"}`에 집계되며, 그 usage는 처음 64 KB 안에 있을 때만 읽습니다.
 
-알림용으로는 `agent_session`(일부러 집계함)과 `usage_absent`(일부 프로바이더는 모든 호출에서 발생함)를 뺀, 이유별 분당 읽지 못한 호출 수를 씁니다. 차트의 [알림 규칙](alerts.md)은 이 카운터를 사용합니다.
+알림용으로는 `agent_session`과 `usage_unsupported`(일부러 집계함), `usage_absent`(일부 프로바이더는 모든 호출에서 발생함)를 뺀, 이유별 분당 읽지 못한 호출 수를 씁니다. 차트의 [알림 규칙](alerts.md)은 이 카운터를 사용합니다.
 
 ```promql
-sum by (target_namespace, reason) (rate(honeybeepf_llm_responses_unparsed_total{reason!~"agent_session|usage_absent"}[5m])) * 60
+sum by (target_namespace, reason) (rate(honeybeepf_llm_responses_unparsed_total{reason!~"agent_session|usage_absent|usage_unsupported"}[5m])) * 60
 ```
 
 패널용으로는 응답에 usage가 없었던 호출 수입니다.

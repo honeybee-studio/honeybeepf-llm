@@ -32,14 +32,26 @@ pub use sse_stream::SseStream;
 
 use honeybeepf_llm_core::{providers::ProviderConfig, types::UsageInfo};
 
+use crate::probes::builtin::llm::processor::UnparsedReason;
 pub(crate) use crate::telemetry::MatchedBy;
 
-/// A matched LLM request: the logged path, whether its provider is record-only (detected but never
-/// parsed for usage, counted under the `agent_session` reason), and how it was matched.
+/// A matched LLM request: the logged path, the reason it is counted under if its provider is
+/// record-only (detected but never parsed for usage), and how it was matched.
 pub struct Detected {
     pub path: String,
-    pub record_only: bool,
+    pub record_only: Option<UnparsedReason>,
     pub matched: MatchedBy,
+}
+
+/// The reason a provider's calls are counted under instead of having their usage read, if any.
+fn record_only(p: &ProviderConfig) -> Option<UnparsedReason> {
+    if p.record_only {
+        Some(UnparsedReason::AgentSession)
+    } else if p.usage_unsupported {
+        Some(UnparsedReason::UsageUnsupported)
+    } else {
+        None
+    }
 }
 
 /// How a request matched: by a listed host (a gateway's or not), else by its path alone.

@@ -311,10 +311,10 @@ fn on_frame(
 /// its old handling; a matched stream routes a background create's `queued` result to `Deferred` and a poll
 /// to `Poll`, so its usage settles against the node-wide background-calls map.
 fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
-    if s.record_only() {
-        // A Managed Agents session call: counted at its end, its running session total never read.
+    if let Some(reason) = s.record_only() {
+        // Counted at its end; the usage is never read (a running session total, or misleading fields).
         on(H2Event::Unparsed {
-            reason: UnparsedReason::AgentSession,
+            reason,
             matched: s.matched(),
         });
         return;
@@ -438,11 +438,11 @@ fn drop_stream(
 
 /// What a request HEADERS block is, for the stream map.
 enum Matched {
-    /// A POST a provider serves: a generation call, or a Responses create. `record_only` marks a Managed
-    /// Agents session call, counted at its end without reading its running session total.
+    /// A POST a provider serves: a generation call, or a Responses create. `record_only` names the reason
+    /// a call is counted under at its end without reading its usage.
     Create {
         path: String,
-        record_only: bool,
+        record_only: Option<UnparsedReason>,
         matched: MatchedBy,
     },
     /// A `GET <responses path>/{id}` poll of a background Responses call.
@@ -490,7 +490,7 @@ fn match_request(decoder: &mut Decoder, block: &[u8]) -> Option<Matched> {
                 })
                 .map(|p| Matched::Create {
                     path: base.to_string(),
-                    record_only: p.record_only,
+                    record_only: super::super::record_only(p),
                     matched,
                 })
         }

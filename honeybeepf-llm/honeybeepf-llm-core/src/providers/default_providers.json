@@ -23,6 +23,17 @@
       "request_extractor": "none"
     },
     {
+      "name": "gemini-openai",
+      "note": "Gemini's OpenAI-compatible Chat Completions: Gemini API /v1beta/openai and Vertex AI /endpoints/openapi (global, regional and .rep. hosts). usage_unsupported counts each call under the usage_unsupported reason without reading its usage: completion_tokens leaves out thinking tokens, so the OpenAI reading would undercount output. Placed before the OpenAI chat entry so shape detection's path-only lookup finds it first.",
+      "hosts": [
+        "generativelanguage.googleapis.com",
+        "aiplatform.googleapis.com",
+        "aiplatform.*.rep.googleapis.com"
+      ],
+      "paths": ["/v1beta/openai/chat/completions$", "/endpoints/openapi/chat/completions$"],
+      "usage_unsupported": true
+    },
+    {
       "name": "openai",
       "note": "OpenAI-compatible Chat Completions across OpenAI API (incl. regional us./eu.), Azure OpenAI, Azure AI Foundry /openai/v1, and Bedrock Mantle/Runtime /openai/v1. `$` keeps the stored-completion endpoints (/chat/completions/{id}) out; /deployments/*/completions is the Azure api-version route.",
       "hosts": [

@@ -109,6 +109,7 @@ pub enum UnparsedReason {
     UsageAbsent,
     StreamError,
     AgentSession,
+    UsageUnsupported,
     TooManyWebsockets,
     ParserFailed,
 }
@@ -127,6 +128,7 @@ impl UnparsedReason {
             Self::UsageAbsent => "usage_absent",
             Self::StreamError => "stream_error",
             Self::AgentSession => "agent_session",
+            Self::UsageUnsupported => "usage_unsupported",
             Self::TooManyWebsockets => "too_many_websockets",
             Self::ParserFailed => "parser_failed",
         }
@@ -158,6 +160,9 @@ impl std::fmt::Display for UnparsedReason {
             Self::AgentSession => {
                 f.write_str("Managed Agents session call; its usage is a running total, not read")
             }
+            Self::UsageUnsupported => {
+                f.write_str("endpoint whose usage fields would give wrong token counts, not read")
+            }
             Self::TooManyWebsockets => {
                 f.write_str("more WebSockets open at once than the agent reads")
             }
@@ -187,9 +192,9 @@ pub struct StreamProcessor {
     /// A captured gap pending for an HTTP/2 direction (client=Write, server=Read), applied on its next feed.
     h2_gap_client: H2Gap,
     h2_gap_server: H2Gap,
-    /// The detected request is a record-only provider (Managed Agents session), so its response is
-    /// counted under `agent_session` without reading the running session total.
-    record_only: bool,
+    /// The detected request is a record-only provider, so its response is counted under this reason
+    /// without reading its usage.
+    record_only: Option<UnparsedReason>,
     /// The detected request matched by its path alone (shape detection, host unlisted).
     matched: MatchedBy,
     /// Capture transport of this connection; a metric label on the calls it records.
@@ -227,7 +232,7 @@ impl StreamProcessor {
             continuation: None,
             h2_gap_client: H2Gap::None,
             h2_gap_server: H2Gap::None,
-            record_only: false,
+            record_only: None,
             matched: MatchedBy::Host,
             transport: Transport::Tls,
             skip: false,
@@ -586,14 +591,15 @@ impl StreamProcessor {
             | ProcessorState::ProcessingResponse { start_time, parser } => {
                 // Parse once the SSL call's last fragment is in, not on a partial record
                 if complete {
-                    // A Managed Agents session call: its usage is a running session total, so it is not
-                    // read at all; the call is counted when its response framing ends, matching the
-                    // HTTP/2 path, which counts every stream end regardless of the body.
-                    if self.record_only {
+                    // A record-only call's usage is not read at all; the call is counted when its
+                    // response framing ends, matching the HTTP/2 path, which counts every stream end.
+                    if let Some(reason) = self.record_only {
                         if http::Http11Parser::is_complete_response(&self.read_buf) {
                             self.state = ProcessorState::Finished;
-                            self.note_created_session(background, ctx);
-                            return Self::count_unparsed(UnparsedReason::AgentSession, ctx);
+                            if reason == UnparsedReason::AgentSession {
+                                self.note_created_session(background, ctx);
+                            }
+                            return Self::count_unparsed(reason, &ctx.with_match(self.matched));
                         }
                     } else {
                         let usage = match &mut self.past_limit {
@@ -717,7 +723,7 @@ impl StreamProcessor {
 
     /// Next state for the request bytes buffered so far.
     fn detect(&mut self, background: &BackgroundCalls, ctx: &CallContext) -> ProcessorState {
-        self.record_only = false;
+        self.record_only = None;
         self.matched = MatchedBy::Host;
         if let Some(upgrade) = http::websocket::detect_upgrade(&self.write_buf) {
             debug!(
@@ -847,7 +853,7 @@ impl StreamProcessor {
         self.continuation = None;
         self.h2_gap_client = H2Gap::None;
         self.h2_gap_server = H2Gap::None;
-        self.record_only = false;
+        self.record_only = None;
         self.matched = MatchedBy::Host;
     }
 }

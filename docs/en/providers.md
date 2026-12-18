@@ -57,6 +57,8 @@ Their Chat Completions calls are read like OpenAI's:
     | Databricks | its reasoning and cache counts sit at the top of `usage` |
     | Cohere | its compatibility API documents no usage |
     | Cloudflare AI Gateway | its cache hits return usage the provider never billed |
+    | Gemini's OpenAI compatibility: Gemini API `/v1beta/openai/chat/completions`, Vertex AI `…/endpoints/openapi/chat/completions` | its `completion_tokens` leave out thinking tokens, so output and cost would be undercounted; the built-in `gemini-openai` entry counts each call under `llm_responses_unparsed_total{reason="usage_unsupported"}` instead, with no tokens or cost |
+    | Gemini's OpenAI compatibility: embeddings, image generation | not detected |
 
 !!! tip "Streaming without usage"
     Some providers send streaming usage only when the request sets `stream_options.include_usage`, as OpenAI does. A stream without it is counted under `llm_responses_unparsed_total{reason="usage_absent"}`.

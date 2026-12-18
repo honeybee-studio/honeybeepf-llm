@@ -1425,7 +1425,7 @@
     },
     {
       "title": "Unparsed Responses by Reason / min",
-      "description": "LLM calls the agent saw but could not record, per minute by reason. agent_session (a running session total, counted on purpose) and usage_absent (a complete response that carries no usage, e.g. an embedding) are shown muted — they are not dropped calls. The remaining reasons are real misses worth alerting on. This metric has no model label, so the Model filter does not apply here.",
+      "description": "LLM calls the agent saw but could not record, per minute by reason. agent_session (a running session total, counted on purpose), usage_unsupported (Gemini's OpenAI-compatible endpoint, counted on purpose without its tokens) and usage_absent (a complete response that carries no usage, e.g. an embedding) are shown muted — they are not dropped calls. The remaining reasons are real misses worth alerting on. This metric has no model label, so the Model filter does not apply here.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1458,8 +1458,8 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "agent_session"
+              "id": "byRegexp",
+              "options": "^(agent_session|usage_unsupported)$"
             },
             "properties": [
               {

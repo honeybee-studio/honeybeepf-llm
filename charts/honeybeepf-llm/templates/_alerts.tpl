@@ -7,7 +7,7 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
 {{- $a := .Values.alerts -}}
 {{- $cost := "honeybeepf_llm_cost_usd_total" -}}
 {{- $reqs := "honeybeepf_llm_requests_total" -}}
-{{- $dropped := "honeybeepf_llm_responses_unparsed_total{reason!~\"agent_session|usage_absent\"}" -}}
+{{- $dropped := "honeybeepf_llm_responses_unparsed_total{reason!~\"agent_session|usage_absent|usage_unsupported\"}" -}}
 {{- if or $a.budgets (gt (float64 $a.defaultDailyBudgetUSD) 0.0) }}
 - name: honeybeepf-llm.budgets
   rules:

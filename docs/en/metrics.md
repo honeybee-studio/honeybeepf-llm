@@ -87,15 +87,16 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 | `too_many_websockets` | a Realtime, Responses or Gemini Live WebSocket opened while 1024 others were being read on the node; counted once per connection, whose calls are then not read |
 | `parser_failed` | the parser failed on a connection's data (a bug in the agent): that connection is dropped and no longer read, while every other connection on the node goes on being recorded |
 | `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so the call is counted here on purpose and the totals are recorded as [what they grew by](#managed-agents-sessions) — not a dropped call |
+| `usage_unsupported` | a call to an endpoint whose usage the agent does not read because it would give wrong token counts: Gemini's OpenAI-compatible Chat Completions (Gemini API and Vertex AI), whose `completion_tokens` leave out thinking tokens ([providers](providers.md#openai-compatible-providers)). Counted on purpose, with no tokens or cost — not a dropped call |
 
 Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`). A connection left idle for 300 s without being closed (for example a killed process; a WebSocket after an hour) is dropped, and a call on it still waiting for usage is counted as `connection_closed`.
 
 A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one is counted under `llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its usage is read only when it falls in the first 64 KB.
 
-For an alert, unparsed calls per minute by reason, leaving out `agent_session` (counted on purpose) and `usage_absent` (some providers cause it on every call). The chart's [alert rules](alerts.md) use these counters.
+For an alert, unparsed calls per minute by reason, leaving out `agent_session` and `usage_unsupported` (counted on purpose) and `usage_absent` (some providers cause it on every call). The chart's [alert rules](alerts.md) use these counters.
 
 ```promql
-sum by (target_namespace, reason) (rate(honeybeepf_llm_responses_unparsed_total{reason!~"agent_session|usage_absent"}[5m])) * 60
+sum by (target_namespace, reason) (rate(honeybeepf_llm_responses_unparsed_total{reason!~"agent_session|usage_absent|usage_unsupported"}[5m])) * 60
 ```
 
 For a panel, calls whose response had no usage:

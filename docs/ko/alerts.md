@@ -1,4 +1,4 @@
-<!-- translated from docs/en/alerts.md, git blob 6e7f4d67b78f -->
+<!-- translated from docs/en/alerts.md, git blob 9f1dc44aaa77 -->
 
 # 알림 { #alerts }
 
@@ -43,7 +43,7 @@ alerts:
 | 알림 | 발생 조건 | 지속 시간 | 심각도 |
 |---|---|---|---|
 | `LLMCallsWentSilent` | 어제 같은 시간대에 `alerts.silentMinCalls`(20)번 이상 호출한 네임스페이스가 최근 1시간 동안 한 번도 호출하지 않음 | 30m | warning |
-| `LLMCallsNotRecorded` | 15분 동안 한 네임스페이스에서 보인 호출 중 기록되지 못한 호출이 `alerts.notRecordedRatio`(5%)를 넘고 최소 5건임(`agent_session`과 `usage_absent`는 세지 않음) | 15m | warning |
+| `LLMCallsNotRecorded` | 15분 동안 한 네임스페이스에서 보인 호출 중 기록되지 못한 호출이 `alerts.notRecordedRatio`(5%)를 넘고 최소 5건임(`agent_session`, `usage_absent`, `usage_unsupported`는 세지 않음) | 15m | warning |
 | `LLMTokensUnpriced` | 가격 없이 토큰이 기록되어(새 모델이거나, 마지막 날이 지난 가격) 비용이 실제보다 적게 보고됨 | 30m | info |
 | `LLMUsageOverCap` | 응답이 요청에서 허용한 것보다 많은 출력 토큰을 보고했으며, 프로바이더는 이를 청구함([metrics.md](metrics.md#output-over-the-requests-cap)) | — | warning |
 | `LLMCaptureEventsDropped` | 노드의 링 버퍼가 가득 차서 캡처한 데이터가 버려짐 | 10m | warning |

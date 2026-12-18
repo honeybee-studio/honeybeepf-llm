@@ -56,7 +56,7 @@ tests:
         alertname: LLMCallsWentSilent
         exp_alerts: []
 
-  # team-g loses 1 call in 11; team-h has only usage_absent calls, which do not count as lost.
+  # team-g loses 1 call in 11; team-h has only usage_absent and usage_unsupported calls, which do not count as lost.
   - interval: 1m
     input_series:
       - series: 'honeybeepf_llm_requests_total{target_namespace="team-g",model="m",status="200"}'
@@ -66,6 +66,8 @@ tests:
       - series: 'honeybeepf_llm_requests_total{target_namespace="team-h",model="m",status="200"}'
         values: '0+10x60'
       - series: 'honeybeepf_llm_responses_unparsed_total{target_namespace="team-h",reason="usage_absent"}'
+        values: '0+5x60'
+      - series: 'honeybeepf_llm_responses_unparsed_total{target_namespace="team-h",reason="usage_unsupported"}'
         values: '0+5x60'
       - series: 'honeybeepf_llm_responses_unparsed_total{target_namespace="team-i",reason="capture_lost"}'
         values: '0+1x60'
