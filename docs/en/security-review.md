@@ -50,7 +50,7 @@ Every program only reads or observes: none changes a syscall result, drops or re
 | `probe_aead_tcp_sendmsg` / `probe_aead_tcp_recvmsg` | kprobe | `tcp_sendmsg`, `tcp_recvmsg` on the whole node | learn the socket of the records a thread sealed or will open; a map lookup for other processes | socket pointer |
 | `probe_ssl_task_exit` | tracepoint | `sched:sched_process_exit` | clear an exiting thread's in-flight state | thread id |
 | `probe_exec` | tracepoint | `sched:sched_process_exec` | attach SSL probes to new processes | pid, `comm` |
-| `probe_lib_open_fentry` / `probe_lib_open` | fentry, kprobe fallback | `do_sys_openat2` | notice a `libssl.so*` open before its first SSL call | the opened path |
+| `probe_lib_open_fentry` / `probe_lib_open` | fentry, kprobe fallback | `do_sys_openat2` | notice a `libssl.so*` or `libgnutls.so*` open before its first TLS call | the opened path |
 | `plaintext_connect4` | cgroup connect4 | host cgroup v2 root | note the task connecting to a watched endpoint | destination IPv4 and port, pid, cgroup |
 | `plaintext_sockops` | sock_ops | host cgroup v2 root | add a watched socket to the sockhash; end its stream on close | the socket 4-tuple |
 | `plaintext_skmsg` | sk_msg | the plaintext sockhash | copy each send | up to 4 KB |
@@ -170,7 +170,7 @@ From the [benchmark](benchmark.md)'s v0.5.0 run: a 4-vCPU VM on kernel 7.0, Pyth
 | Application | −6.4% throughput at the saturating rate; p99 +0.0 to +0.9 ms at 200 requests/s |
 | Chart | requests 50m CPU and 128Mi, limits 1 CPU and 1Gi |
 
-- **Kernel memory is fixed by the map sizes**: ring buffers of 8 MB for TLS, 4 MB for plaintext when on (4 KB off), 64 KB each for exec and libssl opens, plus hash maps of up to 65,536 entries. The extra memory with plaintext on has not been measured.
+- **Kernel memory is fixed by the map sizes**: ring buffers of 8 MB for TLS, 4 MB for plaintext when on (4 KB off), 64 KB each for exec and TLS library opens, plus hash maps of up to 65,536 entries. The extra memory with plaintext on has not been measured.
 - **User-space memory is bounded per connection, not per node.** Each open connection can hold 8 MB of request and 16 MB of response (32 MB for HTTP/2, an unfinished SSE line included), freed after 5 minutes idle (an idle WebSocket after an hour). CPU is bounded by bytes too: a response whose end is not yet known is read again whole at most up to four times the response limit, and HTTP/2 header fields are copied once each, however often a block repeats them. Many concurrent large calls can reach the 1Gi limit and get the agent OOM-killed; applications are unaffected. Only speculative HTTP/2 buffering has a node-wide cap, 64 MB. Reading a probe target's ELF file is capped too, at 128 MB per table and 256 MB per file, so a crafted file that names gigabyte tables (sparse, so it costs no disk) is refused, not loaded.
 
 <details markdown>
@@ -188,7 +188,7 @@ The agent is not a proxy, so a slow, crashed or detached agent never blocks a ca
 |---|---|
 | Crash or OOM kill | the kubelet restarts it; metrics stop until it is back; nothing is pinned, so the programs detach |
 | Fatal at startup: loading the BPF object, creating a map (a missing capability, or memlock too low before 5.11), attaching the exec tracepoint | the pod goes into CrashLoopBackOff; applications are unaffected |
-| One library fails to attach, no libssl yet (the agent waits), the task-exit tracepoint or libssl-open watch fails, plaintext capture fails | logged and skipped |
+| One library fails to attach, no libssl yet (the agent waits), the task-exit tracepoint or library-open watch fails, plaintext capture fails | logged and skipped |
 | An error after programs attach | a shutdown flag stops the reader threads and the process exits with an error line |
 | The agent hangs | `/run/honeybeepf/heartbeat` is rewritten every 10 s only while every reader loop made progress in 30 s; the probes run `honeybeepf-llm --check-heartbeat`, which fails when it is 60 s old, and the kubelet restarts the agent. A reader takes at most 1,024 records a pass and beats each pass, so a busy agent keeps beating. A startup probe allows 5 minutes for the BPF load and attach |
 

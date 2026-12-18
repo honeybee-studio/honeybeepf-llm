@@ -13,23 +13,13 @@ use aya_ebpf::{
     maps::{Array, HashMap, LruHashMap, PerCpuArray, RingBuf},
     programs::{FEntryContext, ProbeContext, TracePointContext},
 };
-use honeybeepf_llm_common::{ExecEvent, LibOpenEvent, MAX_FILENAME_LEN};
+use honeybeepf_llm_common::{
+    ExecEvent, LibOpenEvent, MAX_FILENAME_LEN,
+    lib_open::{TAIL_LEN, Tail, tail_candidate, tls_lib_tail},
+};
 
 use super::llm::maps::EXEC_RINGBUF_SIZE;
 
-/// Path bytes searched for the basename, counted from the end; libssl basenames are far shorter.
-const TAIL_LEN: usize = 32;
-/// "/libssl.so" as read from memory: the first two bytes as a u16, the last eight as a u64.
-const LIBSSL_WIN_LEN: usize = 10;
-const LIBSSL_WIN_HI: u16 = u16::from_le_bytes(*b"/l");
-const LIBSSL_WIN_LO: u64 = u64::from_le_bytes(*b"ibssl.so");
-/// Any "ibssl.so" in the tail fully covers an aligned 4-byte block, and that block is one of these.
-const LIBSSL_BLOCKS: [u32; 4] = [
-    u32::from_le_bytes(*b"ibss"),
-    u32::from_le_bytes(*b"bssl"),
-    u32::from_le_bytes(*b"ssl."),
-    u32::from_le_bytes(*b"sl.s"),
-];
 /// A handled (scope, path) is reported again after this, so a replaced file at the same path is seen.
 const LIB_OPEN_TTL_NS: u64 = 60_000_000_000;
 const O_ACCMODE: u64 = 3;
@@ -49,7 +39,7 @@ pub static LIB_OPEN_SEEN: LruHashMap<[u64; 2], u64> = LruHashMap::with_max_entri
 struct LibOpenScratch {
     path: [u8; MAX_FILENAME_LEN],
     /// End of `path` as u32 blocks; a helper copies it since the verifier rejects that index.
-    tail: [u32; TAIL_LEN / 4],
+    tail: Tail,
 }
 
 /// Off the stack: a zeroed stack buffer is a memset loop for the verifier.
@@ -110,7 +100,7 @@ pub fn probe_lib_open_fentry(ctx: FEntryContext) -> u32 {
 /// Copies up to TAIL_LEN bytes before `path[len]` into `tail`, zero-padded so a short path's
 /// tail holds no bytes past its NUL.
 #[inline(always)]
-fn copy_tail(path: &[u8; MAX_FILENAME_LEN], len: usize, tail: &mut [u32; TAIL_LEN / 4]) -> bool {
+fn copy_tail(path: &[u8; MAX_FILENAME_LEN], len: usize, tail: &mut Tail) -> bool {
     let n = len.min(TAIL_LEN);
     let start = len - n;
     if start > MAX_FILENAME_LEN - TAIL_LEN {
@@ -133,37 +123,7 @@ fn copy_tail(path: &[u8; MAX_FILENAME_LEN], len: usize, tail: &mut [u32; TAIL_LE
     }
 }
 
-/// Whether the path ending in `tail` has a basename starting with "libssl.so".
-#[inline(always)]
-fn libssl_tail(tail: &[u32; TAIL_LEN / 4]) -> bool {
-    // Each window is read from memory and only the flag is carried. A rolling window kept in
-    // registers made the verifier keep one state per byte history, past its 1M-insn limit with
-    // some compilers.
-    let bytes = tail.as_ptr().cast::<u8>();
-    let mut libssl = false;
-    let mut i = LIBSSL_WIN_LEN - 1;
-    while i < TAIL_LEN {
-        let start = i + 1 - LIBSSL_WIN_LEN;
-        // SAFETY: start + LIBSSL_WIN_LEN <= TAIL_LEN, the size of `tail` in bytes.
-        let (c, hi, lo) = unsafe {
-            (
-                *bytes.add(i),
-                bytes.add(start).cast::<u16>().read_unaligned(),
-                bytes.add(start + 2).cast::<u64>().read_unaligned(),
-            )
-        };
-        // A later '/' means it was a directory name.
-        if c == b'/' {
-            libssl = false;
-        } else if hi == LIBSSL_WIN_HI && lo == LIBSSL_WIN_LO {
-            libssl = true;
-        }
-        i += 1;
-    }
-    libssl
-}
-
-/// Reports absolute read-only `.../libssl.so*` opens.
+/// Reports absolute read-only `.../libssl.so*` and `.../libgnutls.so*` opens.
 #[inline(always)]
 fn lib_open(ptr: *const u8, how: *const u64) -> u32 {
     if ptr.is_null() {
@@ -197,22 +157,12 @@ fn lib_open(ptr: *const u8, how: *const u64) -> u32 {
         return 0;
     }
     // Cheap first pass: most paths have no such block and stop here.
-    let mut candidate = false;
-    let mut b = 0usize;
-    while b < tail.len() {
-        let w = tail[b];
-        candidate |= w == LIBSSL_BLOCKS[0]
-            || w == LIBSSL_BLOCKS[1]
-            || w == LIBSSL_BLOCKS[2]
-            || w == LIBSSL_BLOCKS[3];
-        b += 1;
-    }
-    if !candidate || !libssl_tail(tail) {
+    if !tail_candidate(tail) || !tls_lib_tail(tail) {
         return 0;
     }
 
     // Stale bytes after the NUL must not reach the hash either. Clearing costs a full-buffer copy,
-    // so it is done only here, for the rare libssl open, and the path is read again.
+    // so it is done only here, for the rare library open, and the path is read again.
     let zero = match LIB_OPEN_ZERO.get(0) {
         Some(z) => z,
         None => return 0,
@@ -227,7 +177,7 @@ fn lib_open(ptr: *const u8, how: *const u64) -> u32 {
         _ => return 0,
     }
     // Another thread may have rewritten the string in between: report only what passes again.
-    if path[0] != b'/' || !copy_tail(path, len, tail) || !libssl_tail(tail) {
+    if path[0] != b'/' || !copy_tail(path, len, tail) || !tls_lib_tail(tail) {
         return 0;
     }
 
