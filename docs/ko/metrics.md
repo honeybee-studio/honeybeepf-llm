@@ -1,15 +1,15 @@
-<!-- translated from docs/en/metrics.md, git blob 8baee97902b1 -->
+<!-- translated from docs/en/metrics.md, git blob 7178c8f09528 -->
 
 # 메트릭 { #metrics }
 
 !!! note ""
     영어 원문을 옮긴 페이지입니다. 내용이 다르면 [영어 원문](https://honeybee-studio.github.io/honeybeepf-llm/metrics/)이 맞습니다.
 
-에이전트는 OpenTelemetry 메트릭을 내보냅니다. 아래 이름은 Prometheus가 저장하는 이름으로, 함께 제공되는 Collector가 붙이는 `honeybeepf_` 접두사가 들어 있습니다. 비용 메트릭은 [비용과 가격](cost.md)에 있습니다.
+에이전트는 OpenTelemetry 메트릭을 아래 이름으로 내보내며, Collector의 `prometheus` exporter를 거치면 Prometheus는 이 이름을 그대로 저장합니다. 비용 메트릭은 [비용과 가격](cost.md)에 있습니다.
 
 ## 메트릭 목록 { #the-metrics }
 
-| 메트릭(함께 제공되는 Prometheus에 저장된 이름) | 유형 | 레이블 |
+| 메트릭 | 유형 | 레이블 |
 |---|---|---|
 | `honeybeepf_llm_requests_total` | 카운터 | `model`, `status`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name` |
 | `honeybeepf_llm_tokens_total` | 카운터 | 위와 같고 `token_type`(`prompt` / `completion`) 추가 |
@@ -55,7 +55,7 @@
 | `match` | 목록에 없는 호스트로 가는 호출을 [형태](guides/detect-by-shape.md)로 매칭했으면 `shape`. 호스트로 매칭한 호출에는 없으므로, `{match!="shape"}`는 호스트로 매칭한 호출만 남김 |
 | `hop` | `gateway: true`인 프로바이더 항목으로 가는 호출이면 `gateway`. 그 외에는 없으므로, `{hop!="gateway"}`는 클러스터 안의 게이트웨이를 거치는 호출을 한 번만 셈([게이트웨이를 거치는 호출](cost.md#calls-through-a-gateway)) |
 
-Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 자체 레이블을 붙입니다. 이 레이블은 호출한 쪽이 아니라 에이전트의 파드와 노드, Collector의 네임스페이스를 가리킵니다.
+함께 제공되는 Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 자체 레이블을 붙입니다. 이 레이블은 호출한 쪽이 아니라 에이전트의 파드와 노드, Collector의 네임스페이스를 가리킵니다.
 
 ## Managed Agents 세션 { #managed-agents-sessions }
 

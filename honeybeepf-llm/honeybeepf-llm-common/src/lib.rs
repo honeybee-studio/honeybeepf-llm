@@ -94,7 +94,7 @@ pub const fn plain_map_entries(configured: bool) -> PlainMapEntries {
 }
 
 /// A counter in the LLM_STATS per-CPU map (the kernel increments, user space sums). The discriminant is
-/// the map index and `name` is the `stage` label of `llm_events_total`.
+/// the map index and `name` is the `stage` label of `honeybeepf_llm_events_total`.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LlmStat {

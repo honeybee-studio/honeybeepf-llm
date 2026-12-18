@@ -1082,7 +1082,7 @@
     },
     {
       "title": "Estimated Spend by Model ($) (estimate)",
-      "description": "ESTIMATE from the price table: USD across every billed attempt summed over all cost_type parts, by model. Unpriced models never appear; their tokens are counted in llm_unpriced_tokens_total instead. Calls to a gateway are left out: the gateway's own calls carry them.",
+      "description": "ESTIMATE from the price table: USD across every billed attempt summed over all cost_type parts, by model. Unpriced models never appear; their tokens are counted in honeybeepf_llm_unpriced_tokens_total instead. Calls to a gateway are left out: the gateway's own calls carry them.",
       "type": "bargauge",
       "datasource": {
         "type": "prometheus",

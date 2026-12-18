@@ -27,6 +27,14 @@ The cost is list price times tokens, before anything your account takes off: cre
 
 From 2027-01-12, Gemini 4 models bill cache writes at 1.25 times the input price. Their responses report the tokens read from the cache but not the tokens written to it, so each written token is counted at the plain input price instead of 1.25 times it, and the metrics come out below the bill. A request that turns cache writes off pays the plain input price, and then the two match.
 
+Spend per namespace over a billing period, to compare with the bill (on the cost dashboard, pick Grafana's "This month" range for its range panels):
+
+```promql
+sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[30d]))
+```
+
+It covers only the data Prometheus still keeps: 35 days on the bundled install, see [how long it keeps data](install.md#how-long-the-bundled-prometheus-keeps-data).
+
 ## Spend per workload
 
 ```promql

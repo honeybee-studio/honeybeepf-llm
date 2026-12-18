@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob cc60d8012666 -->
+<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -31,6 +31,14 @@
 成本是标价乘以 token 数，未扣除账户的任何减免：赠金、承诺用量或用量折扣、免费额度。请与账单中扣除赠金和折扣之前的金额对比，或把合同价格写进[自定义价格](guides/prices.md)。agent 看不到的调用（例如用同一个密钥从集群外发起的调用）会出现在账单上，但不在指标里。
 
 自 2027-01-12 起，Gemini 4 模型对缓存写入按输入单价的 1.25 倍计费。其响应报告从缓存读取的 token 数，但不报告写入缓存的 token 数，因此每个写入的 token 按普通输入单价而非 1.25 倍计算，指标会低于账单。关闭缓存写入的请求按普通输入单价计费，此时两者一致。
+
+一个计费周期内按命名空间统计的支出，用于与账单对比（在成本仪表板中，为其区间面板选择 Grafana 的“This month”范围）：
+
+```promql
+sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[30d]))
+```
+
+结果只包含 Prometheus 仍保留的数据：随附安装为 35 天，参见[保留数据的时间](install.md#how-long-the-bundled-prometheus-keeps-data)。
 
 ## 每个工作负载的支出 { #spend-per-workload }
 

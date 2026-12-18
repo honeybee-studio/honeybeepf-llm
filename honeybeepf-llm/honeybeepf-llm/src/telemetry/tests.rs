@@ -239,7 +239,7 @@ fn provider_config_info_is_one_series_with_the_config_labels() -> Result<()> {
     let collect = || -> Result<Vec<(u64, Vec<String>)>> {
         let rm = collect(&reader)?;
         Ok(rm
-            .gauge_u64("llm_provider_config_info")
+            .gauge_u64("honeybeepf_llm_provider_config_info")
             .into_iter()
             .flat_map(|g| &g.data_points)
             .map(|p| {
@@ -286,7 +286,7 @@ fn llm_latency_uses_second_scale_buckets() -> Result<()> {
 
     let rm = collect(&reader)?;
     let hist = rm
-        .histogram_f64("llm_latency_seconds")
+        .histogram_f64("honeybeepf_llm_latency_seconds")
         .context("llm_latency_seconds histogram not collected")?;
     let point = &hist.data_points[0];
 
@@ -305,6 +305,78 @@ fn llm_latency_uses_second_scale_buckets() -> Result<()> {
         .filter(|&c| c > 0)
         .collect();
     assert_eq!(filled, [1, 1, 1, 1]);
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn every_metric_is_named_as_prometheus_stores_it() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    install(provider, Arc::new(ArcSwapOption::empty()));
+    record_active_probe("name-test", 1);
+    record_provider_config("00ff", "openai", 1, "");
+    let m = metrics().context("metrics installed")?;
+    for counter in [
+        &m.llm_requests_total,
+        &m.llm_tokens_total,
+        &m.llm_cache_read_tokens_total,
+        &m.llm_cache_write_tokens_total,
+        &m.llm_reasoning_tokens_total,
+        &m.llm_responses_unparsed_total,
+        &m.llm_h2_resynced_total,
+        &m.llm_h2_midjoin_recorded_total,
+        &m.llm_usage_over_cap_total,
+        &m.llm_unpriced_tokens_total,
+        &m.llm_agent_session_tool_requests_total,
+    ] {
+        counter.add(1, &[]);
+    }
+    for counter in [
+        &m.llm_cost_usd_total,
+        &m.llm_cache_savings_ceiling_usd_total,
+        &m.llm_agent_session_active_seconds_total,
+    ] {
+        counter.add(1.0, &[]);
+    }
+    m.llm_latency_seconds.record(1.0, &[]);
+
+    let rm = collect(&reader)?;
+    let mut names: std::collections::BTreeSet<&str> = rm
+        .sums_u64
+        .keys()
+        .chain(rm.sums_f64.keys())
+        .chain(rm.gauges_u64.keys())
+        .chain(rm.histograms_f64.keys())
+        .map(String::as_str)
+        .collect();
+    // Reported only when another test has filled the process-wide coverage map.
+    names.remove("honeybeepf_llm_tls_coverage_pods");
+    // A Collector's default prometheus exporter stores these as they are; the rules and dashboards query them.
+    let expected = std::collections::BTreeSet::from([
+        "honeybeepf_active_probes",
+        "honeybeepf_llm_agent_session_active_seconds_total",
+        "honeybeepf_llm_agent_session_tool_requests_total",
+        "honeybeepf_llm_cache_read_tokens_total",
+        "honeybeepf_llm_cache_savings_ceiling_usd_total",
+        "honeybeepf_llm_cache_write_tokens_total",
+        "honeybeepf_llm_cost_usd_total",
+        "honeybeepf_llm_h2_midjoin_recorded_total",
+        "honeybeepf_llm_h2_resynced_total",
+        "honeybeepf_llm_latency_seconds",
+        "honeybeepf_llm_provider_config_info",
+        "honeybeepf_llm_reasoning_tokens_total",
+        "honeybeepf_llm_requests_total",
+        "honeybeepf_llm_responses_unparsed_total",
+        "honeybeepf_llm_tokens_total",
+        "honeybeepf_llm_unpriced_tokens_total",
+        "honeybeepf_llm_usage_over_cap_total",
+    ]);
+    assert_eq!(names, expected);
+    shutdown_metrics();
+    METRICS.store(None);
     Ok(())
 }
 
@@ -332,8 +404,8 @@ fn llm_reasoning_tokens_are_a_subset_and_skip_errors() -> Result<()> {
         Ok(sum.data_points.iter().map(|p| p.value).sum())
     };
 
-    assert_eq!(total("llm_reasoning_tokens_total")?, 4);
-    assert_eq!(total("llm_tokens_total")?, 9);
+    assert_eq!(total("honeybeepf_llm_reasoning_tokens_total")?, 4);
+    assert_eq!(total("honeybeepf_llm_tokens_total")?, 9);
     Ok(())
 }
 
@@ -368,7 +440,7 @@ fn llm_tokens_split_by_modality_with_text_as_the_remainder() -> Result<()> {
             .map(|kv| kv.value.to_string())
     };
     let by = |token_type: &str, modality: &str| -> u64 {
-        rm.sum_u64("llm_tokens_total").map_or(0, |sum| {
+        rm.sum_u64("honeybeepf_llm_tokens_total").map_or(0, |sum| {
             sum.data_points
                 .iter()
                 .filter(|p| attr(&p.attributes, "token_type").as_deref() == Some(token_type))
@@ -452,7 +524,7 @@ fn llm_fallback_bills_each_attempt_under_its_model_without_a_second_request() ->
     };
     let total = |name: &str| -> u64 { points(name).iter().map(|(_, v)| v).sum() };
     let tokens_for = |model: &str| -> u64 {
-        points("llm_tokens_total")
+        points("honeybeepf_llm_tokens_total")
             .iter()
             .filter(|(a, _)| a.iter().any(|(k, v)| k == "model" && v == model))
             .map(|(_, v)| v)
@@ -460,7 +532,7 @@ fn llm_fallback_bills_each_attempt_under_its_model_without_a_second_request() ->
     };
 
     // The served call owns the one request and the latency observation.
-    assert_eq!(total("llm_requests_total"), 1);
+    assert_eq!(total("honeybeepf_llm_requests_total"), 1);
     assert_eq!(tokens_for("claude-opus-4-8"), 676);
     assert_eq!(tokens_for("claude-fable-5"), 535);
     Ok(())
@@ -513,7 +585,7 @@ fn llm_fallback_attempt_label_separates_declined_tokens_from_served() -> Result<
     };
     // Prompt tokens by attempt: served carries the served call, declined the fallback attempt.
     let prompt_by_attempt = |want: &str| -> u64 {
-        rm.sum_u64("llm_tokens_total").map_or(0, |sum| {
+        rm.sum_u64("honeybeepf_llm_tokens_total").map_or(0, |sum| {
             sum.data_points
                 .iter()
                 .filter(|p| get("token_type", &p.attributes).as_deref() == Some("prompt"))
@@ -529,7 +601,7 @@ fn llm_fallback_attempt_label_separates_declined_tokens_from_served() -> Result<
     // The declined attempt's cost lands on its own attempt="declined" row, not inside
     // the served model's cost.
     let cost_attempts: std::collections::BTreeSet<String> = rm
-        .sum_f64("llm_cost_usd_total")
+        .sum_f64("honeybeepf_llm_cost_usd_total")
         .map(|sum| {
             sum.data_points
                 .iter()
@@ -597,7 +669,7 @@ fn llm_suppressed_fallback_attempt_records_tokens_but_no_cost() -> Result<()> {
             .unwrap_or_default()
     };
     // Both attempts' tokens are recorded, but only the served model is billed.
-    let cost_models = models("llm_cost_usd_total");
+    let cost_models = models("honeybeepf_llm_cost_usd_total");
     assert!(cost_models.iter().any(|m| m == "served-m"));
     assert!(!cost_models.iter().any(|m| m == "declined-m"));
     Ok(())
@@ -651,17 +723,18 @@ fn llm_advisor_call_is_billed_at_its_own_model_on_an_advisor_row() -> Result<()>
             .map(|kv| kv.value.to_string())
     };
     let cost = |attempt: &str, model: &str| -> f64 {
-        rm.sum_f64("llm_cost_usd_total").map_or(0.0, |sum| {
-            sum.data_points
-                .iter()
-                .filter(|p| attr(&p.attributes, "attempt").as_deref() == Some(attempt))
-                .filter(|p| attr(&p.attributes, "model").as_deref() == Some(model))
-                .map(|p| p.value)
-                .sum()
-        })
+        rm.sum_f64("honeybeepf_llm_cost_usd_total")
+            .map_or(0.0, |sum| {
+                sum.data_points
+                    .iter()
+                    .filter(|p| attr(&p.attributes, "attempt").as_deref() == Some(attempt))
+                    .filter(|p| attr(&p.attributes, "model").as_deref() == Some(model))
+                    .map(|p| p.value)
+                    .sum()
+            })
     };
     let requests: u64 = rm
-        .sum_u64("llm_requests_total")
+        .sum_u64("honeybeepf_llm_requests_total")
         .map_or(0, |sum| sum.data_points.iter().map(|p| p.value).sum());
     assert_eq!(requests, 1);
     // Executor: 1760 x $2 + 412 x $0.10 + 531 x $10; advisor: 823 x $4 + 1612 x $20 (per 1M).
@@ -685,7 +758,7 @@ fn llm_unparsed_calls_are_counted_by_reason() -> Result<()> {
 
     let rm = collect(&reader)?;
     let sum = rm
-        .sum_u64("llm_responses_unparsed_total")
+        .sum_u64("honeybeepf_llm_responses_unparsed_total")
         .context("llm_responses_unparsed_total counter not collected")?;
     let mut points: Vec<(Vec<String>, u64)> = sum
         .data_points
@@ -768,12 +841,12 @@ fn llm_operation_label_is_on_requests_tokens_latency_only() -> Result<()> {
     // Requests and tokens carry operation, both values present.
     let want: std::collections::BTreeSet<Option<String>> =
         [Some("chat".to_string()), Some("embeddings".to_string())].into();
-    assert_eq!(u64_ops("llm_requests_total"), want);
-    assert_eq!(u64_ops("llm_tokens_total"), want);
+    assert_eq!(u64_ops("honeybeepf_llm_requests_total"), want);
+    assert_eq!(u64_ops("honeybeepf_llm_tokens_total"), want);
 
     // Latency is a histogram and also carries operation.
     let latency_ops: std::collections::BTreeSet<Option<String>> = rm
-        .histogram_f64("llm_latency_seconds")
+        .histogram_f64("honeybeepf_llm_latency_seconds")
         .map(|h| {
             h.data_points
                 .iter()
@@ -787,19 +860,21 @@ fn llm_operation_label_is_on_requests_tokens_latency_only() -> Result<()> {
     // their cardinality). A metric with rows but no operation attribute has the value set {None}.
     let only_none: std::collections::BTreeSet<Option<String>> = [None].into();
     for name in [
-        "llm_cache_read_tokens_total",
-        "llm_cache_write_tokens_total",
-        "llm_reasoning_tokens_total",
-        "llm_unpriced_tokens_total",
+        "honeybeepf_llm_cache_read_tokens_total",
+        "honeybeepf_llm_cache_write_tokens_total",
+        "honeybeepf_llm_reasoning_tokens_total",
+        "honeybeepf_llm_unpriced_tokens_total",
     ] {
         assert_eq!(u64_ops(name), only_none, "{name} must not carry operation");
     }
     // Cost (f64 sum) must not carry operation either.
-    let cost_has_op = rm.sum_f64("llm_cost_usd_total").is_some_and(|sum| {
-        sum.data_points
-            .iter()
-            .any(|p| label(&p.attributes, "operation").is_some())
-    });
+    let cost_has_op = rm
+        .sum_f64("honeybeepf_llm_cost_usd_total")
+        .is_some_and(|sum| {
+            sum.data_points
+                .iter()
+                .any(|p| label(&p.attributes, "operation").is_some())
+        });
     assert!(!cost_has_op, "cost must not carry operation");
     Ok(())
 }
@@ -837,7 +912,7 @@ fn llm_cost_is_priced_per_call_and_unknown_models_stay_unpriced() -> Result<()> 
             .map(|kv| kv.value.to_string())
     };
     let cost = rm
-        .sum_f64("llm_cost_usd_total")
+        .sum_f64("honeybeepf_llm_cost_usd_total")
         .context("llm_cost_usd_total not collected")?;
     // gpt-5, error call not billed: 200×$1.25 + 1000×$0.125 + 800×$10 per million.
     let mut parts: Vec<(Option<String>, f64)> = cost
@@ -860,7 +935,7 @@ fn llm_cost_is_priced_per_call_and_unknown_models_stay_unpriced() -> Result<()> 
             == Some(PriceTable::builtin().expect("built-in table").version())
     }));
     let unpriced = rm
-        .sum_u64("llm_unpriced_tokens_total")
+        .sum_u64("honeybeepf_llm_unpriced_tokens_total")
         .context("llm_unpriced_tokens_total not collected")?;
     let points: Vec<_> = unpriced
         .data_points
@@ -888,7 +963,7 @@ fn llm_cache_savings_ceiling_is_emitted_with_the_cache_price_basis() -> Result<(
 
     let rm = collect(&reader)?;
     let ceiling = rm
-        .sum_f64("llm_cache_savings_ceiling_usd_total")
+        .sum_f64("honeybeepf_llm_cache_savings_ceiling_usd_total")
         .context("ceiling counter not collected")?;
     let point = ceiling.data_points.first().context("one ceiling point")?;
     assert_eq!((point.value * 1e6).round(), 4500.0);
@@ -927,7 +1002,7 @@ fn llm_cache_savings_ceiling_skips_unpriced_calls_and_flags_assumed_free() -> Re
 
     let rm = collect(&reader)?;
     let ceiling = rm
-        .sum_f64("llm_cache_savings_ceiling_usd_total")
+        .sum_f64("honeybeepf_llm_cache_savings_ceiling_usd_total")
         .context("ceiling counter not collected")?;
     assert_eq!(
         ceiling.data_points.len(),
@@ -966,8 +1041,8 @@ fn llm_cache_savings_ceiling_excludes_priced_embeddings() -> Result<()> {
         let rm = collect(&reader)?;
         let points = |name: &str| rm.sum_f64(name).map_or(0, |s| s.data_points.len());
         Ok((
-            points("llm_cost_usd_total"),
-            points("llm_cache_savings_ceiling_usd_total"),
+            points("honeybeepf_llm_cost_usd_total"),
+            points("honeybeepf_llm_cache_savings_ceiling_usd_total"),
         ))
     };
     // Priced embedding call: input cost is recorded, but no savings-ceiling point.
@@ -1150,7 +1225,7 @@ fn llm_cost_after_a_reload_has_the_new_price_and_version() -> Result<()> {
 
     let rm = collect(&reader)?;
     let cost = rm
-        .sum_f64("llm_cost_usd_total")
+        .sum_f64("honeybeepf_llm_cost_usd_total")
         .context("llm_cost_usd_total counter not collected")?;
     let mut points: Vec<(f64, String)> = cost
         .data_points
@@ -1198,7 +1273,7 @@ fn manual_provider() -> (SdkMeterProvider, SharedReader) {
 fn unparsed_by_pod(reader: &SharedReader) -> Result<(HashMap<String, u64>, u64)> {
     let rm = collect(reader)?;
     let sum = rm
-        .sum_u64("llm_responses_unparsed_total")
+        .sum_u64("honeybeepf_llm_responses_unparsed_total")
         .context("llm_responses_unparsed_total not collected")?;
     // Other tests record into the global metrics at the same time; count only this test's namespace.
     let attr = |p: &Point<u64>, key: &str| {
@@ -1435,7 +1510,7 @@ fn llm_agent_session_growth_records_tokens_list_cost_runtime_and_tools() -> Resu
             .find(|kv| kv.key.as_str() == key)
             .map(|kv| kv.value.to_string())
     };
-    let tokens = rm.sum_u64("llm_tokens_total").expect("tokens");
+    let tokens = rm.sum_u64("honeybeepf_llm_tokens_total").expect("tokens");
     let total: u64 = tokens.data_points.iter().map(|p| p.value).sum();
     assert_eq!(total, 165);
     assert!(
@@ -1444,20 +1519,20 @@ fn llm_agent_session_growth_records_tokens_list_cost_runtime_and_tools() -> Resu
             .iter()
             .all(|p| { label(&p.attributes, "operation").as_deref() == Some("agent_session") })
     );
-    let cost = rm.sum_f64("llm_cost_usd_total").expect("cost");
+    let cost = rm.sum_f64("honeybeepf_llm_cost_usd_total").expect("cost");
     assert_eq!(cost.data_points.len(), 1, "{:?}", cost.data_points);
     assert_eq!(cost.data_points[0].value, 0.31);
     assert_eq!(
         label(&cost.data_points[0].attributes, "cost_type").as_deref(),
         Some("agent_session")
     );
-    assert!(rm.sum_u64("llm_unpriced_tokens_total").is_none());
+    assert!(rm.sum_u64("honeybeepf_llm_unpriced_tokens_total").is_none());
     let active = rm
-        .sum_f64("llm_agent_session_active_seconds_total")
+        .sum_f64("honeybeepf_llm_agent_session_active_seconds_total")
         .expect("active");
     assert_eq!(active.data_points[0].value, 420.0);
     let tools = rm
-        .sum_u64("llm_agent_session_tool_requests_total")
+        .sum_u64("honeybeepf_llm_agent_session_tool_requests_total")
         .expect("tools");
     assert_eq!(tools.data_points.len(), 1);
     assert_eq!(tools.data_points[0].value, 3);

@@ -115,7 +115,7 @@ pub enum UnparsedReason {
 }
 
 impl UnparsedReason {
-    /// Value of the `reason` label on `llm_responses_unparsed_total`.
+    /// Value of the `reason` label on `honeybeepf_llm_responses_unparsed_total`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::CaptureLost => "capture_lost",

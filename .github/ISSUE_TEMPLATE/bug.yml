@@ -37,5 +37,5 @@ body:
     id: logs
     attributes:
       label: Agent log and metrics
-      description: The relevant agent log lines (`kubectl logs` of the agent pod on that node) and any metric values, such as `llm_responses_unparsed_total` reasons.
+      description: The relevant agent log lines (`kubectl logs` of the agent pod on that node) and any metric values, such as `honeybeepf_llm_responses_unparsed_total` reasons.
       render: text
