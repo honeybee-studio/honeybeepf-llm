@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
+<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
 
 # Funktionsweise { #how-it-works }
 
@@ -33,7 +33,7 @@ Ein Modellserver im Cluster, der über unverschlüsseltes HTTP aufgerufen wird, 
 
 Im User Space setzt der Agent die Bytes jeder Verbindung wieder zu HTTP/1.1- oder HTTP/2-Anfragen und -Antworten oder zu WebSocket-Nachrichten (Realtime, Responses, Gemini Live) zusammen, dekomprimiert sie (`gzip`, `br`, `zstd`, `deflate`) und folgt Server-Sent-Event-Streams bis zu ihrem Ende. Er bestimmt den Anbieter anhand von Host und Pfad der Anfrage und liest die Token-Zahlen aus den Usage-Feldern der Antwort: Prompt-, Completion-, Cache-Read- und Cache-Write- sowie Reasoning-Token.
 
-Ein Aufruf, den der Agent gesehen, aber nicht lesen konnte, wird nicht stillschweigend verworfen: Er wird mit dem Grund in `llm_responses_unparsed_total` gezählt.
+Ein Aufruf, den der Agent gesehen, aber nicht lesen konnte, wird nicht stillschweigend verworfen: Er wird mit dem Grund in `honeybeepf_llm_responses_unparsed_total` gezählt.
 
 ## 4. Pod finden { #4-find-the-pod }
 
@@ -41,7 +41,7 @@ Die cgroup des Prozesses liefert seine Container-ID. Ein Watch auf die Pods dies
 
 ## 5. Aufruf bepreisen { #5-price-the-call }
 
-Der Modellname aus der Antwort wird in einer datierten, eingebauten Preistabelle nachgeschlagen; Ihre eigenen Preise oder Rabatte werden darübergelegt. Die Kosten des Aufrufs werden so aufgeteilt, wie die Anbieter abrechnen: Input, Cache-Read, Cache-Write und Output. Ein Modell ohne Preis wird in `llm_unpriced_tokens_total` gezählt und nie als $0 erfasst.
+Der Modellname aus der Antwort wird in einer datierten, eingebauten Preistabelle nachgeschlagen; Ihre eigenen Preise oder Rabatte werden darübergelegt. Die Kosten des Aufrufs werden so aufgeteilt, wie die Anbieter abrechnen: Input, Cache-Read, Cache-Write und Output. Ein Modell ohne Preis wird in `honeybeepf_llm_unpriced_tokens_total` gezählt und nie als $0 erfasst.
 
 ## 6. Exportieren { #6-export }
 

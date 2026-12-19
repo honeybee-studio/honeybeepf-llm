@@ -84,7 +84,7 @@ All three read TLS with eBPF uprobes on the shared `libssl`; the agent runs as a
 
 - **OBI** instruments the `python3` processes with its OpenAI GenAI capture, a 64 KB HTTP buffer (as in OBI's own GenAI tests) and only its `genai` metrics, kept for Prometheus and not scraped during a run; tokens come from its `gen_ai_client_token_usage` sums. It tells an OpenAI call over HTTP/1.1 by the response headers the mock sends, and instruments a process only once it has found it, so the clients of all three agents start 5 s after the agent. OBI keeps no count of the calls it could not read. It builds an HTTP span for every request it sees: the table is what counting LLM tokens with it costs, not a measure of OBI as a whole.
 - **AgentSight** runs `record -c python3 --no-server`; tokens come from `report token`, and CPU and memory include the two loaders it starts (`sslsniff`, `process`). The mock runs under another name so AgentSight does not trace it, which spares it the mock's half of the work that the other two agents do. At `max` it recorded 0.02% of the tokens: its `capture_loss` counter showed 1.9 to 3.3 million events dropped per run (0 in the other cases), as each SSL call reserves a 256 KB slot in a 16 MB ring buffer, so 64 calls in flight fill it. Its lower CPU at `max` reflects the calls it dropped.
-- honeybeepf-llm keeps every call it cannot read in `llm_responses_unparsed_total` with a reason; none were lost.
+- honeybeepf-llm keeps every call it cannot read in `honeybeepf_llm_responses_unparsed_total` with a reason; none were lost.
 
 ### Gateways
 

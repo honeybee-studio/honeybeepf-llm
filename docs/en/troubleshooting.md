@@ -29,19 +29,19 @@ Work down this list; most cases are one of the first three.
 
 ## Calls are seen but not recorded
 
-`llm_responses_unparsed_total` counts calls the agent saw but could not read, by `reason`; the [metrics reference](metrics.md) lists every reason. The common ones:
+`honeybeepf_llm_responses_unparsed_total` counts calls the agent saw but could not read, by `reason`; the [metrics reference](metrics.md) lists every reason. The common ones:
 
 | `reason` | Usual cause | What to do |
 |---|---|---|
 | `usage_absent` | a streaming call without `stream_options.include_usage`, or an API that returns no usage (some embeddings) | send `stream_options: {"include_usage": true}` on OpenAI-compatible streams |
-| `capture_lost` | the agent fell behind and the node's ring buffer was full, or one read was over 16 KB | check `llm_events_total{stage="reserve_fail"}`; the [benchmark](benchmark.md) shows the CPU it needs at a given call rate |
+| `capture_lost` | the agent fell behind and the node's ring buffer was full, or one read was over 16 KB | check `honeybeepf_llm_events_total{stage="reserve_fail"}`; the [benchmark](benchmark.md) shows the CPU it needs at a given call rate |
 | `connection_closed`, `next_request` | the response ended before its usage, such as a cancelled request | usually expected; alert only on a sudden rise |
 
 The chart's `LLMCallsNotRecorded` [alert](alerts.md) fires when the share of such calls passes a threshold.
 
 ## Calls are recorded but cost nothing
 
-A model that is not in the price table is not costed as $0: its tokens are counted in `llm_unpriced_tokens_total` with `reason="unknown_model"`. Add its price in the values; see [Add your own prices](guides/prices.md).
+A model that is not in the price table is not costed as $0: its tokens are counted in `honeybeepf_llm_unpriced_tokens_total` with `reason="unknown_model"`. Add its price in the values; see [Add your own prices](guides/prices.md).
 
 ```promql
 sum by (model, reason) (increase(honeybeepf_llm_unpriced_tokens_total[1d]))

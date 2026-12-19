@@ -123,7 +123,7 @@ No write verbs and no Secrets. With `builtinProbes.llm.priceSync.enabled`, a sep
 | Configuration | the agent takes only the ConfigMap keys the chart lists, so an edit to the ConfigMap cannot add a variable such as `LD_PRELOAD`. A user provider with no `hosts`, a host pattern matching any host (`*`, `.`) or under 3 characters, or a `model_path` not naming a model field is ignored with a warning: it would read nearly every TLS response on the node or copy any field into the `model` label |
 | Disk | read-only root filesystem and host mounts; the only file written is the heartbeat in a 1 MiB in-memory `emptyDir` |
 | Process memory | the agent marks itself non-dumpable at start (`PR_SET_DUMPABLE` 0), so a crash leaves no core dump of the plaintext it holds. Reading its memory while it runs (ptrace, `/proc/<pid>/mem`) already took root and every capability the agent has; it now also takes `CAP_SYS_PTRACE` |
-| Parser failures | a panic while parsing one connection's data drops that connection (`llm_responses_unparsed_total{reason="parser_failed"}`); the reader goes on with the rest of the node |
+| Parser failures | a panic while parsing one connection's data drops that connection (`honeybeepf_llm_responses_unparsed_total{reason="parser_failed"}`); the reader goes on with the rest of the node |
 | Scope | every pod and host process by default; with `builtinProbes.llm.namespaces`, TLS data is copied only from the containers of pods in those namespaces, checked in the kernel by cgroup: for OpenSSL calls on entry, before the call is saved or any of its bytes read; the Go and AEAD probes check before copying a call's data. Plaintext capture is not scoped ([guide](guides/namespace-scope.md)) |
 
 **Process memory read by the AEAD table scan.** Experimental and off by default (`BUILTIN_PROBES__LLM_AEAD`). It finds the cipher table of a BoringSSL or aws-lc built into a program such as Claude Code, which exports no TLS function.
@@ -193,7 +193,7 @@ The agent is not a proxy, so a slow, crashed or detached agent never blocks a ca
 | The agent hangs | `/run/honeybeepf/heartbeat` is rewritten every 10 s only while every reader loop made progress in 30 s; the probes run `honeybeepf-llm --check-heartbeat`, which fails when it is 60 s old, and the kubelet restarts the agent. A reader takes at most 1,024 records a pass and beats each pass, so a busy agent keeps beating. A startup probe allows 5 minutes for the BPF load and attach |
 
 - **Plaintext capture**, when on, also runs `connect4` on every IPv4 connect and `sock_ops` on every TCP setup on the node. On kernel 7.0 that measured about 60 ns per run, 0.6 µs per loopback connection, and no change in connection throughput.
-- **Lost calls are counted**: in `llm_responses_unparsed_total` by reason, and kernel-side losses in `llm_events_total` ([metrics](metrics.md)), when an OTLP endpoint is set.
+- **Lost calls are counted**: in `honeybeepf_llm_responses_unparsed_total` by reason, and kernel-side losses in `honeybeepf_llm_events_total` ([metrics](metrics.md)), when an OTLP endpoint is set.
 - Where in the code: the shutdown flag is `ShutdownOnDrop` in `HoneyBeeEngine::run` (`honeybeepf-llm/honeybeepf-llm/src/lib.rs`); the heartbeat is `src/health.rs`.
 
 ## 6. Coexistence with other eBPF tools

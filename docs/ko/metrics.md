@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob fbf07f967efe -->
+<!-- translated from docs/en/metrics.md, git blob 1ed49abd0e1e -->
 
 # 메트릭 { #metrics }
 
@@ -63,20 +63,20 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 
 | 기록되는 것 | 세션의 어떤 값에서 |
 |---|---|
-| `operation="agent_session"`이 붙은 `llm_tokens_total`, `llm_cache_read_tokens_total`, `llm_cache_write_tokens_total` | 입력, 출력, 캐시 읽기, 캐시 쓰기 토큰 |
-| `llm_cost_usd_total{cost_type="agent_session"}` | 정가 기준 비용: 모델 토큰, 런타임, 서버 도구를 Anthropic 정가로 계산([비용과 가격](cost.md#cost_type-how-the-cost-is-split)) |
+| `operation="agent_session"`이 붙은 `honeybeepf_llm_tokens_total`, `honeybeepf_llm_cache_read_tokens_total`, `honeybeepf_llm_cache_write_tokens_total` | 입력, 출력, 캐시 읽기, 캐시 쓰기 토큰 |
+| `honeybeepf_llm_cost_usd_total{cost_type="agent_session"}` | 정가 기준 비용: 모델 토큰, 런타임, 서버 도구를 Anthropic 정가로 계산([비용과 가격](cost.md#cost_type-how-the-cost-is-split)) |
 | `llm_agent_session_active_seconds_total` | 스레드가 하나 이상 실행 중이던 초. 런타임 과금의 기준 시간 |
 | `llm_agent_session_tool_requests_total` | 서버가 실행한 웹 검색과 가져오기 |
 
 - `model`은 세션 생성 응답이나 `session.updated` 이벤트에 나온 에이전트의 모델이고, 에이전트가 둘 다 보지 못했으면 `unknown`입니다. 멀티 에이전트 세션의 토큰은 모두 메인 에이전트의 모델 아래에 들어갑니다.
 - 에이전트가 생성을 보지 못한 세션(재시작 전에 만들어졌거나, 다른 노드의 파드가 만든 세션)은 기준값부터 시작합니다. 첫 보고는 세지 않으므로, 이전 사용량은 두 번 세는 대신 빠집니다. 한 노드의 세션이 4,096개를 넘으면 가장 오래 보고가 없던 세션을 지우고, 그 세션이 다시 보고하면 기준값부터 다시 시작합니다.
 - 한 노드에서 한 세션의 스트림 두 개가 같은 보고를 두 번 보내도 아무것도 더하지 않습니다. 서로 다른 두 노드의 파드가 같은 세션을 읽으면 각자 기록합니다.
-- 보고는 호출이 아니므로 `llm_requests_total`이나 지연 시간을 더하지 않습니다.
+- 보고는 호출이 아니므로 `honeybeepf_llm_requests_total`이나 지연 시간을 더하지 않습니다.
 - 이벤트 스트림은 HTTP/1.1에서 읽습니다. HTTP/2에서는 세션 호출이 `agent_session`으로만 집계됩니다.
 
 ## 보았지만 기록하지 못한 호출 { #calls-seen-but-not-recorded }
 
-`llm_responses_unparsed_total`은 에이전트가 보았지만 기록하지 못한 LLM 호출을 셉니다. 그래서 기록된 호출이 줄었을 때 트래픽이 줄어든 것과 구분할 수 있습니다.
+`honeybeepf_llm_responses_unparsed_total`은 에이전트가 보았지만 기록하지 못한 LLM 호출을 셉니다. 그래서 기록된 호출이 줄었을 때 트래픽이 줄어든 것과 구분할 수 있습니다.
 
 | `reason` | 호출을 포기한 이유 |
 |---|---|
@@ -93,9 +93,9 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `parser_failed` | 연결의 데이터에서 파서가 실패함(에이전트의 버그). 그 연결은 버리고 더 이상 읽지 않지만, 노드의 다른 모든 연결은 계속 기록함 |
 | `agent_session` | Claude Managed Agents 세션 호출(`POST /v1/sessions`, `/v1/sessions/{id}/events`). 보이기는 하지만 usage가 세션의 누적 합계이므로, 호출은 일부러 여기에 집계하고 합계는 [늘어난 만큼](#managed-agents-sessions) 기록함. 버려진 호출이 아님 |
 
-링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스. WebSocket은 1시간 뒤)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다.
+링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`honeybeepf_llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스. WebSocket은 1시간 뒤)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다.
 
-평문 HTTP 수신은 64 KB까지 통째로 캡처합니다. 루프백이나 GRO 이후 skb 하나가 담을 수 있는 최대 크기입니다. 그보다 큰 수신은 호출이 여전히 기록되는지와 관계없이 `llm_events_total{stage="plain_recv_truncated"}`에 집계되며, 그 usage는 처음 64 KB 안에 있을 때만 읽습니다.
+평문 HTTP 수신은 64 KB까지 통째로 캡처합니다. 루프백이나 GRO 이후 skb 하나가 담을 수 있는 최대 크기입니다. 그보다 큰 수신은 호출이 여전히 기록되는지와 관계없이 `honeybeepf_llm_events_total{stage="plain_recv_truncated"}`에 집계되며, 그 usage는 처음 64 KB 안에 있을 때만 읽습니다.
 
 알림용으로는 `agent_session`(일부러 집계함)과 `usage_absent`(일부 프로바이더는 모든 호출에서 발생함)를 뺀, 이유별 분당 읽지 못한 호출 수를 씁니다. 차트의 [알림 규칙](alerts.md)은 이 카운터를 사용합니다.
 
@@ -111,7 +111,7 @@ sum by (target_namespace) (rate(honeybeepf_llm_responses_unparsed_total{reason="
 
 ## 요청 한도를 넘은 출력 { #output-over-the-requests-cap }
 
-`llm_usage_over_cap_total`은 요청이 허용한 것보다 많은 출력 토큰을 보고한 응답을 셉니다. 프로바이더가 그만큼 생성했을 리 없지만, 요금은 청구됩니다. 2026년 7월 GPT-5.6은 한도가 16,384인 요청에 출력 토큰 273,250개를 보고했습니다([보고](https://community.openai.com/t/gpt-5-6-usage-output-tokens-is-9x-actual-generation-re-summed-once-per-reasoning-item-exceeds-max-output-tokens-and-is-what-gets-billed/1386467)). 이런 응답마다 프로바이더에 제시할 수치를 담은 경고도 로그에 남깁니다.
+`honeybeepf_llm_usage_over_cap_total`은 요청이 허용한 것보다 많은 출력 토큰을 보고한 응답을 셉니다. 프로바이더가 그만큼 생성했을 리 없지만, 요금은 청구됩니다. 2026년 7월 GPT-5.6은 한도가 16,384인 요청에 출력 토큰 273,250개를 보고했습니다([보고](https://community.openai.com/t/gpt-5-6-usage-output-tokens-is-9x-actual-generation-re-summed-once-per-reasoning-item-exceeds-max-output-tokens-and-is-what-gets-billed/1386467)). 이런 응답마다 프로바이더에 제시할 수치를 담은 경고도 로그에 남깁니다.
 
 ```text
 LLM USAGE OVER CAP | PID: 4242 | Model: gpt-5.6 | Output: 273250 | Cap: 16384 | Over by: 256866 | Pod: team-a/agent-7f9c

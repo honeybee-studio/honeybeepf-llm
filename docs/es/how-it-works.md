@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
+<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
 
 # Cómo funciona { #how-it-works }
 
@@ -33,7 +33,7 @@ Un servidor de modelos dentro del clúster al que se llama por HTTP sin cifrar, 
 
 En el espacio de usuario, el agente reensambla los bytes de cada conexión en peticiones y respuestas HTTP/1.1 o HTTP/2, o en mensajes WebSocket (Realtime, Responses, Gemini Live), los descomprime (`gzip`, `br`, `zstd`, `deflate`) y sigue los flujos de eventos enviados por el servidor hasta su final. Determina el proveedor a partir del host y la ruta de la petición y lee los recuentos de tokens de los campos de uso de la respuesta: tokens de prompt, de completion, de lectura y escritura de caché, y de razonamiento.
 
-Una llamada que el agente vio pero no pudo leer no se descarta en silencio: se cuenta en `llm_responses_unparsed_total` con el motivo.
+Una llamada que el agente vio pero no pudo leer no se descarta en silencio: se cuenta en `honeybeepf_llm_responses_unparsed_total` con el motivo.
 
 ## 4. Encontrar el Pod { #4-find-the-pod }
 
@@ -41,7 +41,7 @@ El cgroup del proceso indica el ID de su contenedor. Un watch sobre los Pods de 
 
 ## 5. Calcular el precio de la llamada { #5-price-the-call }
 
-El nombre del modelo de la respuesta se busca en una tabla de precios integrada y fechada, a la que se superponen sus propios precios o descuentos. El costo de la llamada se desglosa como lo facturan los proveedores: entrada, lectura de caché, escritura de caché y salida. Un modelo sin precio se cuenta en `llm_unpriced_tokens_total` y nunca se registra como $0.
+El nombre del modelo de la respuesta se busca en una tabla de precios integrada y fechada, a la que se superponen sus propios precios o descuentos. El costo de la llamada se desglosa como lo facturan los proveedores: entrada, lectura de caché, escritura de caché y salida. Un modelo sin precio se cuenta en `honeybeepf_llm_unpriced_tokens_total` y nunca se registra como $0.
 
 ## 6. Exportar { #6-export }
 
