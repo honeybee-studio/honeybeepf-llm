@@ -19,42 +19,30 @@ open source best practices.
 
 We favor consensus but are pragmatic:
 
-1. **Discussion**: Product and architectural changes begin in GitHub Issues or
-   Discussions. Maintainers ensure proposals are visible for community review.
-2. **Implementation**: Pull requests must reference the related discussion or
-   issue. At least one maintainer review plus one additional reviewer is
-   required for substantive changes.
-3. **Escalation**: If consensus is not reached, maintainers will summarize the
-   viewpoints, request feedback with a minimum 72-hour window, and make a final
-   decision that keeps the project aligned with its mission.
+1. **Discussion**: Product and architectural changes begin in a GitHub Issue. Questions and early ideas can start in [GitHub Discussions](https://github.com/honeybee-studio/honeybeepf-llm/discussions) and move to an issue once there is something to decide.
+2. **Implementation**: Pull requests reference the related issue. The required CI checks must pass before a merge. A maintainer reviews every pull request from a contributor. A maintainer may merge their own pull request without a second approval; another maintainer reviews it when one is available.
+3. **Escalation**: If consensus is not reached, maintainers summarize the viewpoints in the issue and make a decision that keeps the project aligned with its mission.
 
 All decisions are recorded publicly through the associated GitHub artifacts.
 
 ## Release Process
 
-- Releases are cut from the `main` branch once the CI pipeline is green.
-- Each release tags source code and Docker images, and updates the Helm chart
-  templates as needed.
-- A release checklist issue tracks validation steps such as eBPF probe
-  compatibility, regression tests, and documentation updates.
+- A maintainer cuts a release by pushing a `vX.Y.Z` tag on `main` once CI is green.
+- The release workflow publishes the signed container image and Helm charts to ghcr.io and creates the GitHub release.
 
 ## Community Contributions
 
 We welcome contributions of all sizes. Contributors are encouraged to:
 
 - Review the `CONTRIBUTING.md` guide before opening a pull request.
-- Participate in design discussions through GitHub Discussions and Issues.
-- Join periodic community sync calls announced in the repository discussion
-  forum.
+- Ask questions and share ideas in GitHub Discussions; report bugs and request features in Issues.
 
-Maintainers will acknowledge new contributors in release notes and invite active
-contributors to become reviewers. Reviewer status is reviewed quarterly.
+Maintainers may invite active contributors to become reviewers or maintainers (see `MAINTAINERS.md`).
 
 ## Code of Conduct
 
 All community spaces and interactions are governed by the
-[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Incidents can be reported privately via
-[GitHub Issues](https://github.com/honeybee-studio/honeybeepf-llm/issues).
+[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Report incidents privately as described in its Enforcement section.
 
 ## Changes to This Document
 
