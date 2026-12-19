@@ -36,7 +36,7 @@ annotations:
     - kind: added
       description: Calls made through GnuTLS are recorded, including programs that load libgnutls late
     - kind: added
-      description: Managed Agents sessions: their runtime and tool cost is recorded from the session totals in the event stream
+      description: Managed Agents session runtime and tool cost is recorded from the session totals in the event stream
     - kind: added
       description: An opt-in CronJob keeps the price table current; a synced table is used only when it is newer than the built-in one
     - kind: added
