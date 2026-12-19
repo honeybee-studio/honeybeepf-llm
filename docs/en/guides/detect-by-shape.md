@@ -18,7 +18,7 @@ A call to an unlisted host is recorded only when **both** are true:
 1. The request path matches a built-in pattern: `/chat/completions`, `/v1/responses`, `/v1/messages`, `generateContent` and the like.
 2. The response carries that API family's usage fields.
 
-A path match alone never records anything. It is not counted in `llm_responses_unparsed_total` either, since it may not have been an LLM call.
+A path match alone never records anything. It is not counted in `honeybeepf_llm_responses_unparsed_total` either, since it may not have been an LLM call.
 
 | Covered | Not covered |
 |---|---|

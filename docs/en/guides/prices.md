@@ -87,4 +87,4 @@ builtinProbes:
 sum by (model, price_table_version) (increase(honeybeepf_llm_unpriced_tokens_total{reason="unknown_model"}[1h]))
 ```
 
-Tokens that still have no price are counted in `llm_unpriced_tokens_total` with a `reason`; see [Cost and prices](../cost.md).
+Tokens that still have no price are counted in `honeybeepf_llm_unpriced_tokens_total` with a `reason`; see [Cost and prices](../cost.md).

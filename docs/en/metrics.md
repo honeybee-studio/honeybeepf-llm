@@ -58,20 +58,20 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 
 | Recorded | From the session's |
 |---|---|
-| `llm_tokens_total`, `llm_cache_read_tokens_total` and `llm_cache_write_tokens_total`, with `operation="agent_session"` | input, output, cache read and cache write tokens |
-| `llm_cost_usd_total{cost_type="agent_session"}` | list cost: model tokens, runtime and server tools at Anthropic's list prices ([Cost and prices](cost.md#cost_type-how-the-cost-is-split)) |
+| `honeybeepf_llm_tokens_total`, `honeybeepf_llm_cache_read_tokens_total` and `honeybeepf_llm_cache_write_tokens_total`, with `operation="agent_session"` | input, output, cache read and cache write tokens |
+| `honeybeepf_llm_cost_usd_total{cost_type="agent_session"}` | list cost: model tokens, runtime and server tools at Anthropic's list prices ([Cost and prices](cost.md#cost_type-how-the-cost-is-split)) |
 | `llm_agent_session_active_seconds_total` | seconds with at least one thread running, the duration its runtime is billed on |
 | `llm_agent_session_tool_requests_total` | web searches and fetches run by the server |
 
 - `model` is the agent's model as the create response or a `session.updated` event names it, and `unknown` if the agent saw neither. A multi-agent session's tokens all go under its main agent's model.
 - A session the agent did not see created (before a restart, or created by a pod on another node) starts from a baseline: its first report is not counted, so earlier usage is missed rather than counted twice. With more than 4,096 sessions on a node, the one reported least recently is dropped and starts over from a baseline if it reports again.
 - A report seen twice, by two streams of one session on a node, adds nothing. Pods on two nodes reading the same session each record it.
-- A report is not a call: it adds no `llm_requests_total` or latency.
+- A report is not a call: it adds no `honeybeepf_llm_requests_total` or latency.
 - The event stream is read over HTTP/1.1. Over HTTP/2 the session calls are counted under `agent_session` only.
 
 ## Calls seen but not recorded
 
-`llm_responses_unparsed_total` counts LLM calls the agent saw but could not record, so a drop in recorded calls can be told apart from a drop in traffic.
+`honeybeepf_llm_responses_unparsed_total` counts LLM calls the agent saw but could not record, so a drop in recorded calls can be told apart from a drop in traffic.
 
 | `reason` | The call was given up because |
 |---|---|
@@ -89,9 +89,9 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 | `agent_session` | a Claude Managed Agents session call (`POST /v1/sessions`, `/v1/sessions/{id}/events`): seen, but its usage is a running session total, so the call is counted here on purpose and the totals are recorded as [what they grew by](#managed-agents-sessions) — not a dropped call |
 | `usage_unsupported` | a call to an endpoint whose usage the agent does not read because it would give wrong token counts: Gemini's OpenAI-compatible Chat Completions (Gemini API and Vertex AI), whose `completion_tokens` leave out thinking tokens ([providers](providers.md#openai-compatible-providers)). Counted on purpose, with no tokens or cost — not a dropped call |
 
-Not counted here: a read lost whole because the ring buffer was full (see `llm_events_total{stage="reserve_fail"}`). A connection left idle for 300 s without being closed (for example a killed process; a WebSocket after an hour) is dropped, and a call on it still waiting for usage is counted as `connection_closed`.
+Not counted here: a read lost whole because the ring buffer was full (see `honeybeepf_llm_events_total{stage="reserve_fail"}`). A connection left idle for 300 s without being closed (for example a killed process; a WebSocket after an hour) is dropped, and a call on it still waiting for usage is counted as `connection_closed`.
 
-A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one is counted under `llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its usage is read only when it falls in the first 64 KB.
+A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one is counted under `honeybeepf_llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its usage is read only when it falls in the first 64 KB.
 
 For an alert, unparsed calls per minute by reason, leaving out `agent_session` and `usage_unsupported` (counted on purpose) and `usage_absent` (some providers cause it on every call). The chart's [alert rules](alerts.md) use these counters.
 
@@ -107,7 +107,7 @@ sum by (target_namespace) (rate(honeybeepf_llm_responses_unparsed_total{reason="
 
 ## Output over the request's cap
 
-`llm_usage_over_cap_total` counts responses that report more output tokens than their request allowed. The provider could not have generated them, but bills them: in July 2026 GPT-5.6 reported 273,250 output tokens for a request capped at 16,384 ([report](https://community.openai.com/t/gpt-5-6-usage-output-tokens-is-9x-actual-generation-re-summed-once-per-reasoning-item-exceeds-max-output-tokens-and-is-what-gets-billed/1386467)). Each one also logs a warning with the numbers to take to the provider:
+`honeybeepf_llm_usage_over_cap_total` counts responses that report more output tokens than their request allowed. The provider could not have generated them, but bills them: in July 2026 GPT-5.6 reported 273,250 output tokens for a request capped at 16,384 ([report](https://community.openai.com/t/gpt-5-6-usage-output-tokens-is-9x-actual-generation-re-summed-once-per-reasoning-item-exceeds-max-output-tokens-and-is-what-gets-billed/1386467)). Each one also logs a warning with the numbers to take to the provider:
 
 ```text
 LLM USAGE OVER CAP | PID: 4242 | Model: gpt-5.6 | Output: 273250 | Cap: 16384 | Over by: 256866 | Pod: team-a/agent-7f9c

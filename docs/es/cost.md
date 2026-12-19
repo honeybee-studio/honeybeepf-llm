@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
+<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -11,7 +11,7 @@ Cada llamada registrada recibe un costo estimado en USD: sus recuentos de tokens
 
 - Una **tabla de precios integrada** y fechada, que se busca por el nombre del modelo de la respuesta. Un nombre con fecha como `claude-sonnet-4-5@20250929` corresponde a su modelo.
 - **[Sus propios precios](guides/prices.md)**, superpuestos a la tabla: modelos que faltan en la tabla, o un descuento por contrato.
-- Un modelo sin precio **nunca se registra como $0**: sus tokens van a `llm_unpriced_tokens_total` en su lugar.
+- Un modelo sin precio **nunca se registra como $0**: sus tokens van a `honeybeepf_llm_unpriced_tokens_total` en su lugar.
 
 **Cómo se elige un precio**
 
@@ -21,7 +21,7 @@ Cada llamada registrada recibe un costo estimado en USD: sus recuentos de tokens
 | Precios | los precios de lista publicados por los proveedores; cada entrada de proveedor indica su página de precios y la fecha en que se comprobó |
 | No incluido | tarifas de herramientas por petición, como la búsqueda web |
 
-Compare el costo con `llm_unpriced_tokens_total` antes de confiar en un total.
+Compare el costo con `honeybeepf_llm_unpriced_tokens_total` antes de confiar en un total.
 
 !!! note
     Las métricas de costo solo aparecen si se cargó una tabla de precios. Si se rechaza la tabla integrada, solo se registra una advertencia y el agente sigue funcionando sin ellas.

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
+<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
 
 # 동작 원리 { #how-it-works }
 
@@ -33,7 +33,7 @@ Ollama나 vLLM처럼 클러스터 안에서 평문 HTTP로 호출하는 모델 �
 
 사용자 공간에서 에이전트는 각 연결의 바이트를 HTTP/1.1 또는 HTTP/2 요청과 응답, 또는 WebSocket 메시지(Realtime, Responses, Gemini Live)로 다시 조립하고, 압축을 풀고(`gzip`, `br`, `zstd`, `deflate`), SSE 스트림을 끝까지 따라갑니다. 요청의 호스트와 경로로 프로바이더를 고르고, 응답의 usage 필드에서 토큰 수를 읽습니다. 프롬프트, 출력(completion), 캐시 읽기와 쓰기, 추론 토큰입니다.
 
-에이전트가 보았지만 읽지 못한 호출은 조용히 버려지지 않습니다. 이유와 함께 `llm_responses_unparsed_total`에 집계됩니다.
+에이전트가 보았지만 읽지 못한 호출은 조용히 버려지지 않습니다. 이유와 함께 `honeybeepf_llm_responses_unparsed_total`에 집계됩니다.
 
 ## 4. 파드 찾기 { #4-find-the-pod }
 
@@ -41,7 +41,7 @@ Ollama나 vLLM처럼 클러스터 안에서 평문 HTTP로 호출하는 모델 �
 
 ## 5. 호출에 가격 매기기 { #5-price-the-call }
 
-응답의 모델 이름으로 날짜가 붙은 내장 가격표를 찾고, 그 위에 직접 정한 가격이나 할인을 적용합니다. 호출 비용은 프로바이더가 청구하는 방식대로 입력, 캐시 읽기, 캐시 쓰기, 출력으로 나뉩니다. 가격이 없는 모델은 `llm_unpriced_tokens_total`에 집계되며, $0으로 기록되지 않습니다.
+응답의 모델 이름으로 날짜가 붙은 내장 가격표를 찾고, 그 위에 직접 정한 가격이나 할인을 적용합니다. 호출 비용은 프로바이더가 청구하는 방식대로 입력, 캐시 읽기, 캐시 쓰기, 출력으로 나뉩니다. 가격이 없는 모델은 `honeybeepf_llm_unpriced_tokens_total`에 집계되며, $0으로 기록되지 않습니다.
 
 ## 6. 내보내기 { #6-export }
 

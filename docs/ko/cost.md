@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
+<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -11,7 +11,7 @@
 
 - 날짜가 붙은 **내장 가격표**로, 응답의 모델 이름으로 매칭합니다. `claude-sonnet-4-5@20250929`처럼 날짜가 붙은 이름도 해당 모델에 매칭됩니다.
 - 그 위에 적용하는 **[직접 정한 가격](guides/prices.md)**: 가격표에 없는 모델이나 계약 할인.
-- 가격이 없는 모델은 **$0으로 기록되지 않습니다**. 대신 그 토큰은 `llm_unpriced_tokens_total`로 갑니다.
+- 가격이 없는 모델은 **$0으로 기록되지 않습니다**. 대신 그 토큰은 `honeybeepf_llm_unpriced_tokens_total`로 갑니다.
 
 **가격을 고르는 방식**
 
@@ -21,7 +21,7 @@
 | 가격 | 프로바이더가 공개한 정가. 프로바이더 항목마다 가격 페이지와 확인한 날짜가 적혀 있음 |
 | 포함하지 않음 | 웹 검색 같은 요청당 도구 요금 |
 
-합계를 믿기 전에 비용을 `llm_unpriced_tokens_total`과 비교하세요.
+합계를 믿기 전에 비용을 `honeybeepf_llm_unpriced_tokens_total`과 비교하세요.
 
 !!! note
     비용 메트릭은 가격표가 로드되었을 때만 나타납니다. 내장 가격표가 거부되면 경고만 로그에 남기고, 에이전트는 비용 메트릭 없이 실행됩니다.

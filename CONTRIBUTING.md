@@ -86,9 +86,10 @@ every change you submit. The following rules apply:
 - **No AI as co-author.** Do not list AI tooling as a co-author, co-sign
   commits using an AI tool, or use `Assisted-by:`, `Co-developed-by:`, or
   similar commit trailers that credit an AI.
-- **No large AI-generated PRs or commit messages.** Contributions must remain
-  human-authored in substance. Large AI-generated PRs and AI-generated commit
-  messages are not allowed.
+- **Keep AI-assisted PRs small and reviewed.** AI tools may draft code, commit
+  messages and PR descriptions, and the maintainers use them for their own PRs
+  too. Keep each PR to one reviewable change; a large AI-generated PR that its
+  author has not reviewed line by line will be closed.
 - **Review before you submit.** Do not leave the first review of AI-generated
   changes to the reviewers. Verify the changes yourself (code review, local
   testing, etc.) before opening the PR. Reviewers may ask questions about any
@@ -172,7 +173,7 @@ honeybeepf-llm is maintained by the core team listed in the README. Decisions ab
 
 1. **GitHub Issues** - For feature requests and bug reports
 2. **Pull Requests** - For code contributions
-3. **Discussions** - For broader conversations about the project
+3. **[Discussions](https://github.com/honeybee-studio/honeybeepf-llm/discussions)** - For questions and broader conversations about the project
 
 All contributions are welcome, and maintainers will review and provide feedback on all submissions.
 

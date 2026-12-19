@@ -1,4 +1,4 @@
-<!-- translated from docs/en/alerts.md, git blob 3fca176aa86f -->
+<!-- translated from docs/en/alerts.md, git blob f31206e6b9ea -->
 
 # 알림 { #alerts }
 
@@ -49,7 +49,7 @@ alerts:
 | `LLMCaptureEventsDropped` | 노드의 링 버퍼가 가득 차서 캡처한 데이터가 버려짐 | 10m | warning |
 | `LLMWorkloadNotHooked` | 워크로드에 프로브가 붙지 않은 libssl을 매핑한 파드가 있음 | 30m | warning |
 
-꼭 유지할 알림은 `LLMCallsWentSilent`입니다. 비용 대시보드에서는 호출이 소리 없이 0으로 떨어진 것과 조용한 하루가 똑같아 보이므로, 이 알림은 사람에게 어느 쪽인지 확인하도록 요청합니다. `LLMCallsNotRecorded`의 원인은 `llm_responses_unparsed_total`에 있으며, [metrics.md](metrics.md)에 그 이유들이 나와 있습니다.
+꼭 유지할 알림은 `LLMCallsWentSilent`입니다. 비용 대시보드에서는 호출이 소리 없이 0으로 떨어진 것과 조용한 하루가 똑같아 보이므로, 이 알림은 사람에게 어느 쪽인지 확인하도록 요청합니다. `LLMCallsNotRecorded`의 원인은 `honeybeepf_llm_responses_unparsed_total`에 있으며, [metrics.md](metrics.md)에 그 이유들이 나와 있습니다.
 
 ## 에이전트 { #the-agent }
 

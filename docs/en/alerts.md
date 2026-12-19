@@ -44,7 +44,7 @@ Set them on the agent chart, for example `helm upgrade honeybeepf-llm charts/hon
 | `LLMCaptureEventsDropped` | the ring buffer on a node was full and captured data was dropped | 10m | warning |
 | `LLMWorkloadNotHooked` | a workload has pods that map a libssl the probes are not attached to | 30m | warning |
 
-`LLMCallsWentSilent` is the one to keep: a silent drop to zero looks the same as a quiet day on a cost dashboard, and the alert asks a person to check which it is. `llm_responses_unparsed_total` has the reasons behind `LLMCallsNotRecorded`; [metrics.md](metrics.md) lists them.
+`LLMCallsWentSilent` is the one to keep: a silent drop to zero looks the same as a quiet day on a cost dashboard, and the alert asks a person to check which it is. `honeybeepf_llm_responses_unparsed_total` has the reasons behind `LLMCallsNotRecorded`; [metrics.md](metrics.md) lists them.
 
 ## The agent
 
