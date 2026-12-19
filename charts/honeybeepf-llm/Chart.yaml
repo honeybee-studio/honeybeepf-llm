@@ -58,7 +58,7 @@ annotations:
     - kind: fixed
       description: CRI-O nodes with cgroupfs are matched to their pods, and deleted pods and restarted containers are forgotten
     - kind: fixed
-      description: Server-sent event streams: lines without a space, empty finish reasons, streams without usage and calls cut short by an idle drop are all read or counted
+      description: Server-sent event streams with lines without a space, empty finish reasons, streams without usage and calls cut short by an idle drop are all read or counted
     - kind: fixed
       description: Bedrock event streams over HTTP/2, Bedrock Converse model IDs, Gemini cached input by modality, Anthropic advisor calls and Groq's on_demand tier are priced correctly
     - kind: fixed
