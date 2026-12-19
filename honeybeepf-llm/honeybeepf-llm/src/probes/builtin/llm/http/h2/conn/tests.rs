@@ -2,10 +2,17 @@
 
 use super::super::super::set_detect_by_shape;
 use super::*;
+use crate::probes::builtin::llm::agent_sessions::Totals;
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
 const JSON: &[u8] =
     b"{\"model\":\"gpt-4o\",\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":4}}";
+
+/// A session event stream body: a model update and two usage reports.
+const SESSION_EVENTS: &[u8] =
+    b"data: {\"type\":\"session.updated\",\"agent\":{\"model\":\"claude-opus-5-5\"}}\n\n\
+    data: {\"type\":\"session.usage\",\"usage\":{\"input_tokens\":100}}\r\n\r\n\
+    data: {\"type\":\"session.usage\",\"usage\":{\"input_tokens\":250}}\n\n";
 
 /// A header field as a literal without indexing, new name, not Huffman-coded (names/values < 127 B).
 fn lit(name: &[u8], value: &[u8]) -> Vec<u8> {
@@ -226,6 +233,7 @@ fn counts(c2s: &[u8], s2c: &[u8], step: usize) -> (usize, usize) {
             H2Event::Deferred { .. }
             | H2Event::Poll { .. }
             | H2Event::Unparsed { .. }
+            | H2Event::Session { .. }
             | H2Event::Resynced => {}
         };
         for chunk in c2s.chunks(step) {
@@ -274,6 +282,7 @@ fn drive(reads: &[(LlmDirection, Vec<u8>)]) -> (usize, usize, usize) {
             H2Event::Detected { .. }
             | H2Event::Deferred { .. }
             | H2Event::Poll { .. }
+            | H2Event::Session { .. }
             | H2Event::Resynced => {}
         };
         conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, &mut on);
@@ -832,4 +841,87 @@ fn a_responses_poll_emits_its_result_against_the_id() {
         );
     }
     assert_eq!(poll, Some(("resp_bg1".into(), Some((40, 120)))));
+}
+
+fn usage(input: u64) -> SessionEvent {
+    let usage = serde_json::json!({ "input_tokens": input });
+    SessionEvent::Usage(Totals::from_usage(&usage).expect("usage"))
+}
+
+type SessionRun = (Vec<SessionEvent>, usize, H2Conn);
+
+/// Session events, other events and the connection after a stream GET, its answer and `body` in `split`.
+fn session_run(status: &[u8], extra: &[u8], body: &[u8], split: (usize, usize)) -> SessionRun {
+    use LlmDirection::{Read, Write};
+    let mut get = lit(b":method", b"GET");
+    get.extend(lit(b":authority", b"api.anthropic.com"));
+    get.extend(lit(b":path", b"/v1/sessions/sesn_1/events/stream"));
+    let mut head = lit(b":status", status);
+    head.extend([&lit(b"content-type", b"text/event-stream"), extra].concat());
+    let mut server = frame(1, 0x4, 1, &head);
+    server.extend(body.chunks(split.0).flat_map(|p| frame(0, 0, 1, p)));
+    let (mut conn, mut events, mut other) = (H2Conn::new(), Vec::new(), 0);
+    let mut on = |e| match e {
+        H2Event::Session { session, event } if &*session == "sesn_1" => events.push(event),
+        H2Event::Detected { .. } => {}
+        _ => other += 1,
+    };
+    conn.feed(Write, PREFACE, H2Gap::None, &mut on);
+    conn.feed(Write, &frame(1, 0x5, 1, &get), H2Gap::None, &mut on);
+    for read in server.chunks(split.1) {
+        conn.feed(Read, read, H2Gap::None, &mut on);
+        // Only an unended line is ever held.
+        assert!(conn.buffered < 128, "{}", conn.buffered);
+    }
+    (events, other, conn)
+}
+
+/// Reports are read at any split; an error, a coding the agent cannot undo or lost headers are not read.
+#[test]
+fn a_session_event_stream_hands_on_each_report_at_any_split() {
+    let model = SessionEvent::Model("claude-opus-5-5".into());
+    let cases: [(&[u8], _, _); 3] = [
+        (b"200", vec![], vec![model, usage(100), usage(250)]),
+        (b"404", vec![], vec![]),
+        (b"200", lit(b"content-encoding", b"gzip, br"), vec![]),
+    ];
+    for (status, extra, want) in cases {
+        for split in [(1, 1), (7, 13), (usize::MAX, 1), (usize::MAX, usize::MAX)] {
+            let (events, other, conn) = session_run(status, &extra, SESSION_EVENTS, split);
+            let got = (&events, other, conn.buffered);
+            assert_eq!(got, (&want, 0, 0), "{status:?} {split:?}");
+        }
+    }
+    let mut lost = H2Stream::open_session(Instant::now(), "sesn_1".into());
+    let held = lost.data(SESSION_EVENTS, usize::MAX);
+    assert_eq!((held, lost.reads_session()), (0, false));
+}
+
+/// A gap drops the line it may have cut; idle is never swept; an end or either reset removes it uncounted.
+#[test]
+fn a_session_stream_survives_gaps_and_idle_and_is_never_a_call() {
+    use LlmDirection::{Read, Write};
+    const NEXT: &[u8] =
+        b"data: {\"type\":\"session.usage\",\"usage\":{\"input_tokens\":300}}\n\ndata: {";
+    let (data, next) = (frame(0, 0, 1, SESSION_EVENTS), frame(0, 0, 1, NEXT));
+    let (end, reset) = (frame(0, 0x1, 1, b""), frame(3, 0, 1, &[0, 0, 0, 8]));
+    // Losing the `0` of the last report would read its 250 as 25.
+    let cut = data.len() - 5;
+    for (dir, end) in [(Read, &end), (Read, &reset), (Write, &reset)] {
+        let (mut events, mut other, mut conn) = session_run(b"200", b"", b"", (1, 1));
+        let mut on = |e| match e {
+            H2Event::Session { event, .. } => events.push(event),
+            _ => other += 1,
+        };
+        conn.feed(Read, &data[..cut], H2Gap::None, &mut on);
+        conn.feed(Read, &data[cut + 1..], H2Gap::Skip(1), &mut on);
+        conn.feed(Read, &next, H2Gap::None, &mut on);
+        let later = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
+        sweep_idle(&mut conn.streams, &mut conn.buffered, later, &mut on);
+        assert!(conn.has_session_stream() && conn.open_streams() == 0);
+        conn.feed(dir, end, H2Gap::None, &mut on);
+        let model = SessionEvent::Model("claude-opus-5-5".into());
+        assert_eq!(events, [model, usage(100), usage(300)], "{dir:?}");
+        assert_eq!((conn.streams.len(), conn.buffered, other), (0, 0, 0));
+    }
 }
