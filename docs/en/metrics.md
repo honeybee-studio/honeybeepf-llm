@@ -67,7 +67,7 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 - A session the agent did not see created (before a restart, or created by a pod on another node) starts from a baseline: its first report is not counted, so earlier usage is missed rather than counted twice. With more than 4,096 sessions on a node, the one reported least recently is dropped and starts over from a baseline if it reports again.
 - A report seen twice, by two streams of one session on a node, adds nothing. Pods on two nodes reading the same session each record it.
 - A report is not a call: it adds no `honeybeepf_llm_requests_total` or latency.
-- The event stream is read over HTTP/1.1. Over HTTP/2 the session calls are counted under `agent_session` only.
+- The event stream is read over HTTP/1.1 and HTTP/2. The create response is read over HTTP/1.1 only, so a session created over HTTP/2 starts from a baseline: its first report is not counted.
 
 ## Calls seen but not recorded
 

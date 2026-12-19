@@ -259,7 +259,10 @@ impl StreamProcessor {
 
     /// Whether the connection stays open between turns: a WebSocket or a session event stream.
     pub fn is_long_lived(&self) -> bool {
-        self.is_websocket() || self.is_agent_stream()
+        match &self.state {
+            ProcessorState::Http2(conn) => conn.has_session_stream(),
+            _ => self.is_websocket() || self.is_agent_stream(),
+        }
     }
 
     /// Whether the kernel should now drop this connection's calls; asked once.
