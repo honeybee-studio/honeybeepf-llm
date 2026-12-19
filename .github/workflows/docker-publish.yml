@@ -31,6 +31,7 @@ jobs:
           fetch-depth: 2
 
       # On a pull request HEAD is the merge commit, so HEAD^1..HEAD is what the pull request changes on main.
+      # --no-renames lists a moved file under its old path too; file names are not printed (no workflow commands).
       - name: Only docs changed?
         id: diff
         env:
@@ -38,8 +39,8 @@ jobs:
         run: |
           code=true
           if [ "$EVENT" = pull_request ]; then
-            files=$(git diff --name-only HEAD^1 HEAD)
-            printf '%s\n' "$files"
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$(grep -c . <<<"$files") changed files"
             if [ -n "$files" ] && ! grep -qvE '^(docs/|overrides/|mkdocs\.yml$)|\.md$' <<<"$files"; then
               code=false
             fi
