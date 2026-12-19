@@ -274,6 +274,35 @@ fn provider_config_info_is_one_series_with_the_config_labels() -> Result<()> {
 }
 
 #[test]
+#[serial]
+fn node_series_carry_the_resource_node_name() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    // SAFETY: #[serial] keeps the tests that read or write this variable from running at the same time.
+    unsafe { std::env::set_var("OTEL_RESOURCE_ATTRIBUTES", "k8s.node.name=node-1") };
+    install(provider, Arc::new(ArcSwapOption::empty()));
+    // SAFETY: as above.
+    unsafe { std::env::remove_var("OTEL_RESOURCE_ATTRIBUTES") };
+    record_active_probe("node-attr-test", 1);
+
+    let rm = collect(&reader)?;
+    let probe = KeyValue::new("probe", "node-attr-test");
+    let point = rm
+        .gauges_u64
+        .values()
+        .flat_map(|g| &g.data_points)
+        .find(|p| p.attributes.contains(&probe))
+        .context("the probe's series")?;
+    let node = KeyValue::new("k8s.node.name", "node-1");
+    assert!(point.attributes.contains(&node), "{:?}", point.attributes);
+    shutdown_metrics();
+    METRICS.store(None);
+    Ok(())
+}
+
+#[test]
 fn llm_latency_uses_second_scale_buckets() -> Result<()> {
     let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
     let provider = SdkMeterProvider::builder()

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 9483aa040538 -->
+<!-- translated from docs/en/install.md, git blob a817229c0ffc -->
 
 # 安装 { #install }
 
@@ -86,6 +86,22 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --rese
 `--reset-then-reuse-values`（Helm 3.14 或更高版本）保留你之前设置的值，其余取自这次安装的 chart，因此新 chart 运行它自己的镜像；`--reuse-values` 会保留上一个 chart 的镜像摘要。
 
 设置了 `caSecret` 时，`https://` 端点用其中的 CA 校验，否则用系统根证书；`host:port` 和 `http://` 形式则保持明文。
+
+## kube-prometheus-stack { #kube-prometheus-stack }
+
+Prometheus Operator 抓取 ServiceMonitor 指定的目标，并从 PrometheusRule 加载规则，二者都按你的 kube-prometheus-stack 发布的 `release` 标签选取。不要安装随附的 Prometheus，并开启这两项（0.6.0 之后的 chart）：
+
+```bash
+helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+  --set opentelemetry-collector.serviceMonitor.enabled=true \
+  --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
+helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+  --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
+  --set alerts.prometheusRule.enabled=true \
+  --set alerts.prometheusRule.labels.release=kube-prometheus-stack
+```
+
+ServiceMonitor 抓取 Collector 的 `prometheus` 端口，即 8889。若要改用你已在运行的 Collector，请将 `output.otlp.endpoint` 指向它：只要不设置该 exporter 的 `namespace`，它的 `prometheus` exporter 就会原样存储 agent 的指标名称。
 
 ## 权限与资源 { #permissions-and-resources }
 

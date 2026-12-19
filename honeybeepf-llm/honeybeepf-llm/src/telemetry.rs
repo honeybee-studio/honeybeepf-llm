@@ -14,7 +14,7 @@ use honeybeepf_llm_core::pricing::PriceTable;
 use honeybeepf_llm_core::types::{ModalityTokens, Operation, UsageInfo};
 use log::{info, warn};
 use opentelemetry::metrics::{Counter, Histogram, Meter, MeterProvider};
-use opentelemetry::{KeyValue, global};
+use opentelemetry::{Key, KeyValue, global};
 use opentelemetry_otlp::{WithExportConfig, WithTonicConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
@@ -678,16 +678,28 @@ fn build_provider(endpoint: &str) -> Result<SdkMeterProvider> {
         .with_interval(export_interval(interval.as_deref()))
         .build();
 
-    // The default detectors keep the SDK attributes and OTEL_RESOURCE_ATTRIBUTES (node and pod names).
-    let resource = Resource::builder()
-        .with_service_name("honeybeepf-llm")
-        .with_attribute(KeyValue::new("telemetry.sdk.language", "rust"))
-        .build();
-
     Ok(SdkMeterProvider::builder()
         .with_reader(reader)
-        .with_resource(resource)
+        .with_resource(resource())
         .build())
+}
+
+/// The default detectors keep the SDK attributes and OTEL_RESOURCE_ATTRIBUTES (node and pod names).
+fn resource() -> Resource {
+    Resource::builder()
+        .with_service_name("honeybeepf-llm")
+        .with_attribute(KeyValue::new("telemetry.sdk.language", "rust"))
+        .build()
+}
+
+/// The resource's `k8s.node.name`, for the node's own series: a Prometheus exporter that drops resource
+/// attributes still labels them by node, and one that converts them overwrites it with the same key and value.
+fn node_attr(resource: &Resource) -> Option<KeyValue> {
+    let key = Key::from_static_str("k8s.node.name");
+    resource
+        .get(&key)
+        .filter(|value| !value.as_str().is_empty())
+        .map(|value| KeyValue::new(key, value))
 }
 
 /// Record to `provider` from now on: its gauges, fresh instruments over the shared `prices`. Returns the
@@ -699,15 +711,19 @@ fn install(
     global::set_meter_provider(provider.clone());
     let meter = provider.meter("honeybeepf-llm");
 
-    // This is the correct way to export gauge metrics via OTLP
+    // On the agent's own series, which the node alerts group by node.
+    let node = node_attr(&resource());
+    let probe_node = node.clone();
     let _active_probes_gauge = meter
         .u64_observable_gauge("honeybeepf_active_probes")
         .with_description("Number of currently active eBPF probes")
         .with_unit("probes")
-        .with_callback(|observer| {
+        .with_callback(move |observer| {
             if let Ok(probes) = active_probes_map().read() {
                 for (probe_name, count) in probes.iter() {
-                    observer.observe(*count, &[KeyValue::new("probe", probe_name.clone())]);
+                    let mut attrs = vec![KeyValue::new("probe", probe_name.clone())];
+                    attrs.extend(probe_node.clone());
+                    observer.observe(*count, &attrs);
                 }
             }
         })
@@ -718,10 +734,12 @@ fn install(
         .u64_observable_counter("honeybeepf_llm_events_total")
         .with_description("SSL events seen by the LLM eBPF probes, by pipeline stage")
         .with_unit("events")
-        .with_callback(|observer| {
+        .with_callback(move |observer| {
             if let Some(totals) = crate::probes::builtin::llm::event_stats() {
                 for (stat, v) in honeybeepf_llm_common::LlmStat::ALL.iter().zip(totals) {
-                    observer.observe(v, &[KeyValue::new("stage", stat.name())]);
+                    let mut attrs = vec![KeyValue::new("stage", stat.name())];
+                    attrs.extend(node.clone());
+                    observer.observe(v, &attrs);
                 }
             }
         })
