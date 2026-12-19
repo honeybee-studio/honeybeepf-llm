@@ -58,9 +58,12 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement via
-[GitHub Issues](https://github.com/honeybee-studio/honeybeepf-llm/issues). All complaints will be reviewed and investigated
-promptly and fairly.
+reported privately to the community leaders responsible for enforcement through
+GitHub's private reporting form: **Security → Report a vulnerability** on this
+repository ([direct link](https://github.com/honeybee-studio/honeybeepf-llm/security/advisories/new)), with a title that starts
+with "Code of Conduct:". Only the maintainers can see these reports. Please do not
+report incidents in public issues or discussions. All complaints will be reviewed
+and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
 reporter of any incident.
