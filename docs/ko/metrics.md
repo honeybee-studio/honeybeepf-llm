@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 7178c8f09528 -->
+<!-- translated from docs/en/metrics.md, git blob 88acdc45d2ae -->
 
 # 메트릭 { #metrics }
 
@@ -26,8 +26,8 @@
 
 | 메트릭 | 유형 | 레이블 | 나타내는 것 |
 |---|---|---|---|
-| `honeybeepf_active_probes` | 게이지 | `probe` | 노드에 붙은 프로브. 에이전트가 조용해졌을 때의 [알림](alerts.md)은 이 메트릭의 시리즈 수를 셈 |
-| `honeybeepf_llm_events_total` | 카운터 | `stage` | 커널 안의 TLS·평문 HTTP 이벤트를 단계별로 셈: `enter`, `submit`, `reserve_fail`(링 버퍼 가득 참), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_active_probes` | 게이지 | `probe`, `k8s_node_name` | 노드에 붙은 프로브. 에이전트가 조용해졌을 때의 [알림](alerts.md)은 이 메트릭의 시리즈 수를 셈 |
+| `honeybeepf_llm_events_total` | 카운터 | `stage`, `k8s_node_name` | 커널 안의 TLS·평문 HTTP 이벤트를 단계별로 셈: `enter`, `submit`, `reserve_fail`(링 버퍼 가득 참), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
 | `honeybeepf_llm_h2_resynced_total` | 카운터 | 파드 레이블 | 캡처 공백 뒤 다시 동기화한 HTTP/2 방향 |
 | `honeybeepf_llm_h2_midjoin_recorded_total` | 카운터 | 파드 레이블 | 에이전트가 스트림 도중에 합류한 HTTP/2 연결에서 기록한 호출. 호스트는 알 수 없음 |
 | `honeybeepf_llm_provider_config_info` | 게이지, 항상 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | 에이전트가 호출을 매칭할 때 쓰는 프로바이더 집합 |

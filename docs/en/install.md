@@ -82,6 +82,22 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --rese
 
 An `https://` endpoint is verified against the CA in `caSecret` if set, else the system roots; `host:port` and `http://` stay plaintext.
 
+## kube-prometheus-stack
+
+The Prometheus Operator scrapes what a ServiceMonitor names and loads rules from a PrometheusRule, each selected by the `release` label of your kube-prometheus-stack release. Leave out the bundled Prometheus and turn both on (charts after 0.6.0):
+
+```bash
+helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+  --set opentelemetry-collector.serviceMonitor.enabled=true \
+  --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
+helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+  --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
+  --set alerts.prometheusRule.enabled=true \
+  --set alerts.prometheusRule.labels.release=kube-prometheus-stack
+```
+
+The ServiceMonitor scrapes the Collector's `prometheus` port, 8889. To use a Collector you already run instead, point `output.otlp.endpoint` at it: its `prometheus` exporter stores the agent's metric names as they are, as long as the exporter's `namespace` is left unset.
+
 ## Permissions and resources
 
 The agent needs `hostPID` and the `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN` and `SYS_RESOURCE` capabilities, and requests 50m CPU / 128Mi per node (limits 1 CPU / 1Gi); see [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml).
