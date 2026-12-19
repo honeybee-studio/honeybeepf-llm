@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob be452dc234c8 -->
+<!-- translated from docs/en/install.md, git blob a817229c0ffc -->
 
 # Instalação { #install }
 
@@ -39,6 +39,8 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 O Prometheus incluído é o Service `honeybeepf-llm-prometheus-server` (porta 80) no namespace `honeybeepf`; a [referência de métricas](metrics.md) traz exemplos de consultas, e [Dashboards do Grafana](grafana/README.md) mostra como carregar o dashboard de custos.
+
+Ele carrega as [regras de alerta](alerts.md) do ConfigMap `honeybeepf-llm-alert-rules` do chart do agente, então os orçamentos e os demais valores `alerts.*` definidos no chart do agente chegam a ele, mas só enquanto os dois charts estiverem no mesmo namespace (charts posteriores à 0.6.0).
 
 ### Ver o custo por namespace { #see-the-cost-per-namespace }
 

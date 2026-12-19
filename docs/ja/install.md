@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob be452dc234c8 -->
+<!-- translated from docs/en/install.md, git blob a817229c0ffc -->
 
 # インストール { #install }
 
@@ -39,6 +39,8 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 同梱の Prometheus は、`honeybeepf` Namespace 内の `honeybeepf-llm-prometheus-server` Service (ポート 80) です。クエリの例は[メトリクスリファレンス](metrics.md)に、コストダッシュボードの読み込み方は[Grafana ダッシュボード](grafana/README.md)にあります。
+
+この Prometheus はエージェントチャートの ConfigMap `honeybeepf-llm-alert-rules` から[アラートルール](alerts.md)を読み込むため、エージェントチャートに設定した予算やその他の `alerts.*` の値がここに反映されます。ただし、両方のチャートが同じ Namespace にある場合に限ります (0.6.0 より後のチャート)。
 
 ### Namespace ごとのコストを見る { #see-the-cost-per-namespace }
 

@@ -1,6 +1,6 @@
 # Verify the image, chart and binaries
 
-Images built from `main`, release images, the release chart and the release binaries are signed with keyless [cosign](https://docs.sigstore.dev/cosign/) by the GitHub Actions workflow that built them, and the images carry an SBOM and build provenance.
+Images built from `main`, release images, the release charts and the release binaries are signed with keyless [cosign](https://docs.sigstore.dev/cosign/) by the GitHub Actions workflow that built them, and the images carry an SBOM and build provenance.
 
 - The first fully signed release is 0.3.1; the 0.3.0 chart and images published before signing started are not signed.
 - The signatures are stored in cosign 3's bundle format, so use cosign 3 or later: cosign 2 reports `no signatures found`.
@@ -13,12 +13,16 @@ WORKFLOWS=https://github.com/honeybee-studio/honeybeepf-llm/.github/workflows
 ISSUER=https://token.actions.githubusercontent.com
 cosign verify ghcr.io/honeybee-studio/honeybeepf-llm:$V \
   --certificate-identity "$WORKFLOWS/release.yml@refs/tags/v$V" --certificate-oidc-issuer "$ISSUER"
-cosign verify ghcr.io/honeybee-studio/charts/honeybeepf-llm:$V \
-  --certificate-identity "$WORKFLOWS/release.yml@refs/tags/v$V" --certificate-oidc-issuer "$ISSUER"
+for CHART in honeybeepf-llm honeybeepf-llm-otel-collector honeybeepf-llm-prometheus; do
+  cosign verify ghcr.io/honeybee-studio/charts/$CHART:$V \
+    --certificate-identity "$WORKFLOWS/release.yml@refs/tags/v$V" --certificate-oidc-issuer "$ISSUER"
+done
 docker buildx imagetools inspect ghcr.io/honeybee-studio/honeybeepf-llm:$V --format '{{ json .SBOM }}'
 ```
 
 From 0.7.0 the release chart runs its image by digest (`image.digest`), so a verified chart also pins the image it runs; `helm template` shows `honeybeepf-llm:$V@sha256:…`. Setting `image.tag` runs that tag instead.
+
+From 0.7.0 each release also publishes the bundled Collector and Prometheus charts, `honeybeepf-llm-otel-collector` and `honeybeepf-llm-prometheus`, at the same version and signed by the same run. Releases before 0.7.0 have only the `honeybeepf-llm` chart, so check that one alone.
 
 ## Binaries
 

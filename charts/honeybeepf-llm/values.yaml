@@ -154,9 +154,14 @@ resources:
     cpu: "50m"
     memory: "128Mi"
 
-# Prometheus alert rules for LLM spend and capture health (docs/en/alerts.md). The same rules ship in the bundled
-# Prometheus chart; set prometheusRule.enabled to get them as a PrometheusRule for the Prometheus Operator.
+# Prometheus alert rules for LLM spend and capture health (docs/en/alerts.md). Every alerts.* value below reaches
+# both outputs: the ConfigMap the bundled Prometheus chart mounts, and a PrometheusRule for the Prometheus Operator.
 alerts:
+  # ConfigMap honeybeepf-llm-alert-rules. The bundled Prometheus loads it only when installed in this release's
+  # namespace; a Prometheus in another namespace gets no rules from it. The name is fixed, so a second agent
+  # release in the same namespace sets enabled: false.
+  configMap:
+    enabled: true
   prometheusRule:
     # Needs the monitoring.coreos.com CRDs (kube-prometheus-stack and similar), or the install fails.
     enabled: false
