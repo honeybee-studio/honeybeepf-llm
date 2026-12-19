@@ -365,7 +365,7 @@ impl ProtocolParser for Http11Parser {
                 // The path is logged and the query can carry a credential (Gemini `?key=`).
                 return Some(Detected {
                     path: path.split_once('?').map_or(path, |(p, _)| p).to_string(),
-                    record_only: provider.record_only,
+                    record_only: super::record_only(provider),
                     matched,
                 });
             }

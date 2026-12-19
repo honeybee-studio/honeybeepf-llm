@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob e4aca5e459c8 -->
+<!-- translated from docs/en/troubleshooting.md, git blob df42ed6abe5b -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -41,6 +41,7 @@
 | `usage_absent` | `stream_options.include_usage` 없는 스트리밍 호출, 또는 usage를 반환하지 않는 API(일부 임베딩) | OpenAI 호환 스트림에서는 `stream_options: {"include_usage": true}`를 보냄 |
 | `capture_lost` | 에이전트가 처리를 따라가지 못해 노드의 링 버퍼가 가득 찼거나, 한 번의 읽기가 16 KB를 넘음 | `honeybeepf_llm_events_total{stage="reserve_fail"}`을 확인. 주어진 호출 빈도에서 필요한 CPU는 [벤치마크](benchmark.md)에 나와 있음 |
 | `connection_closed`, `next_request` | 취소된 요청처럼, usage가 오기 전에 응답이 끝남 | 보통 정상적인 결과. 갑자기 늘어날 때만 알림을 보냄 |
+| `usage_unsupported` | usage에서 사고(thinking) 토큰이 빠지는 Gemini의 OpenAI 호환 엔드포인트로 간 호출 | 토큰과 비용을 기록하려면 Gemini의 네이티브 API(`generateContent`)로 호출함 |
 
 이런 호출의 비율이 임계값을 넘으면 차트의 `LLMCallsNotRecorded` [알림](alerts.md)이 발생합니다.
 

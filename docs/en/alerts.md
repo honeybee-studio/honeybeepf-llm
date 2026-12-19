@@ -38,7 +38,7 @@ Set them on the agent chart, for example `helm upgrade honeybeepf-llm charts/hon
 | Alert | Fires when | For | Severity |
 |---|---|---|---|
 | `LLMCallsWentSilent` | a namespace that made at least `alerts.silentMinCalls` (20) calls in this hour yesterday made none in the last hour | 30m | warning |
-| `LLMCallsNotRecorded` | over `alerts.notRecordedRatio` (5%) of the calls seen from a namespace in 15 minutes, and at least 5, could not be recorded (`agent_session` and `usage_absent` are not counted) | 15m | warning |
+| `LLMCallsNotRecorded` | over `alerts.notRecordedRatio` (5%) of the calls seen from a namespace in 15 minutes, and at least 5, could not be recorded (`agent_session`, `usage_absent` and `usage_unsupported` are not counted) | 15m | warning |
 | `LLMTokensUnpriced` | tokens were recorded without a price (a new model, or a price past its last day), so cost is under-reported | 30m | info |
 | `LLMUsageOverCap` | a response reported more output tokens than its request allowed, which the provider bills ([metrics.md](metrics.md#output-over-the-requests-cap)) | — | warning |
 | `LLMCaptureEventsDropped` | the ring buffer on a node was full and captured data was dropped | 10m | warning |

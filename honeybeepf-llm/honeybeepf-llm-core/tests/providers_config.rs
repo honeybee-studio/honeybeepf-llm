@@ -1,5 +1,5 @@
 use honeybeepf_llm_core::providers::{
-    ProviderRegistry, RequestExtractorType, host_matches, path_matches,
+    ConfigurableProvider, ProviderRegistry, RequestExtractorType, host_matches, path_matches,
 };
 use serde::Deserialize;
 
@@ -22,6 +22,7 @@ struct ProviderUrls {
     anthropic_agents: Vec<UrlCase>,
     bedrock: Vec<UrlCase>,
     gemini: Vec<UrlCase>,
+    gemini_openai: Vec<UrlCase>,
     meta: Vec<UrlCase>,
     openai_compatible: Vec<UrlCase>,
     none: Vec<UrlCase>,
@@ -30,7 +31,7 @@ struct ProviderUrls {
 #[test]
 fn test_default_providers() {
     let registry = ProviderRegistry::with_defaults();
-    assert_eq!(registry.providers.len(), 19);
+    assert_eq!(registry.providers.len(), 20);
 }
 
 // Shape detection: the path-only fallback matches an LLM path on a host no entry lists.
@@ -53,14 +54,40 @@ fn find_provider_by_path_ignores_host() {
     assert!(registry.find_provider_by_path("/healthz").is_none());
 }
 
+// Gemini's OpenAI-compatible chat must never be read as OpenAI usage, whose output omits thinking tokens.
+#[test]
+fn gemini_openai_compat_chat_is_detected_but_its_usage_never_read() {
+    let registry = ProviderRegistry::with_defaults();
+    for path in [
+        "/v1beta/openai/chat/completions",
+        "/v1/projects/p/locations/global/endpoints/openapi/chat/completions",
+    ] {
+        let found = registry.find_provider_by_path(path);
+        assert_eq!(
+            found.map(|p| p.name.as_str()),
+            Some("gemini-openai"),
+            "{path}"
+        );
+        assert!(found.is_some_and(|p| p.usage_unsupported && !p.record_only));
+    }
+    let body = serde_json::json!({"model": "gemini-2.5-flash",
+        "usage": {"prompt_tokens": 15, "completion_tokens": 18, "total_tokens": 175}});
+    let gemini_openai = registry
+        .providers
+        .iter()
+        .find(|p| p.name == "gemini-openai")
+        .cloned()
+        .map(ConfigurableProvider::new);
+    assert!(gemini_openai.is_some_and(|p| p.parse_usage(&body).is_none()));
+}
+
 // `with_defaults` panics only on a parse error, and serde skips unknown keys, so a key typo would go unnoticed.
 #[test]
 fn test_default_providers_json_parses_with_known_keys_only() {
     let json = include_str!("../src/providers/default_providers.json");
     ProviderRegistry::from_json(json).unwrap();
 
-    let provider_keys =
-        "name note hosts paths response request_extractor operation plaintext record_only";
+    let provider_keys = "name note hosts paths response request_extractor operation plaintext record_only usage_unsupported";
     let response_keys = "usage_path prompt_tokens completion_tokens completion_optional extra_prompt_tokens thoughts_tokens \
         completion_excludes_thoughts cache_read_tokens cache_write_tokens cache_write_long_ttl_tokens \
         speed inference_geo prompt_excludes_cache required_field model_path service_tier_path iterations_path billed_categories root_object \
@@ -72,7 +99,11 @@ fn test_default_providers_json_parses_with_known_keys_only() {
             let known = provider_keys.split_whitespace().any(|k| k == key);
             assert!(known, "{name}: {key}");
         }
-        for key in provider["response"].as_object().unwrap().keys() {
+        for key in provider["response"]
+            .as_object()
+            .into_iter()
+            .flat_map(|r| r.keys())
+        {
             let known = response_keys.split_whitespace().any(|k| k == key);
             assert!(known, "{name}: response.{key}");
         }
@@ -152,8 +183,9 @@ fn test_default_provider_hosts() {
         "api.upstage.ai",
         "api.ai21.com",
     ];
-    let expected: [&[&str]; 19] = [
+    let expected: [&[&str]; 20] = [
         &openai,
+        &gemini,
         &openai,
         &media,
         &openai,
@@ -206,6 +238,7 @@ fn test_find_provider_url_fixtures() {
         ("anthropic-agents", &fixture.anthropic_agents),
         ("bedrock", &fixture.bedrock),
         ("gemini", &fixture.gemini),
+        ("gemini-openai", &fixture.gemini_openai),
         ("meta", &fixture.meta),
         ("openai-compatible", &fixture.openai_compatible),
         ("none", &fixture.none),
@@ -384,6 +417,7 @@ fn test_user_providers_are_added_to_the_defaults() {
         names(&registry),
         [
             "openai",
+            "gemini-openai",
             "openai",
             "openai",
             "openai",
@@ -436,6 +470,7 @@ fn test_user_provider_replaces_defaults_with_its_name_in_their_place() {
         names(&registry),
         [
             "openai",
+            "gemini-openai",
             "openai",
             "openai",
             "openai",
@@ -457,7 +492,7 @@ fn test_user_provider_replaces_defaults_with_its_name_in_their_place() {
             "ollama"
         ]
     );
-    assert_eq!(registry.providers[7].paths, [":rawPredict$"]);
+    assert_eq!(registry.providers[8].paths, [":rawPredict$"]);
     assert_eq!(
         provider_for(&registry, "api.anthropic.com/v1/messages"),
         None

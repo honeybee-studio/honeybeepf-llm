@@ -292,6 +292,41 @@ fn test_managed_agents_session_call_is_counted_agent_session_not_recorded() {
     assert_eq!(next.last(), Some(&Outcome::Recorded), "{next:?}");
 }
 
+// Gemini's OpenAI-compatible chat leaves thinking out of completion_tokens (18 of 160 output tokens
+// here), so the call is counted under usage_unsupported, never recorded, with or without shape detection.
+#[test]
+fn test_gemini_openai_compat_chat_is_counted_usage_unsupported_not_recorded() {
+    const GEMINI_REQUEST: &[u8] = b"POST /v1beta/openai/chat/completions HTTP/1.1\r\nHost: generativelanguage.googleapis.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"gemini-2.5-flash\",\"messages\":[]}";
+    const GEMINI_RESPONSE: &str = r#"{"object":"chat.completion","model":"gemini-2.5-flash","choices":[],"usage":{"prompt_tokens":15,"completion_tokens":18,"total_tokens":175}}"#;
+    const VERTEX_REQUEST: &[u8] = b"POST /v1/projects/p/locations/us-central1/endpoints/openapi/chat/completions HTTP/1.1\r\nHost: us-central1-aiplatform.googleapis.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"google/gemini-2.5-flash\",\"stream\":true,\"messages\":[]}";
+    const VERTEX_SSE: &str = "data: {\"object\":\"chat.completion.chunk\",\"model\":\"google/gemini-2.5-flash\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":14,\"completion_tokens\":21,\"total_tokens\":113,\"completion_tokens_details\":{\"reasoning_tokens\":78}}}\n\ndata: [DONE]\n\n";
+    for shape in [false, true] {
+        http::set_detect_by_shape(shape);
+        let mut p = StreamProcessor::new();
+        let gemini = exchange(
+            &mut p,
+            GEMINI_REQUEST,
+            &h1("application/json", GEMINI_RESPONSE),
+        );
+        let vertex = exchange(&mut p, VERTEX_REQUEST, &h1("text/event-stream", VERTEX_SSE));
+        for out in [&gemini, &vertex] {
+            assert_eq!(
+                unparsed(out),
+                [UnparsedReason::UsageUnsupported],
+                "shape {shape}: {out:?}"
+            );
+            assert_eq!(count(out, Outcome::Recorded), 0, "shape {shape}: {out:?}");
+        }
+        let next = exchange(
+            &mut p,
+            MESSAGES_REQUEST,
+            &h1("application/json", MESSAGES_RESPONSE),
+        );
+        assert_eq!(next.last(), Some(&Outcome::Recorded), "{next:?}");
+    }
+    http::set_detect_by_shape(false);
+}
+
 #[test]
 fn test_managed_agents_create_response_starts_its_session_totals() {
     use crate::probes::builtin::llm::agent_sessions::{Total, Totals};

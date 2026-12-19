@@ -23,7 +23,7 @@ pub struct Http2Parser;
 fn detected(path: &str) -> Detected {
     Detected {
         path: path.to_string(),
-        record_only: false,
+        record_only: None,
         matched: MatchedBy::Host,
     }
 }

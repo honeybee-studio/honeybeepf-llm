@@ -305,6 +305,11 @@ pub struct ProviderConfig {
     #[serde(default)]
     pub record_only: bool,
 
+    /// Detected but never parsed for usage: each call is counted under the `usage_unsupported` unparsed
+    /// reason, because the response's usage fields would be read as the wrong token counts.
+    #[serde(default)]
+    pub usage_unsupported: bool,
+
     /// A gateway inside the cluster (LiteLLM, a company proxy), whose own calls to the providers are
     /// recorded too: calls to it are labeled `hop="gateway"` so totals can leave them out.
     #[serde(default)]

@@ -46,6 +46,9 @@ impl ConfigurableProvider {
 
     /// Parse usage from response JSON using configured paths
     pub fn parse_usage(&self, json: &Value) -> Option<UsageInfo> {
+        if self.config.usage_unsupported {
+            return None;
+        }
         let response = &self.config.response;
         if let Some(want) = &response.identity.root_object
             && text(json, "object").as_deref() != Some(want)

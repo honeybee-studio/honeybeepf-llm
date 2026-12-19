@@ -16,6 +16,7 @@ fn openai_config() -> ProviderConfig {
         operation: Operation::Chat,
         plaintext: None,
         record_only: false,
+        usage_unsupported: false,
         gateway: false,
     }
 }
@@ -43,6 +44,7 @@ fn gemini_config() -> ProviderConfig {
         operation: Operation::Chat,
         plaintext: None,
         record_only: false,
+        usage_unsupported: false,
         gateway: false,
     }
 }
@@ -368,6 +370,7 @@ fn provider_without_billed_categories() -> ConfigurableProvider {
         operation: Operation::Chat,
         plaintext: None,
         record_only: false,
+        usage_unsupported: false,
         gateway: false,
     })
 }
@@ -1259,8 +1262,8 @@ fn test_bedrock_converse_prompt_adds_cache_read_and_write() {
 #[test]
 fn test_new_defaults_parse_existing_bodies_like_before() {
     let registry = ProviderRegistry::with_defaults();
-    // Entries 0-9 are the OpenAI (embeddings, chat, image, Responses, transcription, Realtime), Anthropic and Gemini (embeddings, Live, chat) first-party providers.
-    let (before, _) = registry.providers.split_at(10);
+    // Entries 0-10 are the OpenAI (embeddings, chat, image, Responses, transcription, Realtime), Gemini OpenAI-compatible, Anthropic and Gemini (embeddings, Live, chat) first-party providers.
+    let (before, _) = registry.providers.split_at(11);
 
     for response in [
         json!({"model": "gpt-4o", "usage": {"prompt_tokens": 2000, "completion_tokens": 40,

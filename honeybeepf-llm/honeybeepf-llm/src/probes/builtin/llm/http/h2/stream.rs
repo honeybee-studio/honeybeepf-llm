@@ -12,7 +12,7 @@ use super::super::encoding;
 use super::super::eventstream::{EventStreamCursor, parse_event_stream_body};
 use super::super::json_ends::{Ends, array_tail_usage};
 use super::super::sse::{SseCursor, parse_sse_body};
-use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
+use crate::probes::builtin::llm::processor::{MAX_RESPONSE_BUFFER_SIZE, UnparsedReason};
 
 /// Keys every provider's response body carries (OpenAI, Anthropic, Gemini, Bedrock), usage or not. A speculative
 /// stream without one is some other JSON API (the Kubernetes API on a joined connection), not a missed LLM call.
@@ -90,9 +90,8 @@ pub(super) struct H2Stream {
     key_tail: Vec<u8>,
     /// The response `:status`, read from the first HEADERS block; a 2xx with no usage is usage_absent.
     status: Option<u16>,
-    /// A record-only provider (Managed Agents session): counted under `agent_session` at its end,
-    /// its running session total never read.
-    record_only: bool,
+    /// A record-only provider: counted under this reason at its end, its usage never read.
+    record_only: Option<UnparsedReason>,
     /// Matched by its request path alone (shape detection, host unlisted).
     matched: MatchedBy,
     /// The background Responses id this stream polls (`GET <responses path>/{id}`), if it is a poll.
@@ -103,7 +102,7 @@ pub(super) struct H2Stream {
 
 impl H2Stream {
     /// A stream matched to a provider by its request headers.
-    pub(super) fn open(start: Instant, record_only: bool) -> Self {
+    pub(super) fn open(start: Instant, record_only: Option<UnparsedReason>) -> Self {
         Self {
             start,
             last: start,
@@ -124,14 +123,14 @@ impl H2Stream {
     pub(super) fn open_speculative(start: Instant) -> Self {
         Self {
             speculative: true,
-            ..Self::open(start, false)
+            ..Self::open(start, None)
         }
     }
 
     /// A matched stream whose request path may name the model.
     pub(super) fn open_for(
         start: Instant,
-        record_only: bool,
+        record_only: Option<UnparsedReason>,
         matched: MatchedBy,
         path: &str,
     ) -> Self {
@@ -152,8 +151,8 @@ impl H2Stream {
         self.status
     }
 
-    /// Whether the matched provider is record-only, so its end is counted without reading usage.
-    pub(super) fn record_only(&self) -> bool {
+    /// The reason the stream's end is counted under without reading usage, if its provider is record-only.
+    pub(super) fn record_only(&self) -> Option<UnparsedReason> {
         self.record_only
     }
 
@@ -161,7 +160,7 @@ impl H2Stream {
     pub(super) fn open_poll(start: Instant, id: Box<str>) -> Self {
         Self {
             poll: Some(id),
-            ..Self::open(start, false)
+            ..Self::open(start, None)
         }
     }
 
@@ -432,7 +431,7 @@ mod tests {
     const ENDS_MAX: usize = 3 * 64 * 1024;
 
     fn usage(content_type: Option<&[u8]>, coding: &[u8], body: &[u8]) -> Option<(u64, u64)> {
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), content_type, coding);
         s.data(body, usize::MAX);
         s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens))
@@ -451,7 +450,7 @@ mod tests {
         ]
         .concat();
         let content_type = Some(&b"application/vnd.amazon.eventstream"[..]);
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), content_type, b"");
         for frame in body.chunks(7) {
             s.data(frame, usize::MAX);
@@ -472,7 +471,7 @@ mod tests {
     /// gives up the stream and frees what it held, instead of every stream holding up to the buffer limit.
     #[test]
     fn an_unended_sse_line_counts_against_the_connection_budget() {
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), Some(b"text/event-stream"), b"");
         let line = vec![b'x'; 1000];
         assert_eq!(s.data(&line, 4096), 1000);
@@ -486,7 +485,7 @@ mod tests {
         assert_eq!(s.finish().0, None);
 
         // A line that ends frees what it held.
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), Some(b"text/event-stream"), b"");
         assert_eq!(s.data(b"data: {\"a\":", 4096), 11);
         assert_eq!(s.data(b"1}\n\n", 4096), -11);
@@ -497,7 +496,7 @@ mod tests {
         let converse = br#"{"output":{"message":{"role":"assistant","content":[{"text":"hi"}]}},"stopReason":"end_turn","usage":{"inputTokens":12,"outputTokens":3,"totalTokens":15}}"#;
         let mut s = H2Stream::open_for(
             Instant::now(),
-            false,
+            None,
             MatchedBy::Host,
             "/model/amazon.nova-pro-v1%3A0/converse",
         );
@@ -520,7 +519,7 @@ mod tests {
     /// Feeds `body` in 16 KB DATA frames under a connection budget of `cap`, as the connection does.
     /// Returns the usage, whether the body passed a cap, and the bytes held once the body ended.
     fn follow(coding: &[u8], body: &[u8], cap: usize) -> (Option<(u64, u64)>, bool, usize) {
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), Some(b"application/json"), coding);
         let mut buffered = 0usize;
         for frame in body.chunks(16 * 1024) {
@@ -567,7 +566,7 @@ mod tests {
     #[test]
     fn a_later_headers_block_does_not_reset_the_body() {
         // Trailers (HEADERS after DATA): the body kind and buffer must survive so usage is still read.
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), Some(b"application/json"), b"");
         s.data(JSON, usize::MAX);
         s.response_headers(None, None, b"");
@@ -579,7 +578,7 @@ mod tests {
 
     #[test]
     fn an_sse_line_without_a_newline_is_bounded() {
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), Some(b"text/event-stream"), b"");
         let chunk = vec![b'a'; 16 * 1024];
         for _ in 0..(MAX_RESPONSE_BUFFER_SIZE / chunk.len() + 2) {
@@ -593,7 +592,7 @@ mod tests {
     #[test]
     fn a_queued_background_create_reports_running_with_no_usage() {
         let body = br#"{"id":"resp_bg1","status":"queued","background":true}"#;
-        let mut s = H2Stream::open(Instant::now(), false);
+        let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), Some(b"application/json"), b"");
         s.data(body, usize::MAX);
         let (usage, bg) = s.finish();

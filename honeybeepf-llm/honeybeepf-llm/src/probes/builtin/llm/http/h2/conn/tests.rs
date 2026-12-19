@@ -39,13 +39,13 @@ fn match_request_detects_provider_posts_and_responses_polls() {
     let openai = block(b"POST", "api.openai.com", "/v1/chat/completions?x=1");
     assert!(matches!(
         m(&openai),
-        Some(Matched::Create { path, record_only: false, matched: MatchedBy::Host }) if path == "/v1/chat/completions"
+        Some(Matched::Create { path, record_only: None, matched: MatchedBy::Host }) if path == "/v1/chat/completions"
     ));
     // A Managed Agents session POST is matched as record-only.
     let session = block(b"POST", "api.anthropic.com", "/v1/sessions");
     assert!(matches!(
         m(&session),
-        Some(Matched::Create { path, record_only: true, matched: MatchedBy::Host }) if path == "/v1/sessions"
+        Some(Matched::Create { path, record_only: Some(UnparsedReason::AgentSession), matched: MatchedBy::Host }) if path == "/v1/sessions"
     ));
     assert!(m(&block(b"POST", "noise.internal", "/p")).is_none());
     // A background poll: GET /v1/responses/{id} to a provider host, query stripped.
@@ -86,11 +86,46 @@ fn shape_detection_matches_an_unlisted_host_by_path() {
     set_detect_by_shape(true);
     assert!(matches!(
         m(&chat),
-        Some(Matched::Create { path, record_only: false, matched: MatchedBy::Shape }) if path == "/openai/v1/chat/completions"
+        Some(Matched::Create { path, record_only: None, matched: MatchedBy::Shape }) if path == "/openai/v1/chat/completions"
     ));
     // A path that is not an LLM pattern stays unmatched even with the flag on.
     assert!(m(&post(b"/api/data")).is_none());
 
+    set_detect_by_shape(false);
+}
+
+/// Gemini's OpenAI-compatible chat is counted under `usage_unsupported`, also with shape detection on.
+#[test]
+fn gemini_openai_compat_chat_is_matched_as_usage_unsupported() {
+    let post = |authority: &[u8], path: &[u8]| {
+        [
+            lit(b":method", b"POST"),
+            lit(b":authority", authority),
+            lit(b":path", path),
+        ]
+        .concat()
+    };
+    let gemini = post(
+        b"generativelanguage.googleapis.com",
+        b"/v1beta/openai/chat/completions",
+    );
+    let vertex = post(
+        b"aiplatform.googleapis.com",
+        b"/v1/projects/p/locations/global/endpoints/openapi/chat/completions",
+    );
+    for shape in [false, true] {
+        set_detect_by_shape(shape);
+        for block in [&gemini, &vertex] {
+            assert!(matches!(
+                match_request(&mut Decoder::new(), block),
+                Some(Matched::Create {
+                    record_only: Some(UnparsedReason::UsageUnsupported),
+                    matched: MatchedBy::Host,
+                    ..
+                })
+            ));
+        }
+    }
     set_detect_by_shape(false);
 }
 

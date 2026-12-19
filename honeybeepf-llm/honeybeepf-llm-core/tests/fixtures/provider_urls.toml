@@ -106,6 +106,14 @@ gemini = [
   { url = "aiplatform.eu.rep.googleapis.com/v1/projects/p/locations/eu/interactions", reason = "Vertex Interactions, multi-region" },
 ]
 
+gemini_openai = [
+  # Gemini's OpenAI-compatible Chat Completions (detected, counted as usage_unsupported, usage not read)
+  { url = "generativelanguage.googleapis.com/v1beta/openai/chat/completions", reason = "Gemini API OpenAI compatibility" },
+  { url = "aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi/chat/completions", reason = "Vertex OpenAI compatibility, global" },
+  { url = "us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi/chat/completions", reason = "Vertex OpenAI compatibility, regional" },
+  { url = "aiplatform.us.rep.googleapis.com/v1beta1/projects/p/locations/us/endpoints/openapi/chat/completions", reason = "Vertex OpenAI compatibility, multi-region" },
+]
+
 meta = [
   # Meta Model API (Muse Spark): OpenAI chat/Responses and Anthropic Messages shapes on one host
   { url = "api.meta.ai/v1/chat/completions", reason = "Meta chat completions (OpenAI-shaped)" },
@@ -177,6 +185,9 @@ none = [
   { url = "us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google/models/gemini-3.5-flash:countTokens", reason = "Gemini token counting" },
   { url = "generativelanguage.googleapis.com/v1beta/interactions/int_123", reason = "Interactions retrieval/polling (GET), path continues past the anchor" },
   { url = "aiplatform.googleapis.com/v1/projects/p/locations/global/interactions/int_123", reason = "Vertex Interactions retrieval/polling (GET), path continues past the anchor" },
+  { url = "generativelanguage.googleapis.com/v1beta/openai/models", reason = "Gemini OpenAI-compatible model list" },
+  { url = "generativelanguage.googleapis.com/v1beta/openai/embeddings", reason = "Gemini OpenAI-compatible embeddings, out of scope" },
+  { url = "generativelanguage.googleapis.com/v1beta/openai/images/generations", reason = "Gemini OpenAI-compatible image generation, out of scope" },
   { url = "api.openai.com/v1/embeddings/x", reason = "path continues after /embeddings" },
   { url = "myres.openai.azure.com/openai/deployments/d1/audio/transcriptions?api-version=2024-10-21", reason = "Azure audio" },
   { url = "api.openai.com/v1/audio/speech", reason = "TTS: usage shape unconfirmed, not recorded yet" },
