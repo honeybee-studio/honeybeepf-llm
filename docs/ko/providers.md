@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 5eb3f6675e02 -->
+<!-- translated from docs/en/providers.md, git blob 536a21681c7a -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -62,7 +62,7 @@
     | Databricks | 추론 토큰 수와 캐시 토큰 수가 `usage`의 최상위에 있음 |
     | Cohere | 호환 API 문서에 usage가 나와 있지 않음 |
     | Cloudflare AI Gateway | 캐시 적중 시 프로바이더가 청구하지 않은 usage를 반환함 |
-    | Gemini의 OpenAI 호환 API: Gemini API `/v1beta/openai/chat/completions`, Vertex AI `…/endpoints/openapi/chat/completions` | `completion_tokens`에서 사고(thinking) 토큰이 빠지므로, 출력과 비용이 실제보다 적게 집계됨. 대신 내장 `gemini-openai` 항목이 각 호출을 토큰과 비용 없이 `llm_responses_unparsed_total{reason="usage_unsupported"}`에 집계함 |
+    | Gemini의 OpenAI 호환 API: Gemini API `/v1beta/openai/chat/completions`, Vertex AI `…/endpoints/openapi/chat/completions` | `completion_tokens`에서 사고(thinking) 토큰이 빠지므로, 출력과 비용이 실제보다 적게 집계됨. 대신 내장 `gemini-openai` 항목이 각 호출을 토큰과 비용 없이 `honeybeepf_llm_responses_unparsed_total{reason="usage_unsupported"}`에 집계함 |
     | Gemini의 OpenAI 호환 API: 임베딩, 이미지 생성 | 감지하지 않음 |
 
 !!! tip "usage 없는 스트리밍"
