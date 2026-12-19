@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 5f228d7bb0b5 -->
+<!-- translated from docs/en/install.md, git blob 9483aa040538 -->
 
 # 설치 { #install }
 
@@ -39,6 +39,8 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 함께 제공되는 Prometheus는 `honeybeepf` 네임스페이스의 `honeybeepf-llm-prometheus-server` 서비스(포트 80)입니다. [메트릭 레퍼런스](metrics.md)에 예제 쿼리가 있고, [Grafana 대시보드](grafana/README.md)에서 비용 대시보드를 불러오는 방법을 설명합니다.
+
+이 Prometheus는 에이전트 차트의 ConfigMap `honeybeepf-llm-alert-rules`에서 [알림 규칙](alerts.md)을 불러오므로, 에이전트 차트에 설정한 예산과 그 밖의 `alerts.*` 값이 여기에 반영됩니다. 단, 두 차트가 같은 네임스페이스에 있을 때만 그렇습니다(0.6.0보다 새 차트).
 
 ### 네임스페이스별 비용 보기 { #see-the-cost-per-namespace }
 

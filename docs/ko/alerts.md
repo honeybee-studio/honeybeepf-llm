@@ -1,4 +1,4 @@
-<!-- translated from docs/en/alerts.md, git blob 9f1dc44aaa77 -->
+<!-- translated from docs/en/alerts.md, git blob 3fca176aa86f -->
 
 # 알림 { #alerts }
 
@@ -8,7 +8,7 @@
 차트에는 두 가지 질문에 답하는 Prometheus 알림 규칙이 들어 있습니다. 어떤 팀이 써야 할 것보다 많이 쓰고 있는가, 그리고 숫자를 믿을 수 있는가입니다. 규칙은 [`charts/honeybeepf-llm/templates/_alerts.tpl`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/templates/_alerts.tpl)에 있으며, 다음 세 가지 방법 중 하나로 Prometheus에 들어갑니다.
 
 - **Prometheus Operator**(kube-prometheus-stack 등): `alerts.prometheusRule.enabled=true`를 설정하고, 오퍼레이터가 레이블로 규칙을 선택한다면 `alerts.prometheusRule.labels`도 설정합니다(예: `release: kube-prometheus-stack`).
-- [install.md](install.md)의 **함께 제공되는 Prometheus**는 기본으로 규칙을 불러옵니다. 이 Prometheus의 Alertmanager는 꺼져 있으므로, 발생한 알림은 Prometheus의 `/alerts` 페이지와 Grafana에 나타납니다. 알림은 직접 운영하는 Alertmanager로 라우팅하세요.
+- [install.md](install.md)의 **함께 제공되는 Prometheus**는 기본으로 규칙을 불러옵니다. 에이전트 차트가 `alerts.*` 값을 반영한 규칙을 ConfigMap `honeybeepf-llm-alert-rules`(`alerts.configMap.enabled`)에 쓰고, Prometheus 차트는 자기 네임스페이스에서 그 ConfigMap을 마운트하며 바뀌면 다시 불러옵니다. 다른 네임스페이스의 Prometheus는 오류 없이 규칙을 하나도 받지 못하므로, 두 차트를 한 네임스페이스에 설치하세요. 0.6.0까지의 차트에는 대신 기본값으로 만든 규칙 사본이 들어 있어, 그 차트에서는 `alerts.*`가 아무것도 바꾸지 않습니다. 이 Prometheus의 Alertmanager는 꺼져 있으므로, 발생한 알림은 Prometheus의 `/alerts` 페이지와 Grafana에 나타납니다. 알림은 직접 운영하는 Alertmanager로 라우팅하세요.
 - **그 밖의 Prometheus**: 규칙을 렌더링하고 그 파일을 `rule_files`에 추가합니다.
 
   ```bash
@@ -36,7 +36,7 @@ alerts:
   defaultDailyBudgetUSD: 20   # every other namespace that spends anything; 0 (the default) sets none
 ```
 
-예산은 `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}` 시리즈가 되고, 두 예산 알림은 이 시리즈와 비교합니다. 따라서 예산을 직접 만든 recording rule에서 가져올 수도 있습니다. 예산이 없으면 두 알림은 발생하지 않습니다. "하루"는 달력의 하루가 아니라 최근 24시간입니다. `LLMSpendPaceOverBudget`은 조기 경고입니다. 예산이 아직 남아 있을 때, 프로바이더의 사용량 데이터에 지출이 나타나기 몇 시간 전에 발생합니다. `LLMSpendSpike`는 어제와 비교하므로, 평일에서 주말로 넘어가는 평범한 변화로도 발생할 수 있습니다. 이 때문에 심각도가 `info`입니다.
+예산은 에이전트 차트에 설정합니다. 예: `helm upgrade honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. 예산은 `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}` 시리즈가 되고, 두 예산 알림은 이 시리즈와 비교합니다. 따라서 예산을 직접 만든 recording rule에서 가져올 수도 있습니다. 예산이 없으면 두 알림은 발생하지 않습니다. "하루"는 달력의 하루가 아니라 최근 24시간입니다. `LLMSpendPaceOverBudget`은 조기 경고입니다. 예산이 아직 남아 있을 때, 프로바이더의 사용량 데이터에 지출이 나타나기 몇 시간 전에 발생합니다. `LLMSpendSpike`는 어제와 비교하므로, 평일에서 주말로 넘어가는 평범한 변화로도 발생할 수 있습니다. 이 때문에 심각도가 `info`입니다.
 
 ## 숫자를 믿을 수 있는가 { #can-the-numbers-be-trusted }
 
@@ -61,4 +61,4 @@ alerts:
 
 ## 테스트 { #tests }
 
-`ci/test-alerts.sh`는 CI에서 실행됩니다. 이 스크립트는 `promtool`로 규칙과 annotation 템플릿을 검사하고, [`tests/alerts/rules.test.yml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/tests/alerts/rules.test.yml)의 단위 테스트를 실행하며(각 규칙에는 반드시 발생해야 하는 케이스와 발생하면 안 되는 케이스가 하나씩 있음), 함께 제공되는 Prometheus 차트에 든 사본이 차트의 기본값과 다르면 실패합니다.
+`ci/test-alerts.sh`는 CI에서 실행됩니다. 이 스크립트는 `promtool`로 규칙과 annotation 템플릿을 검사하고, [`tests/alerts/rules.test.yml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/tests/alerts/rules.test.yml)의 단위 테스트를 실행하며(각 규칙에는 반드시 발생해야 하는 케이스와 발생하면 안 되는 케이스가 하나씩 있음), PrometheusRule이 ConfigMap과 같은 규칙을 담는지 확인하고, 함께 제공되는 Prometheus 차트가 그 ConfigMap을 마운트하고 그 파일을 `rule_files`에 넣지 않으면 실패합니다.
