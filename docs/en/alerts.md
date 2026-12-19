@@ -3,7 +3,7 @@
 The chart ships Prometheus alert rules for two questions: is a team spending more than it should, and can the numbers be trusted. They are in [`charts/honeybeepf-llm/templates/_alerts.tpl`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/templates/_alerts.tpl) and reach Prometheus in one of three ways:
 
 - **Prometheus Operator** (kube-prometheus-stack and similar): set `alerts.prometheusRule.enabled=true` and, if the operator selects rules by label, `alerts.prometheusRule.labels` (for example `release: kube-prometheus-stack`).
-- **The bundled Prometheus** from [install.md](install.md) loads them by default. Its Alertmanager is off, so firing alerts show on the Prometheus `/alerts` page and in Grafana; route them with your own Alertmanager.
+- **The bundled Prometheus** from [install.md](install.md) loads them by default: the agent chart writes them, with its `alerts.*` values, to the ConfigMap `honeybeepf-llm-alert-rules` (`alerts.configMap.enabled`), and the Prometheus chart mounts that ConfigMap from its own namespace and reloads it when it changes. A Prometheus in another namespace gets no rules and no error, so install both charts in one namespace. The charts up to 0.6.0 carry a copy of the rules with the defaults instead, so there `alerts.*` changes nothing. Its Alertmanager is off, so firing alerts show on the Prometheus `/alerts` page and in Grafana; route them with your own Alertmanager.
 - **Any other Prometheus**: render them and add the file to `rule_files`:
 
   ```bash
@@ -31,7 +31,7 @@ alerts:
   defaultDailyBudgetUSD: 20   # every other namespace that spends anything; 0 (the default) sets none
 ```
 
-They become the series `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}`, which the two budget alerts compare against, so a budget can also come from your own recording rule. With no budget the two alerts never fire. A "day" is the last 24 hours, not a calendar day. `LLMSpendPaceOverBudget` is the early warning: it fires while there is still budget left, hours before a provider's usage data would show the spend. `LLMSpendSpike` compares with yesterday, so a normal weekday-to-weekend change can trigger it; it is `info` for that reason.
+Set them on the agent chart, for example `helm upgrade honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. They become the series `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}`, which the two budget alerts compare against, so a budget can also come from your own recording rule. With no budget the two alerts never fire. A "day" is the last 24 hours, not a calendar day. `LLMSpendPaceOverBudget` is the early warning: it fires while there is still budget left, hours before a provider's usage data would show the spend. `LLMSpendSpike` compares with yesterday, so a normal weekday-to-weekend change can trigger it; it is `info` for that reason.
 
 ## Can the numbers be trusted
 
@@ -56,4 +56,4 @@ They become the series `honeybeepf_llm:namespace_daily_budget_usd{target_namespa
 
 ## Tests
 
-`ci/test-alerts.sh` runs in CI. It checks the rules and their annotation templates with `promtool`, runs the unit tests in [`tests/alerts/rules.test.yml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/tests/alerts/rules.test.yml) (each rule has a case that must fire and one that must not), and fails when the copy in the bundled Prometheus chart differs from the chart's defaults.
+`ci/test-alerts.sh` runs in CI. It checks the rules and their annotation templates with `promtool`, runs the unit tests in [`tests/alerts/rules.test.yml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/tests/alerts/rules.test.yml) (each rule has a case that must fire and one that must not), checks that the PrometheusRule holds the same rules as the ConfigMap, and fails unless the bundled Prometheus chart mounts the ConfigMap and lists its file in `rule_files`.

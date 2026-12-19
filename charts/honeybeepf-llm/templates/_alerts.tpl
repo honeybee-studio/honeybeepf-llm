@@ -1,10 +1,18 @@
 {{/*
-Prometheus rule groups for LLM spend and capture health, as a YAML list. Rendered into a PrometheusRule
-(templates/prometheusrule.yaml) and copied into the bundled Prometheus chart; ci/test-alerts.sh tests both.
+Prometheus rule groups for LLM spend and capture health, as a YAML list. Rendered into the rules ConfigMap the
+bundled Prometheus mounts (templates/alert-rules.yaml) and into a PrometheusRule (templates/prometheusrule.yaml).
 Spend and call rules group by target_namespace, the calling pod's namespace: `namespace` is the collector's.
 */}}
 {{- define "honeybeepf-llm.alertGroups" -}}
 {{- $a := .Values.alerts -}}
+{{- /* The bundled Prometheus loads these rules directly and will not start with an expression that does not parse. */ -}}
+{{- $nums := dict "defaultDailyBudgetUSD" $a.defaultDailyBudgetUSD "spike.factor" $a.spike.factor "spike.minUSD" $a.spike.minUSD "notRecordedRatio" $a.notRecordedRatio "silentMinCalls" $a.silentMinCalls -}}
+{{- range $ns, $usd := $a.budgets }}{{ $_ := set $nums (printf "budgets.%s" $ns) $usd }}{{ end -}}
+{{- range $name, $v := $nums }}
+{{- if not (regexMatch `^[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$` (toString $v)) }}
+{{- fail (printf "alerts.%s must be a number, got %q" $name (toString $v)) }}
+{{- end }}
+{{- end -}}
 {{- $cost := "honeybeepf_llm_cost_usd_total" -}}
 {{- $reqs := "honeybeepf_llm_requests_total" -}}
 {{- $dropped := "honeybeepf_llm_responses_unparsed_total{reason!~\"agent_session|usage_absent\"}" -}}

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 5f228d7bb0b5 -->
+<!-- translated from docs/en/install.md, git blob 9483aa040538 -->
 
 # 安装 { #install }
 
@@ -39,6 +39,8 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
 随附的 Prometheus 是 `honeybeepf` 命名空间中的 `honeybeepf-llm-prometheus-server` Service（端口 80）；[指标参考](metrics.md)中有示例查询，[Grafana 仪表板](grafana/README.md)介绍了如何加载成本仪表板。
+
+它从 agent chart 的 ConfigMap `honeybeepf-llm-alert-rules` 加载[告警规则](alerts.md)，因此在 agent chart 上设置的预算和其他 `alerts.*` 值会在这里生效，但仅限两个 chart 位于同一命名空间时（0.6.0 之后的 chart）。
 
 ### 查看每个命名空间的成本 { #see-the-cost-per-namespace }
 

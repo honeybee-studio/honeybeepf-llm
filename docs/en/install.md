@@ -35,6 +35,8 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 The bundled Prometheus is the `honeybeepf-llm-prometheus-server` service (port 80) in the `honeybeepf` namespace; the [metrics reference](metrics.md) has example queries, and [Grafana dashboards](grafana/README.md) shows how to load the cost dashboard.
 
+It loads the [alert rules](alerts.md) from the agent chart's ConfigMap `honeybeepf-llm-alert-rules`, so budgets and other `alerts.*` values set on the agent chart reach it, but only while both charts are in the same namespace (charts after 0.6.0).
+
 ### See the cost per namespace
 
 A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour:
