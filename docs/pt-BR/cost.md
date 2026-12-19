@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
+<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
 
 # Custos e preços { #cost-and-prices }
 
@@ -11,7 +11,7 @@ Cada chamada registrada recebe um custo estimado em USD: a contagem de tokens de
 
 - Uma **tabela de preços embutida** e datada, consultada pelo nome do modelo na resposta. Um nome datado como `claude-sonnet-4-5@20250929` corresponde ao seu modelo.
 - **[Seus próprios preços](guides/prices.md)** por cima: modelos que faltam na tabela ou um desconto de contrato.
-- Um modelo sem preço **nunca é registrado como $0**: os tokens dele vão para `llm_unpriced_tokens_total`.
+- Um modelo sem preço **nunca é registrado como $0**: os tokens dele vão para `honeybeepf_llm_unpriced_tokens_total`.
 
 **Como um preço é escolhido**
 
@@ -21,7 +21,7 @@ Cada chamada registrada recebe um custo estimado em USD: a contagem de tokens de
 | Preços | os preços de tabela publicados pelos provedores; a entrada de cada provedor indica a página de preços dele e a data em que foi conferida |
 | Não incluído | taxas de ferramentas por requisição, como busca na web |
 
-Compare o custo com `llm_unpriced_tokens_total` antes de confiar em um total.
+Compare o custo com `honeybeepf_llm_unpriced_tokens_total` antes de confiar em um total.
 
 !!! note
     As métricas de custo só aparecem quando há uma tabela de preços carregada. Uma tabela embutida rejeitada só gera um aviso no log, e o agente passa a rodar sem elas.

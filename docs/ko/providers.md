@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 5008a6b4610a -->
+<!-- translated from docs/en/providers.md, git blob 80345c7d5a05 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -64,7 +64,7 @@
     | Cloudflare AI Gateway | 캐시 적중 시 프로바이더가 청구하지 않은 usage를 반환함 |
 
 !!! tip "usage 없는 스트리밍"
-    일부 프로바이더는 OpenAI처럼 요청에 `stream_options.include_usage`가 설정된 경우에만 스트리밍 usage를 보냅니다. 이 설정 없는 스트림은 `llm_responses_unparsed_total{reason="usage_absent"}`에 집계됩니다.
+    일부 프로바이더는 OpenAI처럼 요청에 `stream_options.include_usage`가 설정된 경우에만 스트리밍 usage를 보냅니다. 이 설정 없는 스트림은 `honeybeepf_llm_responses_unparsed_total{reason="usage_absent"}`에 집계됩니다.
 
 ### 목록에 없나요? { #not-listed }
 
@@ -103,7 +103,7 @@ k3s의 파드에서도 `python:3.12-slim`, `python:3.13-alpine`, `node:24-slim`�
 | HTTP/3 (QUIC) | ❌ |
 
 - **WebSocket** 호출은 서버가 보낸 메시지에서 읽습니다. `response.done`(Realtime), `response.completed`(Responses), Gemini Live의 `turnComplete` 하나가 각각 호출 하나이며, 오디오 토큰은 따로 나눕니다. 압축된 메시지도 읽습니다. 클라이언트가 보낸 메시지 중에서는 Gemini Live 설정 메시지만, 거기 적힌 모델을 알기 위해 읽습니다. 스트리밍된 오디오는 보관하지 않습니다. Gemini Live 모델 중 캐시된 입력 가격이 나와 있는 것은 `gemini-live-1`뿐이므로, 나머지 모델에서 캐시된 토큰이 있는 턴은 가격을 [추가](guides/prices.md)하기 전까지 가격 없음으로 집계됩니다.
-- **HTTP/2**는 연결이 시작될 때부터 기록합니다. 에이전트가 스트림 도중에 합류한 연결도 기록하지만, 프로바이더 호스트는 알 수 없습니다. 캡처 공백으로 요청 헤드를 잃으면 `llm_responses_unparsed_total{reason="headers_lost"}`에 집계됩니다.
+- **HTTP/2**는 연결이 시작될 때부터 기록합니다. 에이전트가 스트림 도중에 합류한 연결도 기록하지만, 프로바이더 호스트는 알 수 없습니다. 캡처 공백으로 요청 헤드를 잃으면 `honeybeepf_llm_responses_unparsed_total{reason="headers_lost"}`에 집계됩니다.
 - **백그라운드 Responses 호출**(`"background": true`)은 HTTP/1.1과 HTTP/2 모두에서, 나중에 usage를 담아 오는 폴링 요청과 연결합니다.
 - **Node.js 26**은 내장 `fetch`에서 기본으로 HTTP/2를 쓰며, 공식 OpenAI와 Anthropic Node SDK는 아무것도 바꾸지 않아도 기록됩니다(Node.js 26.13.0, `openai` 7.39.0, `@anthropic-ai/sdk` 0.135.0으로 확인).
 

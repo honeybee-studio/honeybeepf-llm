@@ -28,7 +28,7 @@ An in-cluster model server called over plain HTTP, such as Ollama or vLLM, has n
 
 In user space, the agent reassembles each connection's bytes into HTTP/1.1 or HTTP/2 requests and responses, or WebSocket messages (Realtime, Responses, Gemini Live), decompresses them (`gzip`, `br`, `zstd`, `deflate`) and follows server-sent event streams to their end. It picks the provider from the request's host and path and reads the token counts from the response's usage fields: prompt, completion, cache read and write, and reasoning tokens.
 
-A call the agent saw but could not read is not dropped silently: it is counted in `llm_responses_unparsed_total` with the reason.
+A call the agent saw but could not read is not dropped silently: it is counted in `honeybeepf_llm_responses_unparsed_total` with the reason.
 
 ## 4. Find the pod
 
@@ -36,7 +36,7 @@ The process's cgroup gives its container ID. A watch on this node's pods maps th
 
 ## 5. Price the call
 
-The model name in the response is looked up in a dated built-in price table, with your own prices or discounts on top. The call's cost is split the way providers bill it: input, cache read, cache write and output. A model with no price is counted in `llm_unpriced_tokens_total`, never recorded as $0.
+The model name in the response is looked up in a dated built-in price table, with your own prices or discounts on top. The call's cost is split the way providers bill it: input, cache read, cache write and output. A model with no price is counted in `honeybeepf_llm_unpriced_tokens_total`, never recorded as $0.
 
 ## 6. Export
 

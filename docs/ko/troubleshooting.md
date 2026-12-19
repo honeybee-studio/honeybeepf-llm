@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob c51949c8c3ed -->
+<!-- translated from docs/en/troubleshooting.md, git blob e4aca5e459c8 -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -34,19 +34,19 @@
 
 ## 호출이 보이지만 기록되지 않음 { #calls-are-seen-but-not-recorded }
 
-`llm_responses_unparsed_total`은 에이전트가 보았지만 읽지 못한 호출을 `reason`별로 집계합니다. 모든 이유는 [메트릭 레퍼런스](metrics.md)에 있습니다. 흔한 이유는 다음과 같습니다.
+`honeybeepf_llm_responses_unparsed_total`은 에이전트가 보았지만 읽지 못한 호출을 `reason`별로 집계합니다. 모든 이유는 [메트릭 레퍼런스](metrics.md)에 있습니다. 흔한 이유는 다음과 같습니다.
 
 | `reason` | 흔한 원인 | 조치 |
 |---|---|---|
 | `usage_absent` | `stream_options.include_usage` 없는 스트리밍 호출, 또는 usage를 반환하지 않는 API(일부 임베딩) | OpenAI 호환 스트림에서는 `stream_options: {"include_usage": true}`를 보냄 |
-| `capture_lost` | 에이전트가 처리를 따라가지 못해 노드의 링 버퍼가 가득 찼거나, 한 번의 읽기가 16 KB를 넘음 | `llm_events_total{stage="reserve_fail"}`을 확인. 주어진 호출 빈도에서 필요한 CPU는 [벤치마크](benchmark.md)에 나와 있음 |
+| `capture_lost` | 에이전트가 처리를 따라가지 못해 노드의 링 버퍼가 가득 찼거나, 한 번의 읽기가 16 KB를 넘음 | `honeybeepf_llm_events_total{stage="reserve_fail"}`을 확인. 주어진 호출 빈도에서 필요한 CPU는 [벤치마크](benchmark.md)에 나와 있음 |
 | `connection_closed`, `next_request` | 취소된 요청처럼, usage가 오기 전에 응답이 끝남 | 보통 정상적인 결과. 갑자기 늘어날 때만 알림을 보냄 |
 
 이런 호출의 비율이 임계값을 넘으면 차트의 `LLMCallsNotRecorded` [알림](alerts.md)이 발생합니다.
 
 ## 호출이 기록되지만 비용이 0임 { #calls-are-recorded-but-cost-nothing }
 
-가격표에 없는 모델은 $0으로 계산되지 않습니다. 그 토큰은 `reason="unknown_model"`과 함께 `llm_unpriced_tokens_total`에 집계됩니다. values에 그 모델의 가격을 추가하세요. [직접 정한 가격 추가](guides/prices.md)를 참고하세요.
+가격표에 없는 모델은 $0으로 계산되지 않습니다. 그 토큰은 `reason="unknown_model"`과 함께 `honeybeepf_llm_unpriced_tokens_total`에 집계됩니다. values에 그 모델의 가격을 추가하세요. [직접 정한 가격 추가](guides/prices.md)를 참고하세요.
 
 ```promql
 sum by (model, reason) (increase(honeybeepf_llm_unpriced_tokens_total[1d]))

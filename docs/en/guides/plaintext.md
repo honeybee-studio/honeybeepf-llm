@@ -29,4 +29,4 @@ An OpenAI-compatible server such as vLLM needs no `response` block. For another 
 - Nodes with cgroup v2 and Linux 5.10 or later.
 - The request's `Host` header must match one of the provider's `hosts`.
 - IPv4 only for now.
-- A receive is captured up to 64 KB in one record; a larger one is marked in `llm_events_total{stage="plain_recv_truncated"}`.
+- A receive is captured up to 64 KB in one record; a larger one is marked in `honeybeepf_llm_events_total{stage="plain_recv_truncated"}`.

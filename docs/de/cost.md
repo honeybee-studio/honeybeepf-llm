@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
+<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -11,7 +11,7 @@ Für jeden erfassten Aufruf werden die Kosten in USD geschätzt: seine Token-Zah
 
 - Eine datierte **eingebaute Preistabelle**, zugeordnet über den Modellnamen in der Antwort. Ein datierter Name wie `claude-sonnet-4-5@20250929` wird seinem Modell zugeordnet.
 - **[Eigene Preise](guides/prices.md)** darübergelegt: Modelle, die in der Tabelle fehlen, oder ein vertraglicher Rabatt.
-- Ein Modell ohne Preis wird **nie als $0 erfasst**: Seine Token landen stattdessen in `llm_unpriced_tokens_total`.
+- Ein Modell ohne Preis wird **nie als $0 erfasst**: Seine Token landen stattdessen in `honeybeepf_llm_unpriced_tokens_total`.
 
 **Wie ein Preis gewählt wird**
 
@@ -21,7 +21,7 @@ Für jeden erfassten Aufruf werden die Kosten in USD geschätzt: seine Token-Zah
 | Preise | die veröffentlichten Listenpreise der Anbieter; jeder Anbietereintrag nennt seine Preisseite und das Datum der Prüfung |
 | Nicht enthalten | Tool-Gebühren pro Anfrage, etwa für die Websuche |
 
-Bevor Sie einer Summe vertrauen, vergleichen Sie die Kosten mit `llm_unpriced_tokens_total`.
+Bevor Sie einer Summe vertrauen, vergleichen Sie die Kosten mit `honeybeepf_llm_unpriced_tokens_total`.
 
 !!! note
     Kostenmetriken erscheinen nur, wenn eine Preistabelle geladen wurde. Eine abgelehnte eingebaute Tabelle erzeugt nur eine Warnung im Log, und der Agent läuft dann ohne sie.

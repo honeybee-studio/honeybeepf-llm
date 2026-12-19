@@ -6,7 +6,7 @@ Every recorded call gets an estimated cost in USD: its token counts times the mo
 
 - A dated **built-in price table**, matched by the model name in the response. A dated name such as `claude-sonnet-4-5@20250929` matches its model.
 - **[Your own prices](guides/prices.md)** on top: models the table lacks, or a contract discount.
-- A model with no price is **never recorded as $0**: its tokens go to `llm_unpriced_tokens_total` instead.
+- A model with no price is **never recorded as $0**: its tokens go to `honeybeepf_llm_unpriced_tokens_total` instead.
 
 **How a price is chosen**
 
@@ -16,7 +16,7 @@ Every recorded call gets an estimated cost in USD: its token counts times the mo
 | Prices | the providers' published list prices; each provider entry names its pricing page and the date it was checked |
 | Not included | per-request tool fees, such as web search |
 
-Compare the cost with `llm_unpriced_tokens_total` before trusting a total.
+Compare the cost with `honeybeepf_llm_unpriced_tokens_total` before trusting a total.
 
 !!! note
     Cost metrics appear only when a price table loaded. A rejected built-in table only logs a warning, and the agent then runs without them.

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 43f51e973911 -->
+<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -11,7 +11,7 @@
 
 - 带日期的**内置价格表**，按响应中的模型名称匹配。带日期的名称（如 `claude-sonnet-4-5@20250929`）会匹配到对应的模型。
 - 叠加在其上的**[自定义价格](guides/prices.md)**：用于价格表中没有的模型，或合同折扣。
-- 没有价格的模型**绝不会记为 $0**：其 token 改为计入 `llm_unpriced_tokens_total`。
+- 没有价格的模型**绝不会记为 $0**：其 token 改为计入 `honeybeepf_llm_unpriced_tokens_total`。
 
 **如何选择价格**
 
@@ -21,7 +21,7 @@
 | 价格 | 服务商公布的标价；每个服务商条目都注明了其定价页面和核对日期 |
 | 不包括 | 按请求收取的工具费用，例如网页搜索 |
 
-在采信总额之前，先把成本和 `llm_unpriced_tokens_total` 对照一下。
+在采信总额之前，先把成本和 `honeybeepf_llm_unpriced_tokens_total` 对照一下。
 
 !!! note
     只有在价格表成功加载时才会出现成本指标。内置价格表被拒绝时只会记录一条警告，agent 随后照常运行，只是没有成本指标。

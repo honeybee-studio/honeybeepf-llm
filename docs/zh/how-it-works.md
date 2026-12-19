@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
+<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
 
 # 工作原理 { #how-it-works }
 
@@ -33,7 +33,7 @@ agent 以 DaemonSet 方式运行，每个节点一个 Pod。它检查所在节�
 
 在用户空间，agent 将每个连接的字节重组为 HTTP/1.1 或 HTTP/2 请求和响应，或 WebSocket 消息（Realtime、Responses、Gemini Live），对其解压（`gzip`、`br`、`zstd`、`deflate`），并跟踪服务器发送事件流直到结束。它根据请求的主机和路径识别服务商，并从响应的用量字段中读取 token 数：提示、补全、缓存读取与写入，以及推理 token。
 
-agent 看到但无法解析的调用不会被静默丢弃：它会连同原因一起计入 `llm_responses_unparsed_total`。
+agent 看到但无法解析的调用不会被静默丢弃：它会连同原因一起计入 `honeybeepf_llm_responses_unparsed_total`。
 
 ## 4. 找到 Pod { #4-find-the-pod }
 
@@ -41,7 +41,7 @@ agent 看到但无法解析的调用不会被静默丢弃：它会连同原因�
 
 ## 5. 为调用计价 { #5-price-the-call }
 
-agent 用响应中的模型名称查询带日期的内置价格表，再在其上叠加你自己的价格或折扣。调用的成本按服务商的计费方式拆分：输入、缓存读取、缓存写入和输出。没有价格的模型计入 `llm_unpriced_tokens_total`，绝不会记为 $0。
+agent 用响应中的模型名称查询带日期的内置价格表，再在其上叠加你自己的价格或折扣。调用的成本按服务商的计费方式拆分：输入、缓存读取、缓存写入和输出。没有价格的模型计入 `honeybeepf_llm_unpriced_tokens_total`，绝不会记为 $0。
 
 ## 6. 导出 { #6-export }
 

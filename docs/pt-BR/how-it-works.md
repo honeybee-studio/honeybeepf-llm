@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 7207ebc4b19b -->
+<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
 
 # Como funciona { #how-it-works }
 
@@ -33,7 +33,7 @@ Um servidor de modelos dentro do cluster chamado via HTTP simples, como Ollama o
 
 No espaço de usuário, o agente remonta os bytes de cada conexão em requisições e respostas HTTP/1.1 ou HTTP/2, ou em mensagens WebSocket (Realtime, Responses, Gemini Live), os descomprime (`gzip`, `br`, `zstd`, `deflate`) e acompanha os fluxos de server-sent events até o fim. Ele identifica o provedor pelo host e pelo caminho da requisição e lê as contagens de tokens nos campos de uso da resposta: prompt, completion, leitura e escrita de cache e tokens de raciocínio.
 
-Uma chamada que o agente viu, mas não conseguiu ler, não é descartada em silêncio: ela é contada em `llm_responses_unparsed_total` com o motivo.
+Uma chamada que o agente viu, mas não conseguiu ler, não é descartada em silêncio: ela é contada em `honeybeepf_llm_responses_unparsed_total` com o motivo.
 
 ## 4. Encontrar o Pod { #4-find-the-pod }
 
@@ -41,7 +41,7 @@ O cgroup do processo fornece o ID do contêiner. Um watch nos Pods deste nó ass
 
 ## 5. Precificar a chamada { #5-price-the-call }
 
-O nome do modelo na resposta é procurado em uma tabela de preços embutida e datada, com seus próprios preços ou descontos por cima. O custo da chamada é dividido do jeito que os provedores cobram: entrada, leitura de cache, escrita de cache e saída. Um modelo sem preço é contado em `llm_unpriced_tokens_total`, nunca registrado como $0.
+O nome do modelo na resposta é procurado em uma tabela de preços embutida e datada, com seus próprios preços ou descontos por cima. O custo da chamada é dividido do jeito que os provedores cobram: entrada, leitura de cache, escrita de cache e saída. Um modelo sem preço é contado em `honeybeepf_llm_unpriced_tokens_total`, nunca registrado como $0.
 
 ## 6. Exportar { #6-export }
 
