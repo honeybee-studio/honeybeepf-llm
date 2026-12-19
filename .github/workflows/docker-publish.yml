@@ -15,6 +15,38 @@ permissions:
   contents: read
 
 jobs:
+  # A pull request that changes only Markdown, docs/ or the docs site config skips the Rust build and tests below
+  # (a skipped required check counts as passed). Any other file, a push to main or a manual run builds everything.
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # On a pull request HEAD is the merge commit, so HEAD^1..HEAD is what the pull request changes on main.
+      # --no-renames lists a moved file under its old path too; file names are not printed (no workflow commands).
+      - name: Only docs changed?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$(grep -c . <<<"$files") changed files"
+            if [ -n "$files" ] && ! grep -qvE '^(docs/|overrides/|mkdocs\.yml$)|\.md$' <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   lint:
     name: Lint & Format Check
     runs-on: ubuntu-latest
@@ -49,7 +81,8 @@ jobs:
 
   core-test:
     name: Core lib
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -78,7 +111,8 @@ jobs:
 
   build-and-test:
     name: Build (Rust) and sanity-check
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
