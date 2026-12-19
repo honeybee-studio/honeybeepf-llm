@@ -107,14 +107,24 @@ pub struct Created {
 /// The session a whole `POST /v1/sessions` exchange created, from its 2xx response body.
 pub fn created(request: &[u8], response: &[u8]) -> Option<Created> {
     let (method, path, _) = request_line(request)?;
-    if method != "POST" || path != SESSIONS {
+    if method != "POST" || !creates_session(&path) {
         return None;
     }
     let (status, body) = h1::whole_body(response)?;
     if !(200..300).contains(&status) {
         return None;
     }
-    let session: Value = serde_json::from_slice(&body).ok()?;
+    created_body(&body)
+}
+
+/// Whether a request path creates a session.
+pub fn creates_session(path: &str) -> bool {
+    path == SESSIONS
+}
+
+/// The session a create call's 2xx response body names.
+pub fn created_body(body: &[u8]) -> Option<Created> {
+    let session: Value = serde_json::from_slice(body).ok()?;
     if session.get("type").and_then(Value::as_str) != Some("session") {
         return None;
     }

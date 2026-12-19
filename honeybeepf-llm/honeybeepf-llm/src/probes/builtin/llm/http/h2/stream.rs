@@ -7,6 +7,7 @@ use std::time::Instant;
 use honeybeepf_llm_core::byte_utils::contains_pattern;
 use honeybeepf_llm_core::types::UsageInfo;
 
+use super::super::agent_session::{Created, created_body, creates_session};
 use super::super::body::{BackgroundState, parse_response_json};
 use super::super::encoding;
 use super::super::eventstream::{EventStreamCursor, parse_event_stream_body};
@@ -98,6 +99,8 @@ pub(super) struct H2Stream {
     poll: Option<Box<str>>,
     /// The model the request path names (Bedrock), for a response that names none.
     request_model: Option<String>,
+    /// A Managed Agents session create, whose answer starts the session's totals.
+    creates_session: bool,
 }
 
 impl H2Stream {
@@ -116,6 +119,7 @@ impl H2Stream {
             matched: MatchedBy::Host,
             poll: None,
             request_model: None,
+            creates_session: false,
         }
     }
 
@@ -137,6 +141,8 @@ impl H2Stream {
         Self {
             request_model: super::super::request_model::from_path(path),
             matched,
+            creates_session: record_only == Some(UnparsedReason::AgentSession)
+                && creates_session(path),
             ..Self::open(start, record_only)
         }
     }
@@ -375,17 +381,8 @@ impl H2Stream {
                 if *too_large {
                     return (None, None);
                 }
-                let body = if coding.is_empty() {
-                    Cow::Borrowed(buf.as_slice())
-                } else {
-                    let headers = [httparse::Header {
-                        name: "content-encoding",
-                        value: coding,
-                    }];
-                    match encoding::decode(Cow::Borrowed(buf.as_slice()), &headers) {
-                        Some(body) => body,
-                        None => return (None, None),
-                    }
+                let Some(body) = decoded(coding, buf) else {
+                    return (None, None);
                 };
                 match framing {
                     Framing::Sse => return sse_result(parse_sse_body(&body)),
@@ -406,6 +403,35 @@ impl H2Stream {
             }
         }
     }
+
+    /// The session a create call's whole 2xx JSON answer names.
+    pub(super) fn created_session(&self) -> Option<Created> {
+        if !(self.creates_session && self.is_success()) {
+            return None;
+        }
+        let Body::Buffered {
+            coding,
+            framing: Framing::Json,
+            buf,
+            too_large: false,
+        } = &self.body
+        else {
+            return None;
+        };
+        created_body(&decoded(coding, buf)?)
+    }
+}
+
+/// A buffered body with its content coding undone; None if it cannot be.
+fn decoded<'a>(coding: &[u8], buf: &'a [u8]) -> Option<Cow<'a, [u8]>> {
+    if coding.is_empty() {
+        return Some(Cow::Borrowed(buf));
+    }
+    let headers = [httparse::Header {
+        name: "content-encoding",
+        value: coding,
+    }];
+    encoding::decode(Cow::Borrowed(buf), &headers)
 }
 
 /// A streamed Responses poll carries its result only in the terminal event, so a stream that produced
