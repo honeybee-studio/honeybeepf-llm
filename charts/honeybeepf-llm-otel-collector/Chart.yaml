@@ -2,8 +2,8 @@ apiVersion: v2
 name: honeybeepf-llm-otel-collector
 description: A Helm chart for otel collector
 type: application
-version: 0.6.0
-appVersion: "0.6.0"
+version: 0.7.0
+appVersion: "0.7.0"
 dependencies:
   - name: opentelemetry-collector
     version: "0.143.0"
