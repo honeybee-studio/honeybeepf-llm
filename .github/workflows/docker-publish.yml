@@ -15,11 +15,14 @@ permissions:
   contents: read
 
 jobs:
+  # Typical run: every job under 8 minutes with a warm cache. The limits leave room for a cold cache and
+  # stop a hung download (setup-go once sat 49 minutes) long before GitHub's 6-hour default.
   # A pull request that changes only Markdown, docs/ or the docs site config skips the Rust build and tests below
   # (a skipped required check counts as passed). Any other file, a push to main or a manual run builds everything.
   changes:
     name: Changed files
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -50,6 +53,7 @@ jobs:
   lint:
     name: Lint & Format Check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,6 +69,7 @@ jobs:
         run: python3 -m unittest tests.accuracy.test_judge
 
       - name: Install Rust toolchain (nightly)
+        timeout-minutes: 5
         uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
         with:
           components: rustfmt, clippy, rust-src
@@ -84,6 +89,7 @@ jobs:
     needs: [lint, changes]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,6 +97,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust toolchain (stable)
+        timeout-minutes: 5
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           components: clippy
@@ -114,6 +121,7 @@ jobs:
     needs: [lint, changes]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -123,6 +131,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust toolchain (nightly with rust-src)
+        timeout-minutes: 5
         uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
         with:
           toolchain: nightly
@@ -135,12 +144,14 @@ jobs:
 
       # The Go TLS tests build small Go programs to inspect.
       - name: Install Go
+        timeout-minutes: 5
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.3'
           cache: false
 
       - name: Install system dependencies
+        timeout-minutes: 5
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -148,6 +159,7 @@ jobs:
             libclang-dev llvm-dev zlib1g-dev
 
       - name: Install bpf-linker (pinned)
+        timeout-minutes: 15
         run: cargo install bpf-linker --version 0.10.3 --locked
 
       - name: Build eBPF
@@ -177,6 +189,7 @@ jobs:
     name: Smoke-test and scan the image
     needs: build-and-test
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -237,6 +250,7 @@ jobs:
     needs: image-test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -307,6 +321,7 @@ jobs:
   version:
     name: Version and chart check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
