@@ -7,7 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 failed=0
 
-# An agent crate and chart that both say 0.1.0.
+# An agent crate and three charts that all say 0.1.0.
 setup() {
   root=$(mktemp -d "$tmp/root.XXXXXX")
   mkdir -p "$root/honeybeepf-llm/honeybeepf-llm" "$root/charts/honeybeepf-llm"
@@ -30,6 +30,11 @@ type: application
 version: 0.1.0
 appVersion: "0.1.0"
 EOF
+  for wrapper in otel-collector prometheus; do
+    mkdir -p "$root/charts/honeybeepf-llm-$wrapper"
+    printf 'apiVersion: v2\nname: honeybeepf-llm-%s\nversion: 0.1.0\nappVersion: "0.1.0"\ndependencies:\n  - name: x\n    version: 9.9.9\n' \
+      "$wrapper" >"$root/charts/honeybeepf-llm-$wrapper/Chart.yaml"
+  done
   mkdir -p "$root/docs/en"
   echo 'helm install x oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.1.0 -n x' >"$root/README.md"
   echo 'git clone --branch v0.1.0 https://github.com/honeybee-studio/honeybeepf-llm.git' >"$root/docs/en/install.md"
@@ -101,6 +106,16 @@ expect "leading zero" fail "[package] version '01.2.3' is not X.Y.Z"
 setup
 printf 'dependencies:\n  - name: x\n    version: 9.9.9\n' >>"$root/charts/honeybeepf-llm/Chart.yaml"
 expect "chart dependency versions are not the chart version" pass "0.1.0" v0.1.0
+
+setup
+sed -i 's/^version: .*/version: 1.0.0/' "$root/charts/honeybeepf-llm-otel-collector/Chart.yaml"
+expect "collector chart version differs" fail \
+  "file=charts/honeybeepf-llm-otel-collector/Chart.yaml::version '1.0.0' differs from the agent crate's 0.1.0"
+
+setup
+sed -i '/^appVersion:/d' "$root/charts/honeybeepf-llm-prometheus/Chart.yaml"
+expect "prometheus chart without appVersion" fail \
+  "file=charts/honeybeepf-llm-prometheus/Chart.yaml::appVersion '' differs from the agent crate's 0.1.0"
 
 setup
 chart_field appVersion '0.1.0 # pinned'

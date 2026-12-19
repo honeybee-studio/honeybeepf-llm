@@ -6,4 +6,14 @@
 | [`honeybeepf-llm-otel-collector`](honeybeepf-llm-otel-collector/) | an OpenTelemetry Collector that turns the agent's OTLP metrics into Prometheus metrics |
 | [`honeybeepf-llm-prometheus`](honeybeepf-llm-prometheus/) | a Prometheus that scrapes the collector and loads the agent chart's alert rules from the same namespace |
 
+From 0.7.0 each release publishes all three to `oci://ghcr.io/honeybee-studio/charts` at the release's version, signed with keyless cosign by the release workflow; before 0.7.0 only `honeybeepf-llm` is published there. To check one, set `V` to the release and `CHART` to its name:
+
+```bash
+cosign verify ghcr.io/honeybee-studio/charts/$CHART:$V \
+  --certificate-identity "https://github.com/honeybee-studio/honeybeepf-llm/.github/workflows/release.yml@refs/tags/v$V" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+[Verify](https://honeybee-studio.github.io/honeybeepf-llm/verify/) covers the image and binaries too.
+
 How to install them, in which order and with which values: [Install](https://honeybee-studio.github.io/honeybeepf-llm/install/). Every agent value: [chart values](https://honeybee-studio.github.io/honeybeepf-llm/reference-values/). Running the agent without Kubernetes: [Run the binary](https://honeybee-studio.github.io/honeybeepf-llm/run-binary/).
