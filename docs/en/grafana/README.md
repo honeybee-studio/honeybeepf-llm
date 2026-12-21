@@ -2,7 +2,7 @@
 
 The LLM Cost Observability dashboard ships with honeybeepf-llm. It reads the agent's metrics from Prometheus or any compatible backend.
 
-[`honeybeepf-cost.json`](https://github.com/honeybee-studio/honeybeepf-llm/blob/v0.6.0/docs/grafana/honeybeepf-cost.json) shows LLM traffic, tokens, latency and cost by team, workload, pod and model, from the agent's default metrics.
+[`honeybeepf-cost.json`](https://github.com/honeybee-studio/honeybeepf-llm/blob/v0.7.0/docs/grafana/honeybeepf-cost.json) shows LLM traffic, tokens, latency and cost by team, workload, pod and model, from the agent's default metrics.
 
 ## LLM Cost Observability
 
@@ -31,7 +31,7 @@ Filters at the top: **Datasource**, **Team**, **Workload**, **Pod** and **Model*
 === "Grafana UI"
 
     1. In Grafana, open **Dashboards → New → Import**.
-    2. **Upload JSON file**: [`honeybeepf-cost.json`](https://github.com/honeybee-studio/honeybeepf-llm/blob/v0.6.0/docs/grafana/honeybeepf-cost.json).
+    2. **Upload JSON file**: [`honeybeepf-cost.json`](https://github.com/honeybee-studio/honeybeepf-llm/blob/v0.7.0/docs/grafana/honeybeepf-cost.json).
     3. Pick your Prometheus data source, then **Import**.
 
 === "ConfigMap and sidecar"

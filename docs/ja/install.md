@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 6f6c87dede2f -->
+<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
 
 # インストール { #install }
 
@@ -9,10 +9,10 @@
 
 ## エージェント、Collector、Prometheus { #agent-collector-and-prometheus }
 
-ノードで Linux 5.10 以降、または RHEL 8.10 / 9.6 / 9.7 のカーネルが動いている Kubernetes クラスター、`kubectl`、Helm 3 が必要です。以下の手順では、最新リリースの v0.6.0 を、同梱の Prometheus および OpenTelemetry Collector と一緒にインストールします。`main` のチャートはリリースイメージより新しいエージェントを前提にしている場合があるため、チャートはリリースタグでチェックアウトします。
+ノードで Linux 5.10 以降、または RHEL 8.10 / 9.6 / 9.7 のカーネルが動いている Kubernetes クラスター、`kubectl`、Helm 3 が必要です。以下の手順では、最新リリースの v0.7.0 を、同梱の Prometheus および OpenTelemetry Collector と一緒にインストールします。`main` のチャートはリリースイメージより新しいエージェントを前提にしている場合があるため、チャートはリリースタグでチェックアウトします。
 
 ```bash
-git clone --branch v0.6.0 https://github.com/honeybee-studio/honeybeepf-llm.git
+git clone --branch v0.7.0 https://github.com/honeybee-studio/honeybeepf-llm.git
 cd honeybeepf-llm
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts

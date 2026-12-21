@@ -2,8 +2,8 @@ apiVersion: v2
 name: honeybeepf-llm
 description: Count LLM API tokens and USD cost per Kubernetes pod and workload with eBPF, with no gateway or SDK
 type: application
-version: 0.6.0
-appVersion: "0.6.0"
+version: 0.7.0
+appVersion: "0.7.0"
 keywords:
   - llm
   - finops
@@ -32,25 +32,61 @@ annotations:
   artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/changes: |
     - kind: added
-      description: Gemini Live turns over a WebSocket are recorded, audio and thoughts included
+      description: Java calls made through netty-tcnative are recorded
     - kind: added
-      description: llm_usage_over_cap_total counts responses reporting more output than the request allowed, with an LLMUsageOverCap alert
+      description: Calls made through GnuTLS are recorded, including programs that load libgnutls late
     - kind: added
-      description: Prices for GPT-6.2 Astra and Sol and Gemini 4 Neon
+      description: Managed Agents session runtime and tool cost is recorded from the session create response and event stream, over HTTP/1.1 and HTTP/2
+    - kind: added
+      description: honeybeepf_llm_agent_session_baselines_total counts sessions whose first report was only a baseline, so missed session usage is visible
+    - kind: added
+      description: honeybeepf_llm_agent_session_reports_dropped_total counts Managed Agents session stream lines dropped unread
+    - kind: added
+      description: OpenAI fine-tuned models are priced by their base snapshot instead of being unpriced
+    - kind: added
+      description: Gemini Decisions calls on /v1 and on Vertex AI are recorded
+    - kind: added
+      description: An opt-in CronJob keeps the price table current; a synced table is used only when it is newer than the built-in one
+    - kind: added
+      description: Prices for Gemini Helium, Live 1, Decision 2, Omni 1.2 Flash, Nano Banana 3, Transcribe 1, 4 Live, audio models and Claude 4, and GPT-6.3 Astra
+    - kind: added
+      description: Gemini's OpenAI-compatible endpoints (Gemini API and Vertex AI) are counted as usage_unsupported instead of being missed
+    - kind: added
+      description: The bundled Prometheus keeps 35 days of data on an 8Gi volume and loads the agent's alert rules
+    - kind: added
+      description: The collector and Prometheus charts are published to ghcr.io with the agent's version
+    - kind: added
+      description: OTEL_METRIC_EXPORT_INTERVAL sets how often metrics are exported
     - kind: changed
-      description: A configured provider with no hosts, a host pattern matching any host, or a model_path naming a non-model field is ignored with a warning
-    - kind: security
-      description: Only the ConfigMap keys the chart writes reach the agent, by name (no envFrom), so a ConfigMap editor cannot add variables such as LD_PRELOAD
-    - kind: security
-      description: Probe targets are opened inside their process root and only once, so a process cannot point the agent at another file
-    - kind: security
-      description: Parser CPU and memory are bounded by the bytes a sender sends, and one bad connection cannot stop the node's TLS reader
-    - kind: security
-      description: Blocked threads cannot fill the kernel session maps, TLS that is not HTTP is dropped in the kernel, and crafted ELF files are refused
-    - kind: security
-      description: Core dumps are off, response model names are validated, and the image moves to glibc 2.44-r31 for CVE-2026-115819 and CVE-2026-100290
+      description: The bundled Prometheus runs Prometheus 3 (chart 29.49.0) and the collector runs 0.167.0 (chart 0.185.0); read the install guide before upgrading
+    - kind: changed
+      description: The agent names its metrics honeybeepf_llm_* itself, so any collector stores the same names as the bundled one; dashboards and queries on older names need the new ones
+    - kind: changed
+      description: honeybeepf_active_probes carries k8s.node.name, so the agent-missing alert works per node with any collector
+    - kind: changed
+      description: The bundled Prometheus no longer runs node-exporter, kube-state-metrics or pushgateway
     - kind: fixed
-      description: With plaintext capture on, other tools' sock_ops TCP settings apply again
+      description: A read over 16 KB loses only its uncaptured tail, so session reports at 4 KB boundaries and HTTP/2 responses in that read are recorded
+    - kind: fixed
+      description: An HTTP/2 connection is still read after a capture gap that cut a frame header
+    - kind: fixed
+      description: CRI-O nodes with cgroupfs are matched to their pods, and deleted pods and restarted containers are forgotten
+    - kind: fixed
+      description: Server-sent event streams with lines without a space, empty finish reasons, streams without usage and calls cut short by an idle drop are all read or counted
+    - kind: fixed
+      description: Bedrock event streams over HTTP/2, Bedrock Converse model IDs, Gemini cached input by modality, Anthropic advisor calls and Groq's on_demand tier are priced correctly
+    - kind: fixed
+      description: OpenSSL listed only in an executable's .symtab is probed, and the AEAD prototype reads non-root programs
+    - kind: fixed
+      description: Metrics are flushed on SIGTERM, so a pod stop keeps its last counts
+    - kind: fixed
+      description: helm upgrade runs the new image, the collector ServiceMonitor scrapes the exporter port, and output.otlp.caSecret without an https endpoint is refused
+    - kind: security
+      description: The runtime image moves to glibc 2.44-r38 for CVE-2026-136270
+    - kind: security
+      description: Bundled subchart archives are checked against pinned sha256 digests before the charts are signed
+    - kind: security
+      description: serde_json 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |
     - name: Documentation
