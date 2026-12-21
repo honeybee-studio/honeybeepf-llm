@@ -109,13 +109,16 @@ fn after_lost_bytes_later_reports_are_still_read_as_raw_lines() {
     // A read cut short: the rest of its chunk never arrives, then whole chunks follow.
     let cut = chunked(turn(200, 2.0, 2).as_bytes(), 4096);
     assert!(stream.feed(&cut[..40], &mut |e| events.push(e)));
-    assert!(stream.lost_bytes());
+    assert!(stream.lost_bytes(&mut |e| events.push(e)));
+    // A second gap inside the line already skipped drops no new line.
+    assert!(stream.lost_bytes(&mut |e| events.push(e)));
     assert!(
         stream.feed(&chunked(turn(300, 3.0, 3).as_bytes(), 4096), &mut |e| {
             events.push(e)
         })
     );
-    assert_eq!(events, [usage(100, 1.0, 1), usage(300, 3.0, 3)]);
+    let gap = SessionEvent::Dropped(Dropped::Gap);
+    assert_eq!(events, [usage(100, 1.0, 1), gap, usage(300, 3.0, 3)]);
 }
 
 #[test]
@@ -123,13 +126,13 @@ fn a_line_past_the_limit_is_skipped() {
     let long = format!("data: {}\n", "x".repeat(MAX_LINE + 1));
     let body = [long.as_bytes(), turn(5, 1.0, 1).as_bytes()].concat();
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
-    let (events, more) = read_all(&[
-        head.as_bytes(),
-        &body[..MAX_LINE / 2],
-        &body[MAX_LINE / 2..],
-    ]);
-    assert_eq!(events, [usage(5, 1.0, 1)]);
-    assert!(more);
+    // Counted once whether the limit passes mid-read or in the read that ends the line.
+    for split in [MAX_LINE / 2, MAX_LINE + 4] {
+        let (events, more) = read_all(&[head.as_bytes(), &body[..split], &body[split..]]);
+        let dropped = SessionEvent::Dropped(Dropped::LineTooLong);
+        assert_eq!(events, [dropped, usage(5, 1.0, 1)], "{split}");
+        assert!(more);
+    }
 }
 
 #[test]
@@ -145,7 +148,9 @@ fn a_coded_stream_is_decoded_but_cannot_survive_lost_bytes() {
         panic!("stream");
     };
     assert_eq!(events, [usage(9, 1.0, 1)]);
-    assert!(!stream.lost_bytes());
+    assert!(!stream.lost_bytes(&mut |e| events.push(e)));
+    let stopped = SessionEvent::Dropped(Dropped::StreamStopped);
+    assert_eq!(events, [usage(9, 1.0, 1), stopped]);
 }
 
 #[test]

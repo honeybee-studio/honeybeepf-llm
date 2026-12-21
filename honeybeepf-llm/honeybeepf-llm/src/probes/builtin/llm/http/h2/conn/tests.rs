@@ -3,6 +3,7 @@
 use super::super::super::set_detect_by_shape;
 use super::*;
 use crate::probes::builtin::llm::agent_sessions::Totals;
+use crate::probes::builtin::llm::http::agent_session::Dropped;
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
 const JSON: &[u8] =
@@ -993,6 +994,14 @@ fn a_session_event_stream_hands_on_each_report_at_any_split() {
     let mut lost = H2Stream::open_session(Instant::now(), "sesn_1".into());
     let held = lost.data(SESSION_EVENTS, usize::MAX);
     assert_eq!((held, lost.reads_session()), (0, false));
+    // An unended line past the connection's budget gives the stream up, counted once.
+    let mut full = H2Stream::open_session(Instant::now(), "sesn_1".into());
+    full.response_headers(Some(200), Some(b"text/event-stream"), b"");
+    full.data(b"data: {", 0);
+    full.data(b"\"type\"", 0);
+    let stopped = SessionEvent::Dropped(Dropped::StreamStopped);
+    assert_eq!(full.take_session_events(), [stopped]);
+    assert!(!full.reads_session());
 }
 
 /// A gap drops the line it may have cut; idle is never swept; an end or either reset removes it uncounted.
@@ -1019,7 +1028,8 @@ fn a_session_stream_survives_gaps_and_idle_and_is_never_a_call() {
         assert!(conn.has_session_stream() && conn.open_streams() == 0);
         conn.feed(dir, end, H2Gap::None, &mut on);
         let model = SessionEvent::Model("claude-opus-5-5".into());
-        assert_eq!(events, [model, usage(100), usage(300)], "{dir:?}");
+        let gap = SessionEvent::Dropped(Dropped::Gap);
+        assert_eq!(events, [model, usage(100), gap, usage(300)], "{dir:?}");
         assert_eq!((conn.streams.len(), conn.buffered, other), (0, 0, 0));
     }
 }
