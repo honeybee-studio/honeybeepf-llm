@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::de::Error as _;
 
 use crate::types::{ModalityTokens, UsageInfo};
-use model_name::{from_bedrock, without_date};
+use model_name::{from_bedrock, from_fine_tune, without_date};
 use table::{Modalities, ModalityRate, Rates, RawTable};
 
 struct ModelPrices {
@@ -258,7 +258,8 @@ impl PriceTable {
     fn resolve(&self, usage: &UsageInfo, day: u32) -> Result<(&Rates, f64), Unpriced> {
         let name = usage.model.as_deref().ok_or(Unpriced::UnknownModel)?;
         // A Converse path names the model by its Bedrock ID; the call is priced as the provider's own API.
-        let model = [Some(name), from_bedrock(name)]
+        // A fine-tuned model is priced per base snapshot, apart from the base model's own rates.
+        let model = [Some(name), from_bedrock(name), from_fine_tune(name)]
             .into_iter()
             .flatten()
             .find_map(|n| {
