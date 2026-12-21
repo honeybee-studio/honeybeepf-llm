@@ -151,6 +151,28 @@ fn gpt_6_3_astra_has_the_gpt_6_2_astra_prices() {
 }
 
 #[test]
+fn a_fine_tuned_model_has_its_base_snapshots_fine_tuning_prices() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let mini = |id: &str| call(id, 1_000_000, 200_000);
+    #[rustfmt::skip]
+    let cases = [
+        // 1M×$0.80 + 0.2M×$3.20, twice the base gpt-4.1-mini (1M×$0.40 + 0.2M×$1.60).
+        (mini("ft:gpt-4.1-mini-2025-04-14:acme::BTz2REMH"), Ok(1.44)),
+        (mini("gpt-4.1-mini-2025-04-14"), Ok(0.72)),
+        // 0.6M×$3 + 0.4M×$0.75 + 0.1M×$12.
+        (call("ft:gpt-4.1-2025-04-14:acme:support:9xYz", 1_000_000, 100_000).read(400_000), Ok(3.3)),
+        (call("ft:gpt-4o-2024-08-06:acme::id", 1_000_000, 0), Ok(3.75)),
+        (call("ft:gpt-4o-mini-2024-07-18:acme::id", 0, 1_000_000), Ok(1.2)),
+        // A base snapshot with no fine-tuning price on the page stays unknown, not priced as its base.
+        (call("ft:gpt-4.1-nano-2025-04-14:openai::BTz2REMH", 1000, 10), UNKNOWN),
+        (call("ft:gpt-4.1-mini-2025-04-14:acme::id", 1000, 10).tier("flex"), UNSUPPORTED),
+    ];
+    for (call, want) in cases {
+        assert_eq!(table.cost_on(&call, DEC_31).map(total), want, "{call:?}");
+    }
+}
+
+#[test]
 fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
     let table = PriceTable::builtin().expect("built-in table loads");
     let million = |model: &str| call(model, 1_000_000, 0);

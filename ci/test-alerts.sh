@@ -6,7 +6,7 @@
 # Usage: ci/test-alerts.sh   (needs helm with network access, and yq and promtool or Docker to run them)
 set -euo pipefail
 
-promtool_image='prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2'
+promtool_image='prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06'
 yq_image='mikefarah/yq:4.44.3'
 
 root=$(git rev-parse --show-toplevel)
@@ -60,7 +60,7 @@ if render alert-rules.yaml --set alerts.budgets.team-a=50USD >/dev/null 2>&1; th
   fail "a budget that is not a number renders; it must fail"
 fi
 
-helm dependency build charts/honeybeepf-llm-prometheus >/dev/null
+bash ci/fetch-subcharts.sh >/dev/null
 helm template p charts/honeybeepf-llm-prometheus > "$work/prometheus.yaml"
 deploy='select(.kind == "Deployment") | .spec.template.spec'
 vol=$(run_yq "$deploy | .volumes[] | select(.configMap.name == \"$name\" and .configMap.optional == true) | .name" \

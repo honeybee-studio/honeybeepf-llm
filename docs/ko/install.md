@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 6653446cf23c -->
+<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
 
 # 설치 { #install }
 
@@ -69,6 +69,16 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 ```
 
 한 달보다 길게 보관하려면 `prometheus.server.retention`, `prometheus.server.retentionSize`, `prometheus.server.persistentVolume.size`를 함께 늘리거나, Prometheus `remote_write`로 장기 저장소(Thanos, Mimir, VictoriaMetrics)에 메트릭을 보내세요.
+
+### 함께 제공되는 Prometheus를 Prometheus 3으로 업그레이드하기 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
+
+0.6.0보다 새 차트는 Prometheus 2.48 대신 Prometheus 3(prometheus 차트 29)을 함께 제공합니다. `helm upgrade`는 볼륨과 그 안의 데이터를 유지하며, 알림 규칙과 대시보드는 이전처럼 동작합니다. 먼저 다음을 확인하세요:
+
+- 0.6.0 차트로 되돌아가면 데이터를 잃을 수 있습니다. Prometheus 3이 기록하는 데이터 블록은 Prometheus 2.55 이상만 읽을 수 있는데, 0.6.0 차트는 2.48을 실행합니다. 롤백할 가능성이 있다면 업그레이드하기 전에 볼륨의 스냅샷을 만들어 두세요.
+- 업그레이드 시점에 걸친 구간의 지연 시간 백분위수는 틀릴 수 있습니다. Prometheus 3은 히스토그램 버킷 레이블 `le="1"`을 `le="1.0"`으로 저장하기 때문입니다. 구간이 더 이상 업그레이드 시점을 포함하지 않게 되면 다시 올바르게 나옵니다.
+- 직접 작성한 쿼리와 규칙: Prometheus 3에서는 정규식의 `.`이 줄바꿈에도 일치하고, `[5m]` 같은 범위가 정확히 시작 시점에 있는 샘플을 더 이상 포함하지 않으며, `holt_winters`는 이제 `double_exponential_smoothing`이 되었고 `--enable-feature=promql-experimental-functions`를 켰을 때만 사용할 수 있습니다. [Prometheus 3 마이그레이션 가이드](https://prometheus.io/docs/prometheus/latest/migration/)를 참고하세요.
+- 직접 추가한 스크레이프 작업: `prometheus.serverFiles."prometheus.yml".scrape_configs` 아래의 목록은 이제 차트의 기본 작업을 대체하는 대신 그 뒤에 추가됩니다. 작업을 `prometheus.scrapeConfigs` 맵으로 옮기거나, 직접 작성한 목록만 남기려면 `prometheus.scrapeConfigs: null`을 설정하세요.
+- 직접 작성한 relabeling: 어노테이션이 달린 서비스용 작업과 API 서버용 작업은 이제 EndpointSlice로 대상을 찾으므로, `__meta_kubernetes_endpoint_*` 또는 `__meta_kubernetes_endpoints_*` 레이블을 읽는 relabeling은 대신 `__meta_kubernetes_endpointslice_*` 레이블을 읽어야 합니다(예: `__meta_kubernetes_endpointslice_port_name`). 유효한 `Content-Type` 헤더 없이 응답하는 대상은 이제 스크레이프에 실패합니다.
 
 ## 클러스터 외부의 Collector { #a-collector-outside-the-cluster }
 

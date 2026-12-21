@@ -360,6 +360,7 @@ fn every_metric_is_named_as_prometheus_stores_it() -> Result<()> {
         &m.llm_usage_over_cap_total,
         &m.llm_unpriced_tokens_total,
         &m.llm_agent_session_tool_requests_total,
+        &m.llm_agent_session_baselines_total,
     ] {
         counter.add(1, &[]);
     }
@@ -387,6 +388,7 @@ fn every_metric_is_named_as_prometheus_stores_it() -> Result<()> {
     let expected = std::collections::BTreeSet::from([
         "honeybeepf_active_probes",
         "honeybeepf_llm_agent_session_active_seconds_total",
+        "honeybeepf_llm_agent_session_baselines_total",
         "honeybeepf_llm_agent_session_tool_requests_total",
         "honeybeepf_llm_cache_read_tokens_total",
         "honeybeepf_llm_cache_savings_ceiling_usd_total",
@@ -1470,6 +1472,7 @@ fn every_unit_is_already_a_word_of_its_metric_name() -> Result<()> {
         &m.llm_usage_over_cap_total,
         &m.llm_unpriced_tokens_total,
         &m.llm_agent_session_tool_requests_total,
+        &m.llm_agent_session_baselines_total,
     ] {
         counter.add(1, &[]);
     }
@@ -1481,7 +1484,7 @@ fn every_unit_is_already_a_word_of_its_metric_name() -> Result<()> {
     let mut rm = ResourceMetrics::default();
     reader.collect(&mut rm)?;
     let metrics: Vec<_> = rm.scope_metrics().flat_map(|s| s.metrics()).collect();
-    assert_eq!(metrics.len(), 15);
+    assert_eq!(metrics.len(), 16);
     for metric in metrics {
         let unit = match metric.unit() {
             "s" => "seconds",
@@ -1569,6 +1572,32 @@ fn llm_agent_session_growth_records_tokens_list_cost_runtime_and_tools() -> Resu
         label(&tools.data_points[0].attributes, "tool").as_deref(),
         Some("web_search")
     );
+    Ok(())
+}
+
+#[test]
+fn llm_agent_session_baseline_counts_one_under_the_session_labels() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), None);
+    let attrs = session_attrs(
+        "unknown",
+        #[cfg(feature = "k8s")]
+        None,
+    );
+    metrics.record_agent_session_baseline(&attrs);
+
+    let rm = collect(&reader)?;
+    let baselines = rm
+        .sum_u64("honeybeepf_llm_agent_session_baselines_total")
+        .expect("baselines");
+    assert_eq!(baselines.data_points.len(), 1);
+    assert_eq!(baselines.data_points[0].value, 1);
+    let point = &baselines.data_points[0].attributes;
+    assert_eq!(point.len(), attrs.len());
+    assert!(attrs.iter().all(|kv| point.contains(kv)), "{point:?}");
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 6653446cf23c -->
+<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
 
 # インストール { #install }
 
@@ -69,6 +69,16 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 ```
 
 1 か月より長く保持するには、`prometheus.server.retention`、`prometheus.server.retentionSize`、`prometheus.server.persistentVolume.size` を一緒に増やすか、Prometheus の `remote_write` で長期保存先 (Thanos、Mimir、VictoriaMetrics) にメトリクスを送ってください。
+
+### 同梱の Prometheus を Prometheus 3 にアップグレードする { #upgrading-the-bundled-prometheus-to-prometheus-3 }
+
+0.6.0 より後のチャートは、Prometheus 2.48 の代わりに Prometheus 3 (prometheus チャート 29) を同梱しています。`helm upgrade` ではボリュームとその上のデータが残り、アラートルールとダッシュボードはこれまでどおり動作します。先に次の点を確認してください。
+
+- 0.6.0 のチャートに戻すと、データが失われることがあります。Prometheus 3 が書き込むデータブロックは Prometheus 2.55 以降でしか読めず、0.6.0 のチャートは 2.48 を実行します。ロールバックする可能性がある場合は、アップグレードの前にボリュームのスナップショットを取ってください。
+- アップグレードをまたぐ時間範囲のレイテンシーのパーセンタイルは、正しくない値になることがあります。Prometheus 3 はヒストグラムのバケットラベル `le="1"` を `le="1.0"` として保存するためです。時間範囲がアップグレード時点を含まなくなれば、再び正しい値になります。
+- 独自に作成したクエリとルール: Prometheus 3 では、正規表現の `.` が改行にも一致し、`[5m]` などの範囲はちょうど開始時点にあるサンプルを含まなくなり、`holt_winters` は今では `double_exponential_smoothing` になり、`--enable-feature=promql-experimental-functions` を指定した場合にのみ使用できます。[Prometheus 3 移行ガイド](https://prometheus.io/docs/prometheus/latest/migration/)を参照してください。
+- 独自に追加したスクレイプジョブ: `prometheus.serverFiles."prometheus.yml".scrape_configs` の下のリストは、チャートのデフォルトのジョブを置き換えるのではなく、その後ろに追加されるようになりました。ジョブを `prometheus.scrapeConfigs` マップに移すか、`prometheus.scrapeConfigs: null` を設定して独自のリストだけを残してください。
+- 独自に作成したリラベル設定: アノテーション付きの Service 向けのジョブと API サーバー向けのジョブは EndpointSlice を通じてターゲットを検出するようになったため、`__meta_kubernetes_endpoint_*` または `__meta_kubernetes_endpoints_*` ラベルを読むリラベル設定は、代わりに `__meta_kubernetes_endpointslice_*` ラベルを読む必要があります (例: `__meta_kubernetes_endpointslice_port_name`)。有効な `Content-Type` ヘッダーを付けずに応答するターゲットは、スクレイプに失敗するようになりました。
 
 ## クラスター外の Collector { #a-collector-outside-the-cluster }
 

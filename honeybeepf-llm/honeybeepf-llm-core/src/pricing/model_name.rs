@@ -41,6 +41,12 @@ pub(super) fn from_bedrock(id: &str) -> Option<&str> {
     }
 }
 
+/// The `ft:<base>` key of an OpenAI fine-tuned model ID (`ft:gpt-4.1-mini-2025-04-14:org:suffix:id`). None for any other ID.
+pub(super) fn from_fine_tune(id: &str) -> Option<&str> {
+    let (base, _owner) = id.strip_prefix("ft:")?.split_once(':')?;
+    (!base.is_empty()).then(|| &id[.."ft:".len() + base.len()])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,6 +73,26 @@ mod tests {
             ("claude-sonnet-4-5", None),
         ] {
             assert_eq!(from_bedrock(id), model, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_fine_tuned_id_names_its_base_snapshot() {
+        for (id, key) in [
+            (
+                "ft:gpt-4.1-nano-2025-04-14:openai::BTz2REMH",
+                Some("ft:gpt-4.1-nano-2025-04-14"),
+            ),
+            (
+                "ft:gpt-4o-mini-2024-07-18:acme:support-bot:9xYz",
+                Some("ft:gpt-4o-mini-2024-07-18"),
+            ),
+            ("ft:gpt-4.1-2025-04-14", None),
+            ("ft::acme::id", None),
+            ("gpt-4.1-mini-2025-04-14", None),
+            ("x-ft:gpt-4o:acme::id", None),
+        ] {
+            assert_eq!(from_fine_tune(id), key, "{id}");
         }
     }
 }

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
+<!-- translated from docs/en/cost.md, git blob e5afc6cd7b1b -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -9,7 +9,7 @@ Für jeden erfassten Aufruf werden die Kosten in USD geschätzt: seine Token-Zah
 
 ## Woher die Preise kommen { #where-prices-come-from }
 
-- Eine datierte **eingebaute Preistabelle**, zugeordnet über den Modellnamen in der Antwort. Ein datierter Name wie `claude-sonnet-4-5@20250929` wird seinem Modell zugeordnet.
+- Eine datierte **eingebaute Preistabelle**, zugeordnet über den Modellnamen in der Antwort. Ein datierter Name wie `claude-sonnet-4-5@20250929` wird seinem Modell zugeordnet. Ein feinabgestimmtes OpenAI-Modell wie `ft:gpt-4.1-mini-2025-04-14:acme::id` erhält die Fine-Tuning-Preise seines Basis-Snapshots.
 - **[Eigene Preise](guides/prices.md)** darübergelegt: Modelle, die in der Tabelle fehlen, oder ein vertraglicher Rabatt.
 - Ein Modell ohne Preis wird **nie als $0 erfasst**: Seine Token landen stattdessen in `honeybeepf_llm_unpriced_tokens_total`.
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 6653446cf23c -->
+<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
 
 # 安装 { #install }
 
@@ -69,6 +69,16 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 ```
 
 要保留超过一个月，请同时调大 `prometheus.server.retention`、`prometheus.server.retentionSize` 和 `prometheus.server.persistentVolume.size`，或者用 Prometheus 的 `remote_write` 把指标发送到长期存储（Thanos、Mimir、VictoriaMetrics）。
+
+### 将随附的 Prometheus 升级到 Prometheus 3 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
+
+0.6.0 之后的 chart 随附 Prometheus 3（prometheus chart 29），而不是 Prometheus 2.48。`helm upgrade` 会保留卷及其中的数据，告警规则和仪表板也照常工作。请先检查以下几点：
+
+- 回退到 0.6.0 chart 可能会丢失数据：Prometheus 3 写入的数据块只有 Prometheus 2.55 或更高版本才能读取，而 0.6.0 chart 运行的是 2.48。如果你可能回滚，请在升级前为卷创建快照。
+- 跨越升级时刻的时间窗口内的延迟百分位数可能有误，因为 Prometheus 3 将直方图桶标签 `le="1"` 存储为 `le="1.0"`；一旦窗口不再覆盖升级时刻，结果就会恢复正确。
+- 你自己的查询和规则：在 Prometheus 3 中，正则表达式里的 `.` 也会匹配换行符，`[5m]` 这样的范围不再包含恰好位于其起点的样本，而 `holt_winters` 现在是 `double_exponential_smoothing`，且只有启用 `--enable-feature=promql-experimental-functions` 才可用。参见 [Prometheus 3 迁移指南](https://prometheus.io/docs/prometheus/latest/migration/)。
+- 你自己的抓取任务：`prometheus.serverFiles."prometheus.yml".scrape_configs` 下的列表现在会追加在 chart 的默认任务之后，而不是替换它们。请将你的任务移到 `prometheus.scrapeConfigs` 映射中，或设置 `prometheus.scrapeConfigs: null` 以只保留你的列表。
+- 你自己的 relabel 规则：用于带注解 Service 的任务和用于 API 服务器的任务现在通过 EndpointSlice 发现目标，因此读取 `__meta_kubernetes_endpoint_*` 或 `__meta_kubernetes_endpoints_*` 标签的 relabel 规则必须改为读取 `__meta_kubernetes_endpointslice_*` 标签（例如 `__meta_kubernetes_endpointslice_port_name`）。响应时不带有效 `Content-Type` 头的目标现在会抓取失败。
 
 ## 集群外部的收集器 { #a-collector-outside-the-cluster }
 

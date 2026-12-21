@@ -341,7 +341,28 @@ fn test_managed_agents_create_response_starts_its_session_totals() {
     assert_eq!(unparsed(&out), [UnparsedReason::AgentSession], "{out:?}");
     // Created here, so a later report grows from the create response's totals, not from a baseline.
     let later = Totals::from_usage(&serde_json::json!({"input_tokens": 5100})).expect("usage");
-    let (growth, _) = bg.sessions.report("sess_1", later).expect("grew");
+    let (growth, _) = bg.sessions.report("sess_1", later).grew();
+    assert_eq!(growth[Total::Input], 100);
+}
+
+#[test]
+fn h2_managed_agents_create_response_starts_its_session_totals() {
+    use crate::probes::builtin::llm::agent_sessions::{Total, Totals};
+    use LlmDirection::{Read, Write};
+    use honeybeepf_llm_core::h2::frame::PREFACE;
+    let (mut bg, mut p) = (BackgroundCalls::default(), StreamProcessor::new());
+    let post = h2_req(b"POST", b"api.anthropic.com", b"/v1/sessions", 1);
+    let mut out = Vec::new();
+    for (dir, bytes) in [
+        (Write, PREFACE.to_vec()),
+        (Write, post),
+        (Read, h2_json_response(1, SESSION_RESPONSE.as_bytes())),
+    ] {
+        out.extend(send_with(&mut p, &mut bg, dir, &bytes, None));
+    }
+    assert_eq!(unparsed(&out), [UnparsedReason::AgentSession], "{out:?}");
+    let later = Totals::from_usage(&serde_json::json!({"input_tokens": 5100})).expect("usage");
+    let (growth, _) = bg.sessions.report("sess_1", later).grew();
     assert_eq!(growth[Total::Input], 100);
 }
 
@@ -2065,6 +2086,30 @@ fn h2_a_stored_response_get_we_never_queued_is_not_recorded() {
     ));
     assert_eq!(count(&out, Outcome::Recorded), 0, "{out:?}");
     assert!(unparsed(&out).is_empty(), "{out:?}");
+}
+
+/// Over HTTP/2 a session stream records a report's growth and keeps its connection long-lived.
+#[test]
+fn h2_managed_agents_event_stream_records_each_report_as_growth() {
+    use LlmDirection::{Read, Write};
+    let (mut bg, mut p) = (BackgroundCalls::default(), StreamProcessor::new());
+    let path = b"/v1/sessions/s1/events/stream";
+    let get = h2_req(b"GET", b"api.anthropic.com", path, 1);
+    let mut head = h2_lit(b":status", b"200");
+    head.extend(h2_lit(b"content-type", b"text/event-stream"));
+    let mut send =
+        |p: &mut StreamProcessor, dir, bytes: &[u8]| send_with(p, &mut bg, dir, bytes, None);
+    send(&mut p, Write, honeybeepf_llm_core::h2::frame::PREFACE);
+    send(&mut p, Write, &get);
+    send(&mut p, Read, &h2_frame(1, 0x4, 1, &head));
+    // Not created on this node, so the first report is only the baseline.
+    for (n, want) in [(500, Outcome::Pending), (800, Outcome::Recorded)] {
+        let event =
+            format!("data: {{\"type\":\"session.usage\",\"usage\":{{\"input_tokens\":{n}}}}}\n\n");
+        let data = h2_frame(0, 0, 1, event.as_bytes());
+        assert_eq!(send(&mut p, Read, &data), [want]);
+    }
+    assert!(p.is_long_lived());
 }
 
 #[test]

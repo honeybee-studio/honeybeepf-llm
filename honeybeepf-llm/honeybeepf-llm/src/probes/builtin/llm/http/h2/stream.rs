@@ -7,6 +7,9 @@ use std::time::Instant;
 use honeybeepf_llm_core::byte_utils::contains_pattern;
 use honeybeepf_llm_core::types::UsageInfo;
 
+use super::super::agent_session::{
+    Created, EventStream, SessionEvent, created_body, creates_session,
+};
 use super::super::body::{BackgroundState, parse_response_json};
 use super::super::encoding;
 use super::super::eventstream::{EventStreamCursor, parse_event_stream_body};
@@ -43,6 +46,8 @@ enum Body {
     },
     /// Unencoded JSON past the buffer limit: only its first and last bytes kept, usage read at the end.
     Ends(Ends),
+    /// A Managed Agents session event stream, read line by line; it has no usage of its own.
+    Session(Box<EventStream>),
 }
 
 /// How a buffered body's bytes are parsed once decoded.
@@ -98,6 +103,12 @@ pub(super) struct H2Stream {
     poll: Option<Box<str>>,
     /// The model the request path names (Bedrock), for a response that names none.
     request_model: Option<String>,
+    /// The Managed Agents session whose event stream this is.
+    session: Option<Box<str>>,
+    /// Session events read from the last DATA, for the connection to hand on.
+    session_events: Vec<SessionEvent>,
+    /// A Managed Agents session create, whose answer starts the session's totals.
+    creates_session: bool,
 }
 
 impl H2Stream {
@@ -116,6 +127,9 @@ impl H2Stream {
             matched: MatchedBy::Host,
             poll: None,
             request_model: None,
+            session: None,
+            session_events: Vec::new(),
+            creates_session: false,
         }
     }
 
@@ -137,6 +151,8 @@ impl H2Stream {
         Self {
             request_model: super::super::request_model::from_path(path),
             matched,
+            creates_session: record_only == Some(UnparsedReason::AgentSession)
+                && creates_session(path),
             ..Self::open(start, record_only)
         }
     }
@@ -164,14 +180,52 @@ impl H2Stream {
         }
     }
 
+    /// A session's event stream; each usage report on it is handed on as it arrives. Nothing is kept
+    /// until its response headers pick the reader, so DATA whose headers were lost is not buffered.
+    pub(super) fn open_session(start: Instant, id: Box<str>) -> Self {
+        Self {
+            session: Some(id),
+            body: Body::dropped(),
+            ..Self::open(start, None)
+        }
+    }
+
+    /// The session whose event stream this is, if it is one.
+    pub(super) fn session(&self) -> Option<&str> {
+        self.session.as_deref()
+    }
+
+    /// Whether this is a session event stream still being read, which waits between turns.
+    pub(super) fn reads_session(&self) -> bool {
+        matches!(self.body, Body::Session(_))
+    }
+
+    /// Bytes of the response were lost: a session stream drops the line they may have cut (a coded one
+    /// cannot go on). Returns the change in held bytes.
+    pub(super) fn lost_bytes(&mut self) -> isize {
+        let Body::Session(events) = &mut self.body else {
+            return 0;
+        };
+        let before = events.partial_len() as isize;
+        if !events.lost_bytes() {
+            self.body = Body::dropped();
+        }
+        -before
+    }
+
+    /// Session events the last DATA completed.
+    pub(super) fn take_session_events(&mut self) -> Vec<SessionEvent> {
+        std::mem::take(&mut self.session_events)
+    }
+
     pub(super) fn start(&self) -> Instant {
         self.start
     }
 
     /// Whether ending without usage is an unparsed LLM call: always for a matched stream, and for a
-    /// speculative one only once its body showed an LLM key.
+    /// speculative one only once its body showed an LLM key. A session event stream is not a call.
     pub(super) fn counts_unparsed(&self) -> bool {
-        !self.speculative || self.llm_keys
+        self.session.is_none() && (!self.speculative || self.llm_keys)
     }
 
     /// Look for an LLM key in a speculative stream's DATA, across the frame boundary too.
@@ -240,6 +294,7 @@ impl H2Stream {
             Body::Ends(ends) => ends.held(),
             Body::Streaming(cursor) => cursor.partial_len(),
             Body::Events(cursor) => cursor.partial_len(),
+            Body::Session(events) => events.partial_len(),
         }
     }
 
@@ -257,6 +312,14 @@ impl H2Stream {
         }
         self.status = status;
         let is = |pattern: &[u8]| content_type.is_some_and(|c| contains_pattern(c, pattern));
+        if self.session.is_some() {
+            // An error answer has no events, and a coding the decoder lacks cannot be read.
+            let events = (self.is_success() && is(b"text/event-stream"))
+                .then(|| EventStream::h2_body(coding))
+                .flatten();
+            self.body = events.map_or_else(Body::dropped, |e| Body::Session(Box::new(e)));
+            return;
+        }
         let framing = if is(b"text/event-stream") {
             Framing::Sse
         } else if is(b"application/vnd.amazon.eventstream") {
@@ -295,6 +358,14 @@ impl H2Stream {
             Body::Events(cursor) => {
                 let before = cursor.partial_len();
                 cursor.feed(bytes);
+                self.held_after_feed(before, room)
+            }
+            Body::Session(events) => {
+                let before = events.partial_len();
+                if !events.feed(bytes, &mut |e| self.session_events.push(e)) {
+                    self.body = Body::dropped();
+                    return -(before as isize);
+                }
                 self.held_after_feed(before, room)
             }
             Body::Ends(ends) => {
@@ -366,6 +437,7 @@ impl H2Stream {
             Body::Streaming(cursor) => sse_result(cursor.usage()),
             Body::Events(cursor) => (cursor.usage(), None),
             Body::Ends(ends) => (ends.usage(), None),
+            Body::Session(_) => (None, None),
             Body::Buffered {
                 coding,
                 framing,
@@ -375,17 +447,8 @@ impl H2Stream {
                 if *too_large {
                     return (None, None);
                 }
-                let body = if coding.is_empty() {
-                    Cow::Borrowed(buf.as_slice())
-                } else {
-                    let headers = [httparse::Header {
-                        name: "content-encoding",
-                        value: coding,
-                    }];
-                    match encoding::decode(Cow::Borrowed(buf.as_slice()), &headers) {
-                        Some(body) => body,
-                        None => return (None, None),
-                    }
+                let Some(body) = decoded(coding, buf) else {
+                    return (None, None);
                 };
                 match framing {
                     Framing::Sse => return sse_result(parse_sse_body(&body)),
@@ -406,6 +469,35 @@ impl H2Stream {
             }
         }
     }
+
+    /// The session a create call's whole 2xx JSON answer names.
+    pub(super) fn created_session(&self) -> Option<Created> {
+        if !(self.creates_session && self.is_success()) {
+            return None;
+        }
+        let Body::Buffered {
+            coding,
+            framing: Framing::Json,
+            buf,
+            too_large: false,
+        } = &self.body
+        else {
+            return None;
+        };
+        created_body(&decoded(coding, buf)?)
+    }
+}
+
+/// A buffered body with its content coding undone; None if it cannot be.
+fn decoded<'a>(coding: &[u8], buf: &'a [u8]) -> Option<Cow<'a, [u8]>> {
+    if coding.is_empty() {
+        return Some(Cow::Borrowed(buf));
+    }
+    let headers = [httparse::Header {
+        name: "content-encoding",
+        value: coding,
+    }];
+    encoding::decode(Cow::Borrowed(buf), &headers)
 }
 
 /// A streamed Responses poll carries its result only in the terminal event, so a stream that produced

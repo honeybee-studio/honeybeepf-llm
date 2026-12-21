@@ -4,7 +4,7 @@ Every recorded call gets an estimated cost in USD: its token counts times the mo
 
 ## Where prices come from
 
-- A dated **built-in price table**, matched by the model name in the response. A dated name such as `claude-sonnet-4-5@20250929` matches its model.
+- A dated **built-in price table**, matched by the model name in the response. A dated name such as `claude-sonnet-4-5@20250929` matches its model. An OpenAI fine-tuned model such as `ft:gpt-4.1-mini-2025-04-14:acme::id` gets the fine-tuning prices of its base snapshot.
 - **[Your own prices](guides/prices.md)** on top: models the table lacks, or a contract discount.
 - A model with no price is **never recorded as $0**: its tokens go to `honeybeepf_llm_unpriced_tokens_total` instead.
 

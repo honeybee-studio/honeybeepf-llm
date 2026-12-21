@@ -3,7 +3,7 @@ opentelemetry-collector:
   replicaCount: 1  
   image:
     repository: otel/opentelemetry-collector-contrib
-    tag: "0.143.0"
+    tag: "0.167.0"
   ports:
     otlp:
       enabled: true
@@ -59,9 +59,6 @@ opentelemetry-collector:
       prometheus: null
 
     processors:
-      batch:
-        timeout: 10s
-        send_batch_size: 1024
       memory_limiter:
         check_interval: 1s
         limit_mib: 409
@@ -73,8 +70,9 @@ opentelemetry-collector:
         # No namespace: the agent already names its metrics honeybeepf_*, as Prometheus stores them.
         const_labels:
           collector: otel
-        resource_to_telemetry_conversion:
-          enabled: true
+        # Every resource attribute becomes a label on each series.
+        resource_constant_labels:
+          included: ["*"]
         send_timestamps: true
         metric_expiration: 5m
       debug:
@@ -96,7 +94,8 @@ opentelemetry-collector:
         logs: null
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, batch]
+          # No batch (deprecated upstream): Prometheus scrapes the exporter, so batching would only delay samples.
+          processors: [memory_limiter]
           exporters: [prometheus]
 
   # Opt-in: let only the agent's pods send metrics and only Prometheus scrape them, on a CNI that enforces

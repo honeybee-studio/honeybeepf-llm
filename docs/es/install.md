@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 6653446cf23c -->
+<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
 
 # Instalación { #install }
 
@@ -69,6 +69,16 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 ```
 
 Para guardar más de un mes, aumente juntos `prometheus.server.retention`, `prometheus.server.retentionSize` y `prometheus.server.persistentVolume.size`, o envíe las métricas a un almacenamiento a largo plazo (Thanos, Mimir, VictoriaMetrics) con `remote_write` de Prometheus.
+
+### Actualizar el Prometheus incluido a Prometheus 3 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
+
+Los charts posteriores a 0.6.0 incluyen Prometheus 3 (chart prometheus 29) en lugar de Prometheus 2.48. `helm upgrade` conserva el volumen y los datos que contiene, y las reglas de alerta y los dashboards funcionan como antes. Compruebe primero lo siguiente:
+
+- Volver al chart 0.6.0 puede provocar pérdida de datos: Prometheus 3 escribe bloques de datos que solo Prometheus 2.55 o posterior puede leer, y el chart 0.6.0 ejecuta 2.48. Haga una instantánea del volumen antes de actualizar si es posible que revierta la actualización.
+- Los percentiles de latencia sobre una ventana que abarca la actualización pueden ser incorrectos, porque Prometheus 3 guarda la etiqueta de bucket del histograma `le="1"` como `le="1.0"`; vuelven a ser correctos una vez que la ventana ya no incluye la actualización.
+- Sus propias consultas y reglas: en Prometheus 3, `.` en una expresión regular también coincide con un salto de línea, un rango como `[5m]` ya no incluye una muestra situada exactamente en su inicio y `holt_winters` ahora es `double_exponential_smoothing`, disponible solo con `--enable-feature=promql-experimental-functions`. Consulte la [guía de migración a Prometheus 3](https://prometheus.io/docs/prometheus/latest/migration/).
+- Sus propios trabajos de recopilación: una lista en `prometheus.serverFiles."prometheus.yml".scrape_configs` ahora se añade después de los trabajos predeterminados del chart en lugar de reemplazarlos. Mueva sus trabajos al mapa `prometheus.scrapeConfigs` o establezca `prometheus.scrapeConfigs: null` para conservar solo su lista.
+- Sus propias reglas de relabeling: los trabajos para los Services anotados y para el servidor de API ahora descubren los destinos mediante EndpointSlices, así que una regla de relabeling que lee etiquetas `__meta_kubernetes_endpoint_*` o `__meta_kubernetes_endpoints_*` tiene que leer las etiquetas `__meta_kubernetes_endpointslice_*` en su lugar (por ejemplo, `__meta_kubernetes_endpointslice_port_name`). La recopilación de un destino que responde sin un encabezado `Content-Type` válido ahora falla.
 
 ## Un collector fuera del clúster { #a-collector-outside-the-cluster }
 

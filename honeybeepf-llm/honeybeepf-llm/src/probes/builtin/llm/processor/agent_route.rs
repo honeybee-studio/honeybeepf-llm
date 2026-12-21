@@ -1,8 +1,11 @@
-//! Managed Agents sessions over HTTP/1.1: the totals a session starts with in its create response, and
-//! each report on its event stream, which stays open between turns, recorded as what the totals grew by.
+//! Managed Agents sessions: the totals a session starts with in its create response, and each report on
+//! its event stream, which stays open between turns (both read over HTTP/1.1 here and over HTTP/2 from
+//! h2_route), recorded as what the totals grew by.
 
-use crate::probes::builtin::llm::agent_sessions::{Growth, Total};
-use crate::probes::builtin::llm::http::agent_session::{self, EventStream, SessionEvent, Start};
+use crate::probes::builtin::llm::agent_sessions::{Growth, Report, Total};
+use crate::probes::builtin::llm::http::agent_session::{
+    self, Created, EventStream, SessionEvent, Start,
+};
 
 use super::*;
 
@@ -111,14 +114,10 @@ impl StreamProcessor {
         }
         let mut outcome = Outcome::Pending;
         for event in events {
-            match event {
-                SessionEvent::Model(model) => background.sessions.set_model(&session, model),
-                SessionEvent::Usage(totals) => {
-                    if let Some((growth, model)) = background.sessions.report(&session, totals) {
-                        record_session(&growth, model.as_deref(), self.transport, ctx);
-                        outcome = Outcome::Recorded;
-                    }
-                }
+            if let Outcome::Recorded =
+                session_event(&session, event, background, self.transport, ctx)
+            {
+                outcome = Outcome::Recorded;
             }
         }
         Some(outcome)
@@ -126,16 +125,51 @@ impl StreamProcessor {
 
     /// The session a whole create exchange made: its first totals count in full from here on.
     pub(super) fn note_created_session(&self, background: &mut BackgroundCalls, ctx: &CallContext) {
-        let Some(created) = agent_session::created(self.request(), &self.read_buf) else {
-            return;
-        };
-        if let Some((growth, model)) =
-            background
-                .sessions
-                .created(created.id, created.model, created.totals)
-        {
-            record_session(&growth, model.as_deref(), self.transport, ctx);
+        if let Some(created) = agent_session::created(self.request(), &self.read_buf) {
+            session_created(created, background, self.transport, ctx);
         }
+    }
+}
+
+/// Hand one event-stream report to the node's session totals, recording what they grew by or a baseline.
+pub(super) fn session_event(
+    session: &str,
+    event: SessionEvent,
+    background: &mut BackgroundCalls,
+    transport: Transport,
+    ctx: &CallContext,
+) -> Outcome {
+    match event {
+        SessionEvent::Model(model) => background.sessions.set_model(session, model),
+        SessionEvent::Usage(totals) => match background.sessions.report(session, totals) {
+            Report::Grew(growth, model) => {
+                record_session(&growth, model.as_deref(), transport, ctx);
+                return Outcome::Recorded;
+            }
+            Report::Baseline(model) => crate::telemetry::record_agent_session_baseline(
+                model.as_deref(),
+                #[cfg(feature = "k8s")]
+                ctx.pod_info.as_ref(),
+            ),
+            Report::Unchanged => {}
+        },
+    }
+    Outcome::Pending
+}
+
+/// A session created on this node: what its first totals hold counts in full.
+pub(super) fn session_created(
+    created: Created,
+    background: &mut BackgroundCalls,
+    transport: Transport,
+    ctx: &CallContext,
+) {
+    if let Some((growth, model)) =
+        background
+            .sessions
+            .created(created.id, created.model, created.totals)
+    {
+        record_session(&growth, model.as_deref(), transport, ctx);
     }
 }
 
