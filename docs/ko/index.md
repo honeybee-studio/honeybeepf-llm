@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob 4a1484ac5f1b -->
+<!-- translated from docs/en/index.md, git blob c775dadabe6a -->
 
 <div class="hb-hero" markdown>
 
@@ -13,7 +13,7 @@ hide:
 
 <h1>LLM 청구서를 <em>팀별로 나눕니다.</em></h1>
 
-<p class="hb-sub">프로바이더의 청구서는 API 키, 프로젝트, 사용자 단위로 나뉠 뿐 워크로드 단위로는 나뉘지 않습니다. honeybeepf-llm은 앱을 건드리지 않고,
+<p class="hb-sub">프로바이더의 청구서는 API 키, 프로젝트, 계정 단위로 나뉘고, 모든 앱이 자기 호출에 태그를 붙이지 않는 한 워크로드 단위로는 나뉘지 않습니다. honeybeepf-llm은 앱을 건드리지 않고,
 어느 네임스페이스와 파드, 모델이 그 비용을 썼는지 추정합니다.</p>
 
 [빠른 시작 :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }

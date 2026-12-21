@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob 4a1484ac5f1b -->
+<!-- translated from docs/en/index.md, git blob c775dadabe6a -->
 
 <div class="hb-hero" markdown>
 
@@ -13,7 +13,7 @@ hide:
 
 <h1>Su factura de LLM, <em>repartida por equipo.</em></h1>
 
-<p class="hb-sub">Su proveedor divide la factura por clave de API, proyecto o usuario, no por carga de trabajo. honeybeepf-llm estima qué espacio de nombres, Pod y modelo
+<p class="hb-sub">La factura de su proveedor se divide por clave de API, proyecto o cuenta, no por carga de trabajo, salvo que cada aplicación etiquete sus propias llamadas. honeybeepf-llm estima qué espacio de nombres, Pod y modelo
 la gastaron, sin tocar sus aplicaciones.</p>
 
 [Inicio rápido :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }

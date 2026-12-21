@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-<!-- translated from docs/en/index.md, git blob 4a1484ac5f1b -->
+<!-- translated from docs/en/index.md, git blob c775dadabe6a -->
 
 <div class="hb-hero" markdown>
 
@@ -14,7 +14,7 @@ hide:
 
 <h1>LLM の請求額を、<em>チーム別に。</em></h1>
 
-<p class="hb-sub">プロバイダーの請求は API キー、プロジェクト、ユーザー単位で分かれるだけで、ワークロード単位には分かれません。honeybeepf-llm は、その金額をどの Namespace、Pod、モデルが使ったのかを、アプリに手を加えずに推定します。</p>
+<p class="hb-sub">プロバイダーの請求は API キー、プロジェクト、アカウント単位で分かれ、すべてのアプリが自分の呼び出しにタグを付けない限り、ワークロード単位には分かれません。honeybeepf-llm は、その金額をどの Namespace、Pod、モデルが使ったのかを、アプリに手を加えずに推定します。</p>
 
 [クイックスタート :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
 [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
