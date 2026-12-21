@@ -2,7 +2,7 @@
 //! HTTP/2 from h2_route), and each report on its HTTP/1.1 event stream, which stays open between turns,
 //! recorded as what the totals grew by.
 
-use crate::probes::builtin::llm::agent_sessions::{Growth, Total};
+use crate::probes::builtin::llm::agent_sessions::{Growth, Report, Total};
 use crate::probes::builtin::llm::http::agent_session::{
     self, Created, EventStream, SessionEvent, Start,
 };
@@ -116,12 +116,18 @@ impl StreamProcessor {
         for event in events {
             match event {
                 SessionEvent::Model(model) => background.sessions.set_model(&session, model),
-                SessionEvent::Usage(totals) => {
-                    if let Some((growth, model)) = background.sessions.report(&session, totals) {
+                SessionEvent::Usage(totals) => match background.sessions.report(&session, totals) {
+                    Report::Grew(growth, model) => {
                         record_session(&growth, model.as_deref(), self.transport, ctx);
                         outcome = Outcome::Recorded;
                     }
-                }
+                    Report::Baseline(model) => crate::telemetry::record_agent_session_baseline(
+                        model.as_deref(),
+                        #[cfg(feature = "k8s")]
+                        ctx.pod_info.as_ref(),
+                    ),
+                    Report::Unchanged => {}
+                },
             }
         }
         Some(outcome)

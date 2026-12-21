@@ -140,6 +140,16 @@ impl Session {
     }
 }
 
+/// What one report of a session's running totals adds.
+#[derive(Debug, PartialEq)]
+pub enum Report {
+    /// The first report of a session not seen created here: kept as its baseline, nothing counted.
+    Baseline(Option<Box<str>>),
+    /// What the totals grew by, and the agent's model if seen.
+    Grew(Growth, Option<Box<str>>),
+    Unchanged,
+}
+
 /// Session totals by session id, for every connection and process on the node.
 #[derive(Default)]
 pub struct AgentSessions {
@@ -164,8 +174,17 @@ impl AgentSessions {
 
     /// A report of a session's running totals; the first one for a session not seen created here is
     /// only a baseline, so usage from before the node saw the session is never counted.
-    pub fn report(&mut self, id: &str, totals: Totals) -> Option<(Growth, Option<Box<str>>)> {
-        Self::grown(self.entry(id.into()), totals)
+    pub fn report(&mut self, id: &str, totals: Totals) -> Report {
+        let new = !self.sessions.contains_key(id);
+        let session = self.entry(id.into());
+        if new {
+            session.advance(totals);
+            return Report::Baseline(session.model.clone());
+        }
+        match Self::grown(session, totals) {
+            Some((growth, model)) => Report::Grew(growth, model),
+            None => Report::Unchanged,
+        }
     }
 
     /// The agent's model, from a `session.updated` event.
@@ -204,6 +223,15 @@ impl AgentSessions {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    impl Report {
+        pub(crate) fn grew(self) -> (Growth, Option<Box<str>>) {
+            match self {
+                Report::Grew(growth, model) => (growth, model),
+                other => panic!("expected growth, got {other:?}"),
+            }
+        }
+    }
 
     fn totals(input: u64, active_seconds: f64, cents: u64) -> Totals {
         Totals::from_usage(&json!({
@@ -246,22 +274,26 @@ mod tests {
         for (input, seconds, cents) in [(1000, 120.0, 10), (3000, 300.0, 25), (3000, 420.0, 31)] {
             let (growth, model) = sessions
                 .report("sesn_1", totals(input, seconds, cents))
-                .expect("grew");
+                .grew();
             assert_eq!(model.as_deref(), Some("claude-opus-5-5"));
             active += growth.active_seconds();
         }
         assert_eq!(active, 420.0);
         // The same report again, from a second stream of the session: nothing more.
-        assert_eq!(sessions.report("sesn_1", totals(3000, 420.0, 31)), None);
+        assert_eq!(
+            sessions.report("sesn_1", totals(3000, 420.0, 31)),
+            Report::Unchanged
+        );
     }
 
     #[test]
     fn a_session_first_seen_midway_starts_from_a_baseline() {
         let mut sessions = AgentSessions::default();
-        assert_eq!(sessions.report("sesn_2", totals(5000, 600.0, 90)), None);
-        let (growth, model) = sessions
-            .report("sesn_2", totals(5200, 660.0, 95))
-            .expect("grew");
+        assert_eq!(
+            sessions.report("sesn_2", totals(5000, 600.0, 90)),
+            Report::Baseline(None)
+        );
+        let (growth, model) = sessions.report("sesn_2", totals(5200, 660.0, 95)).grew();
         assert_eq!(model, None);
         assert_eq!(
             (
@@ -281,17 +313,38 @@ mod tests {
         let mut sessions = AgentSessions::default();
         sessions.created("sesn_3".into(), None, Totals::default());
         sessions.report("sesn_3", untracked);
-        let (growth, _) = sessions
-            .report("sesn_3", totals(100, 1.0, 40))
-            .expect("grew");
+        let (growth, _) = sessions.report("sesn_3", totals(100, 1.0, 40)).grew();
         assert_eq!(growth.list_cost_usd(), 0.4);
 
         sessions.report("sesn_4", untracked);
-        assert_eq!(sessions.report("sesn_4", totals(100, 1.0, 40)), None);
-        let (growth, _) = sessions
-            .report("sesn_4", totals(100, 1.0, 45))
-            .expect("grew");
+        assert_eq!(
+            sessions.report("sesn_4", totals(100, 1.0, 40)),
+            Report::Unchanged
+        );
+        let (growth, _) = sessions.report("sesn_4", totals(100, 1.0, 45)).grew();
         assert_eq!(growth.list_cost_usd(), 0.05);
+    }
+
+    #[test]
+    fn a_baseline_is_reported_once_per_session_start_not_seen_created() {
+        let mut sessions = AgentSessions::default();
+        let mut baselines = 0;
+        let mut report = |sessions: &mut AgentSessions, id: &str, input: u64| {
+            if let Report::Baseline(_) = sessions.report(id, totals(input, 1.0, 1)) {
+                baselines += 1;
+            }
+        };
+        sessions.created("sesn_made".into(), None, Totals::default());
+        report(&mut sessions, "sesn_made", 100);
+        report(&mut sessions, "sesn_seen", 100);
+        report(&mut sessions, "sesn_seen", 200);
+        report(&mut sessions, "sesn_seen", 200);
+        // Pushed out by newer sessions, the next report starts it from a baseline again.
+        for i in 0..MAX_SESSIONS {
+            sessions.created(format!("sesn_{i}").into(), None, Totals::default());
+        }
+        report(&mut sessions, "sesn_seen", 300);
+        assert_eq!(baselines, 2);
     }
 
     #[test]
