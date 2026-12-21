@@ -343,8 +343,7 @@ jobs:
       - name: Subcharts match their pinned sha256
         run: |
           bash ci/test-check-subcharts.sh
-          helm dependency build charts/honeybeepf-llm-otel-collector
-          helm dependency build charts/honeybeepf-llm-prometheus
+          bash ci/fetch-subcharts.sh
           bash ci/check-subcharts.sh
 
       - name: Test that the chart passes its ConfigMap keys by name

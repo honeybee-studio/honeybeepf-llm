@@ -218,10 +218,7 @@ jobs:
           grep -q "^  digest: \"$DIGEST\"" "$values"
 
       - name: Download subcharts
-        run: |
-          for chart in $CHARTS; do
-            helm dependency build "charts/$chart"
-          done
+        run: bash ci/fetch-subcharts.sh
 
       # The chart job signs whatever this job packages, so an upstream archive swapped under the same version
       # must stop the release here.
