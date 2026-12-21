@@ -207,7 +207,7 @@ impl H2Stream {
             return 0;
         };
         let before = events.partial_len() as isize;
-        if !events.lost_bytes() {
+        if !events.lost_bytes(&mut |e| self.session_events.push(e)) {
             self.body = Body::dropped();
         }
         -before

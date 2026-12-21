@@ -113,6 +113,7 @@ pub struct HoneyBeeMetrics {
     pub llm_agent_session_active_seconds_total: Counter<f64>,
     pub llm_agent_session_tool_requests_total: Counter<u64>,
     pub llm_agent_session_baselines_total: Counter<u64>,
+    pub llm_agent_session_reports_dropped_total: Counter<u64>,
     /// Swapped whole when the user price file changes, so a call never waits on a reload. Shared by
     /// every provider generation, so a reload reaches the current one.
     prices: Arc<ArcSwapOption<Prices>>,
@@ -279,6 +280,12 @@ impl HoneyBeeMetrics {
                     "Claude Managed Agents sessions whose first report seen was kept as a baseline, not counted",
                 )
                 .build(),
+            llm_agent_session_reports_dropped_total: meter
+                .u64_counter("honeybeepf_llm_agent_session_reports_dropped_total")
+                .with_description(
+                    "Lines of Claude Managed Agents session event streams dropped unread, by reason",
+                )
+                .build(),
             prices,
             budget: rotate::SeriesBudget::default(),
         }
@@ -311,6 +318,9 @@ impl HoneyBeeMetrics {
             "llm_unpriced_tokens_total" => &self.llm_unpriced_tokens_total,
             "llm_agent_session_tool_requests_total" => &self.llm_agent_session_tool_requests_total,
             "llm_agent_session_baselines_total" => &self.llm_agent_session_baselines_total,
+            "llm_agent_session_reports_dropped_total" => {
+                &self.llm_agent_session_reports_dropped_total
+            }
             _ => return None,
         })
     }
@@ -571,6 +581,16 @@ impl HoneyBeeMetrics {
         self.budget
             .note("llm_agent_session_baselines_total", attrs, 1u64.into());
         self.llm_agent_session_baselines_total.add(1, attrs);
+    }
+
+    fn record_agent_session_dropped(&self, reason: &'static str, mut attrs: Vec<KeyValue>) {
+        attrs.push(KeyValue::new("reason", reason));
+        self.budget.note(
+            "llm_agent_session_reports_dropped_total",
+            &attrs,
+            1u64.into(),
+        );
+        self.llm_agent_session_reports_dropped_total.add(1, &attrs);
     }
 
     fn record_unparsed(&self, reason: &'static str, mut attrs: Vec<KeyValue>) {
@@ -941,6 +961,23 @@ pub fn record_agent_session_baseline(
         pod_info,
     );
     m.record_agent_session_baseline(&attrs);
+}
+
+/// Count a line a Claude Managed Agents session event stream dropped unread, by `reason`.
+pub fn record_agent_session_dropped(
+    model: Option<&str>,
+    reason: &'static str,
+    #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
+) {
+    let Some(m) = metrics() else {
+        return;
+    };
+    let attrs = session_attrs(
+        model.unwrap_or("unknown"),
+        #[cfg(feature = "k8s")]
+        pod_info,
+    );
+    m.record_agent_session_dropped(reason, attrs);
 }
 
 /// The labels of the per-session metrics: the agent's model and the pod.

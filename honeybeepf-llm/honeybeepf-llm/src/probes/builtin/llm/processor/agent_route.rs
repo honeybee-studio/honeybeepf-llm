@@ -38,9 +38,9 @@ impl AgentStream {
         on_event: &mut impl FnMut(SessionEvent),
     ) -> bool {
         if let Some(events) = &mut self.events {
-            return (!lost_before || events.lost_bytes())
+            return (!lost_before || events.lost_bytes(on_event))
                 && events.feed(data, on_event)
-                && (!lost_after || events.lost_bytes());
+                && (!lost_after || events.lost_bytes(on_event));
         }
         if lost_before {
             return false;
@@ -51,7 +51,7 @@ impl AgentStream {
             Start::Done => false,
             Start::Events(mut events) => {
                 self.head = Vec::new();
-                let more = !lost_after || events.lost_bytes();
+                let more = !lost_after || events.lost_bytes(on_event);
                 self.events = Some(events);
                 more
             }
@@ -153,6 +153,12 @@ pub(super) fn session_event(
             ),
             Report::Unchanged => {}
         },
+        SessionEvent::Dropped(reason) => crate::telemetry::record_agent_session_dropped(
+            background.sessions.model(session),
+            reason.as_str(),
+            #[cfg(feature = "k8s")]
+            ctx.pod_info.as_ref(),
+        ),
     }
     Outcome::Pending
 }

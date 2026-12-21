@@ -361,6 +361,7 @@ fn every_metric_is_named_as_prometheus_stores_it() -> Result<()> {
         &m.llm_unpriced_tokens_total,
         &m.llm_agent_session_tool_requests_total,
         &m.llm_agent_session_baselines_total,
+        &m.llm_agent_session_reports_dropped_total,
     ] {
         counter.add(1, &[]);
     }
@@ -389,6 +390,7 @@ fn every_metric_is_named_as_prometheus_stores_it() -> Result<()> {
         "honeybeepf_active_probes",
         "honeybeepf_llm_agent_session_active_seconds_total",
         "honeybeepf_llm_agent_session_baselines_total",
+        "honeybeepf_llm_agent_session_reports_dropped_total",
         "honeybeepf_llm_agent_session_tool_requests_total",
         "honeybeepf_llm_cache_read_tokens_total",
         "honeybeepf_llm_cache_savings_ceiling_usd_total",
@@ -1473,6 +1475,7 @@ fn every_unit_is_already_a_word_of_its_metric_name() -> Result<()> {
         &m.llm_unpriced_tokens_total,
         &m.llm_agent_session_tool_requests_total,
         &m.llm_agent_session_baselines_total,
+        &m.llm_agent_session_reports_dropped_total,
     ] {
         counter.add(1, &[]);
     }
@@ -1484,7 +1487,7 @@ fn every_unit_is_already_a_word_of_its_metric_name() -> Result<()> {
     let mut rm = ResourceMetrics::default();
     reader.collect(&mut rm)?;
     let metrics: Vec<_> = rm.scope_metrics().flat_map(|s| s.metrics()).collect();
-    assert_eq!(metrics.len(), 16);
+    assert_eq!(metrics.len(), 17);
     for metric in metrics {
         let unit = match metric.unit() {
             "s" => "seconds",

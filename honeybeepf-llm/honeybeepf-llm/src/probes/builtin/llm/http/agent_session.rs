@@ -25,6 +25,29 @@ pub enum SessionEvent {
     Usage(Totals),
     /// `session.updated` with the agent's model.
     Model(Box<str>),
+    /// A line dropped unread; whether it was a report cannot be known.
+    Dropped(Dropped),
+}
+
+/// Why an event-stream line was dropped unread.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Dropped {
+    /// Bytes were lost in it or just before it.
+    Gap,
+    /// It passed MAX_LINE.
+    LineTooLong,
+    /// A coded stream cannot go on past lost bytes; counted once for the rest of the stream.
+    StreamStopped,
+}
+
+impl Dropped {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gap => "gap",
+            Self::LineTooLong => "line_too_long",
+            Self::StreamStopped => "stream_stopped",
+        }
+    }
 }
 
 /// The session event an SSE line carries, if it is one the totals need.
@@ -238,7 +261,13 @@ impl EventStream {
 
     /// Bytes were lost: the framing cannot be followed past the gap, so later bytes are read as raw lines,
     /// where a chunk-size line is skipped like any line that is not an event. A coded body stops here.
-    pub fn lost_bytes(&mut self) -> bool {
+    pub fn lost_bytes(&mut self, on_event: &mut impl FnMut(SessionEvent)) -> bool {
+        // A line already being skipped was counted when the skip began.
+        if self.decoder.is_some() {
+            on_event(SessionEvent::Dropped(Dropped::StreamStopped));
+        } else if !self.skipping {
+            on_event(SessionEvent::Dropped(Dropped::Gap));
+        }
         self.walk = None;
         self.line.clear();
         self.skipping = true;
@@ -254,10 +283,14 @@ fn split_lines(
     on_event: &mut impl FnMut(SessionEvent),
 ) {
     while let Some(end) = bytes.iter().position(|&b| b == b'\n') {
-        if !*skipping && line.len() + end <= MAX_LINE {
-            line.extend_from_slice(&bytes[..end]);
-            if let Some(event) = stream_event(line.trim_ascii()) {
-                on_event(event);
+        if !*skipping {
+            if line.len() + end <= MAX_LINE {
+                line.extend_from_slice(&bytes[..end]);
+                if let Some(event) = stream_event(line.trim_ascii()) {
+                    on_event(event);
+                }
+            } else {
+                on_event(SessionEvent::Dropped(Dropped::LineTooLong));
             }
         }
         line.clear();
@@ -270,6 +303,7 @@ fn split_lines(
     if line.len() + bytes.len() > MAX_LINE {
         line.clear();
         *skipping = true;
+        on_event(SessionEvent::Dropped(Dropped::LineTooLong));
     } else {
         line.extend_from_slice(bytes);
     }

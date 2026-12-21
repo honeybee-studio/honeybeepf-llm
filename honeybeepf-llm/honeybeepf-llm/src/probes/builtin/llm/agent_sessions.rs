@@ -194,6 +194,11 @@ impl AgentSessions {
         }
     }
 
+    /// The agent's model of a session, if seen.
+    pub fn model(&self, id: &str) -> Option<&str> {
+        self.sessions.get(id)?.model.as_deref()
+    }
+
     fn grown(session: &mut Session, totals: Totals) -> Option<(Growth, Option<Box<str>>)> {
         let growth = session.advance(totals);
         (growth != Growth::default()).then(|| (growth, session.model.clone()))

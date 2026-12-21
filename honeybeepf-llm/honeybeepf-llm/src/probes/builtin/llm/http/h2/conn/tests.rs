@@ -3,6 +3,7 @@
 use super::super::super::set_detect_by_shape;
 use super::*;
 use crate::probes::builtin::llm::agent_sessions::Totals;
+use crate::probes::builtin::llm::http::agent_session::Dropped;
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
 const JSON: &[u8] =
@@ -1019,7 +1020,8 @@ fn a_session_stream_survives_gaps_and_idle_and_is_never_a_call() {
         assert!(conn.has_session_stream() && conn.open_streams() == 0);
         conn.feed(dir, end, H2Gap::None, &mut on);
         let model = SessionEvent::Model("claude-opus-5-5".into());
-        assert_eq!(events, [model, usage(100), usage(300)], "{dir:?}");
+        let gap = SessionEvent::Dropped(Dropped::Gap);
+        assert_eq!(events, [model, usage(100), gap, usage(300)], "{dir:?}");
         assert_eq!((conn.streams.len(), conn.buffered, other), (0, 0, 0));
     }
 }
