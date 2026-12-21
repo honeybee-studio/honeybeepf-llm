@@ -2088,6 +2088,30 @@ fn h2_a_stored_response_get_we_never_queued_is_not_recorded() {
     assert!(unparsed(&out).is_empty(), "{out:?}");
 }
 
+/// Over HTTP/2 a session stream records a report's growth and keeps its connection long-lived.
+#[test]
+fn h2_managed_agents_event_stream_records_each_report_as_growth() {
+    use LlmDirection::{Read, Write};
+    let (mut bg, mut p) = (BackgroundCalls::default(), StreamProcessor::new());
+    let path = b"/v1/sessions/s1/events/stream";
+    let get = h2_req(b"GET", b"api.anthropic.com", path, 1);
+    let mut head = h2_lit(b":status", b"200");
+    head.extend(h2_lit(b"content-type", b"text/event-stream"));
+    let mut send =
+        |p: &mut StreamProcessor, dir, bytes: &[u8]| send_with(p, &mut bg, dir, bytes, None);
+    send(&mut p, Write, honeybeepf_llm_core::h2::frame::PREFACE);
+    send(&mut p, Write, &get);
+    send(&mut p, Read, &h2_frame(1, 0x4, 1, &head));
+    // Not created on this node, so the first report is only the baseline.
+    for (n, want) in [(500, Outcome::Pending), (800, Outcome::Recorded)] {
+        let event =
+            format!("data: {{\"type\":\"session.usage\",\"usage\":{{\"input_tokens\":{n}}}}}\n\n");
+        let data = h2_frame(0, 0, 1, event.as_bytes());
+        assert_eq!(send(&mut p, Read, &data), [want]);
+    }
+    assert!(p.is_long_lived());
+}
+
 #[test]
 fn response_without_model_takes_the_request_model() {
     let body = r#"{"model":"gemini-decision-1","input":"Is this a refund request?"}"#;
