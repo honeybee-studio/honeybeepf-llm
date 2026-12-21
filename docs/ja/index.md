@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
+<!-- translated from docs/en/index.md, git blob 4a1484ac5f1b -->
 
 <div class="hb-hero" markdown>
 
@@ -14,7 +14,7 @@ hide:
 
 <h1>LLM の請求額を、<em>チーム別に。</em></h1>
 
-<p class="hb-sub">プロバイダーから届くのは合計額だけです。honeybeepf-llm は、その金額をどの Namespace、Pod、モデルが使ったのかを、アプリに手を加えずに示します。</p>
+<p class="hb-sub">プロバイダーの請求は API キー、プロジェクト、ユーザー単位で分かれるだけで、ワークロード単位には分かれません。honeybeepf-llm は、その金額をどの Namespace、Pod、モデルが使ったのかを、アプリに手を加えずに推定します。</p>
 
 [クイックスタート :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
 [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
@@ -119,7 +119,7 @@ Namespace、Pod、モデルごとのトークン数と金額を Prometheus で�
 |---|---|---|---|
 | アプリの変更 | 新しいベース URL | コードの追加と再デプロイ | なし |
 | リクエスト経路上にあるか | はい | プロセス内 | いいえ: バッファーのコピーを読む |
-| 見える呼び出し | 経由した呼び出しのみ | 計装したコードのみ | ノード上のすべての Pod |
+| 見える呼び出し | 経由した呼び出しのみ | 計装したコードのみ | ノード上のすべての Pod ([対応する TLS スタック](providers.md#runtimes)を使う場合) |
 | API キー | ゲートウェイを通過する | アプリのプロセス内 | ログに記録しない (パス、モデル、トークン数のみ) |
 
 </div>

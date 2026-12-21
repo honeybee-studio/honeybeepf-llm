@@ -56,7 +56,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 |---|---|---|---|
 | App change | new base URL | add code, redeploy | none |
 | In the request path | yes | in-process | no — reads buffer copies |
-| Calls it sees | only those routed through it | only instrumented code | every pod on the node |
+| Calls it sees | only those routed through it | only instrumented code | every pod on the node, on a [supported TLS stack](https://honeybee-studio.github.io/honeybeepf-llm/providers/#runtimes) |
 | API keys | pass through it | in the app process | never logged (path, model, tokens only) |
 
 ## What it sees

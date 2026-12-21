@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob f70679b9dd0d -->
+<!-- translated from docs/en/faq.md, git blob be867449d9c4 -->
 
 # 常见问题 { #faq }
 
@@ -11,23 +11,43 @@
 
 ## 它会进入请求路径或拖慢调用吗？ { #does-it-sit-in-the-request-path-or-slow-my-calls-down }
 
-不会。agent 在节点上读取 TLS 缓冲区的副本；请求与以前完全一样发往服务商，没有任何环节等待 agent。它占用的 CPU 和内存，以及在负载下对吞吐量的影响，见[开销基准测试](benchmark.md)中的测量结果。
+不会。agent 在节点上读取 TLS 缓冲区的副本；请求与以前完全一样发往服务商，没有任何环节等待 agent。不过探针本身会在每次 TLS 读写时运行在发起调用的线程中，给该线程增加少量 CPU 开销。这部分开销、agent 自身占用的 CPU 和内存，以及在负载下对吞吐量的影响，见[开销基准测试](benchmark.md)中的测量结果；它支持的内核见[节点需要满足什么条件？](#what-does-it-need-on-the-nodes)
 
 ## 它会读取我的提示词和 API 密钥吗？ { #does-it-read-my-prompts-and-api-keys }
 
 探针会把每次调用解密后的字节复制到节点上 agent 的内存中，任何读取 TLS 的工具都必须这样做。agent 从中解析出用量字段后即将其丢弃：提示词、响应、请求头和 API 密钥绝不会被导出，也不会写入日志。[安全评审](security-review.md#3-data-handling)逐个字段说明了哪些内容会被导出和记录。
 
+## 在每个节点上读取明文的 agent 有风险吗？ { #is-an-agent-that-reads-plaintext-on-every-node-a-risk }
+
+这是一个信任决定，和任何节点级监控或安全 agent 一样：凭它的权限，它可以读取所在节点上任何进程的内存。它用这些权限做的事很有限：只导出指标，不在日志中记录任何正文、请求头或密钥，也不打开任何监听端口。它的镜像、chart 和发布的二进制文件都用 keyless cosign 签名，镜像还附带 SBOM 和构建来源证明（provenance），因此你可以核验自己运行的内容（[校验](verify.md)）。[安全评审](security-review.md)列出了每个钩子、每项权限和已知缺口。
+
 ## 数据有多准确？ { #how-accurate-are-the-numbers }
 
-token 数取自服务商自己的统计：agent 读取每个响应的用量字段，包括缓存 token 和推理 token。成本是估算值：这些 token 乘以带日期的价格表，你可以用合同价格覆盖它（[成本与价格](cost.md)）。agent 看到但无法解析的调用会连同原因一起计数，而不是被静默丢弃。
+token 数取自服务商自己的统计：agent 读取每个响应的用量字段，包括缓存 token 和推理 token，每次改动都会用录制的服务商响应进行检查（[准确性检查](accuracy.md)）。成本是估算值：这些 token 乘以带日期的价格表，你可以用合同价格覆盖它（[成本与价格](cost.md)）。如果没有填入你自己的价格，它就是扣除赠金和折扣之前的标价，因此并不等于账单金额：[与账单对比](cost.md#comparing-with-your-bill)说明了应当拿它和什么比较，而与真实账单数据的核对仍在进行中（[#94](https://github.com/honeybee-studio/honeybeepf-llm/issues/94)）。agent 看到但无法解析的调用会连同原因一起计数，而不是被静默丢弃。
 
 ## 它支持哪些服务商、语言和协议？ { #which-providers-languages-and-protocols-does-it-cover }
 
 OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta 以及许多兼容 OpenAI 的 API；支持 Python、Node.js、Go、curl 以及其他任何使用 OpenSSL 或 GnuTLS 的程序；支持 HTTP/1.1 和 HTTP/2（包括流式传输），以及基于 WebSocket 的 OpenAI Realtime、Responses 和 Gemini Live。暂不支持：Java、NSS、1.20 之前的 Go、其他 WebSocket API 和 HTTP/3；rustls 以及程序内置的 BoringSSL 或 aws-lc（Claude Code、Codex）仅能通过实验性的[内置 TLS 探针](guides/built-in-tls.md)观测。完整矩阵见[支持范围](providers.md)，[一个指标](guides/coverage.md)会列出集群中未被观测到的工作负载。
 
+## 它看不到什么？ { #what-does-it-not-see }
+
+凡是不在装有 agent 的节点上运行的，都看不到：用同一密钥从笔记本电脑、集群外的 CI runner 或其他集群发出的调用，以及在厂商服务器上运行的托管式编码 agent。Claude Managed Agents 会话在 Anthropic 一侧执行模型调用；只有当会话的用量合计到达节点上的某个 Pod 时，也就是出现在创建会话的响应和会话事件流中时，agent 才会记录它们（[Managed Agents 会话](metrics.md#managed-agents-sessions)）。在节点内部，使用尚未探测的 TLS 栈的程序也看不到（见上一条），[一个指标](guides/coverage.md)会列出这些工作负载。
+
 ## 我们已经在运行 LiteLLM 之类的 LLM 网关，还需要这个吗？ { #we-already-run-an-llm-gateway-such-as-litellm-do-we-need-this }
 
-网关只能看到经它路由的调用；agent 能看到从节点发出的每一次调用，包括绕过网关的调用，并指出每次调用来自哪个 Pod，且无需修改应用。如果开启了[按形态检测](guides/detect-by-shape.md)，集群内的网关会被记录两次（应用到网关、网关到服务商）；该页面说明了如何只计一次。
+对于调用路径上要做的事，网关是更合适的工具：拒绝超出预算的调用、路由与故障转移、缓存，以及保管服务商密钥，让应用根本接触不到密钥。agent 只在调用路径之外做记录，因此无法阻止调用；但它也能看到绕过网关的调用，例如直接用 SDK 发出的调用和编码 agent 的调用，并在无需修改应用的情况下为每次调用标注发起它的 Pod。两者可以配合使用：把集群内的网关以 `gateway: true` 登记为[服务商](guides/custom-providers.md)后，应用发往网关的调用会记在应用的 Pod 下并带上 `hop="gateway"`，汇总时会排除这部分，使每次调用只计一次（[经过网关的调用](cost.md#calls-through-a-gateway)）。
+
+## 为什么不直接用服务商的用量仪表盘？ { #why-not-use-the-providers-usage-dashboards }
+
+它们按项目、工作区、API 密钥或用户拆分支出，也就是按发起调用的身份，而不是按工作负载。当多个服务共用一个密钥，或 CI 中的 agent 都以同一个服务账号运行时，它们无法说明是哪个命名空间或 Pod 花的钱。agent 会为每次调用标注其命名空间、Pod 和所属工作负载；用来核对的账单仍然是服务商自己的数据。
+
+## 它能阻止失控的支出吗？ { #can-it-stop-runaway-spend }
+
+单靠它不能：它不在调用路径上，所以只能记录调用，无法拒绝调用。chart 附带了基于每个命名空间每日 USD 预算的 Prometheus 告警规则：`LLMSpendPaceOverBudget` 在预算尚有剩余时就会触发，`LLMSpendSpike` 在某一小时的花费达到昨天同一小时的数倍时触发（[告警](alerts.md)）。把这些告警接入你的 Alertmanager；要拒绝调用，请使用服务商的支出上限或网关。
+
+## 应该用 token 数给团队排名吗？ { #should-we-use-token-counts-to-rank-teams }
+
+我们不建议这样做。agent 是为成本分摊而设计的：看清是哪个命名空间、工作负载和模型在花钱，用于成本展示（showback）、预算，以及发现浪费，例如没有命中的提示词缓存。它按 Pod 和工作负载而不是按人来标注调用，而且 token 用量几乎反映不了工作的价值：按 token 排名等于奖励多花钱。
 
 ## 节点需要满足什么条件？ { #what-does-it-need-on-the-nodes }
 

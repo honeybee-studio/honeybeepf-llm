@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
+<!-- translated from docs/en/index.md, git blob 4a1484ac5f1b -->
 
 <div class="hb-hero" markdown>
 
@@ -13,7 +13,7 @@ hide:
 
 <h1>Sua conta de LLM, <em>dividida por equipe.</em></h1>
 
-<p class="hb-sub">Seu provedor manda só o valor total. O honeybeepf-llm mostra qual namespace, Pod e modelo gastou esse
+<p class="hb-sub">Seu provedor divide a fatura por chave de API, projeto ou usuário, não por workload. O honeybeepf-llm estima qual namespace, Pod e modelo gastou esse
 valor, sem mexer nas suas aplicações.</p>
 
 [Início rápido :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
@@ -118,7 +118,7 @@ Tokens e dólares por namespace, Pod e modelo no Prometheus, com um [dashboard d
 |---|---|---|---|
 | Mudança na aplicação | nova URL base | adicionar código, refazer o deploy | nenhuma |
 | No caminho da requisição | sim | no mesmo processo | não: lê cópias dos buffers |
-| Chamadas que ele vê | só as roteadas por ele | só o código instrumentado | todos os Pods do nó |
+| Chamadas que ele vê | só as roteadas por ele | só o código instrumentado | todos os Pods do nó, com uma [pilha TLS suportada](providers.md#runtimes) |
 | Chaves de API | passam por ele | no processo da aplicação | nunca vão para o log (só caminho, modelo e tokens) |
 
 </div>
