@@ -38,9 +38,9 @@ impl AgentStream {
         on_event: &mut impl FnMut(SessionEvent),
     ) -> bool {
         if let Some(events) = &mut self.events {
-            return (!lost_before || events.lost_bytes())
+            return (!lost_before || events.lost_bytes(on_event))
                 && events.feed(data, on_event)
-                && (!lost_after || events.lost_bytes());
+                && (!lost_after || events.lost_bytes(on_event));
         }
         if lost_before {
             return false;
@@ -51,7 +51,7 @@ impl AgentStream {
             Start::Done => false,
             Start::Events(mut events) => {
                 self.head = Vec::new();
-                let more = !lost_after || events.lost_bytes();
+                let more = !lost_after || events.lost_bytes(on_event);
                 self.events = Some(events);
                 more
             }
@@ -99,15 +99,14 @@ impl StreamProcessor {
             Transport::Plain => plain_capture_limit(direction),
         };
         let lost_before = offset != self.frag_next;
-        self.frag_next = if end as usize >= (len as usize).min(limit) {
-            0
-        } else {
-            end
-        };
+        let last = end as usize >= (len as usize).min(limit);
+        self.frag_next = if last { 0 } else { end };
         self.frag_dir = direction;
 
+        // A truncated call loses only what follows its last captured fragment.
+        let lost_after = truncated && last;
         let mut events = Vec::new();
-        let more = stream.feed(data, lost_before, truncated, &mut |e| events.push(e));
+        let more = stream.feed(data, lost_before, lost_after, &mut |e| events.push(e));
         let session = stream.session.clone();
         if !more {
             self.state = ProcessorState::Finished;
@@ -153,6 +152,12 @@ pub(super) fn session_event(
             ),
             Report::Unchanged => {}
         },
+        SessionEvent::Dropped(reason) => crate::telemetry::record_agent_session_dropped(
+            background.sessions.model(session),
+            reason.as_str(),
+            #[cfg(feature = "k8s")]
+            ctx.pod_info.as_ref(),
+        ),
     }
     Outcome::Pending
 }

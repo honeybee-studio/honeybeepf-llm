@@ -171,6 +171,13 @@ impl H2Conn {
         if !request && gap != H2Gap::None {
             for s in streams.values_mut() {
                 *buffered = buffered.saturating_add_signed(s.lost_bytes());
+                let events = s.take_session_events();
+                if let Some(session) = s.session() {
+                    for event in events {
+                        let session = session.into();
+                        on(H2Event::Session { session, event });
+                    }
+                }
             }
         }
         reader.read(data, |frame| {
