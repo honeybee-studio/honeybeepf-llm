@@ -339,6 +339,14 @@ jobs:
       - name: Test alert rules
         run: bash ci/test-alerts.sh
 
+      # The same check the release runs before signing, so a subchart bump without its new sha256 fails here first.
+      - name: Subcharts match their pinned sha256
+        run: |
+          bash ci/test-check-subcharts.sh
+          helm dependency build charts/honeybeepf-llm-otel-collector
+          helm dependency build charts/honeybeepf-llm-prometheus
+          bash ci/check-subcharts.sh
+
       - name: Test that the chart passes its ConfigMap keys by name
         run: bash ci/test-chart-env.sh
 
