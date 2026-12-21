@@ -63,15 +63,15 @@ The tools count tokens in three ways, which cost in different places: an **agent
 | AgentSight v1.0.36 | agent | 1.462 | 201 MB | 2.18 → 2.05 | 100% · 0.01% |
 | Bifrost v2.9.2 | gateway | 1.774 | 621 MB | 1.83 → 3.17 | 100% · 100% |
 | Agent Router v1.3.0 (formerly Envoy AI Gateway) | gateway | 1.546 | 296 MB | 2.22 → 7.85 | 100% · 100% |
-| LiteLLM 1.114.2, Prometheus callback off | gateway | 14.82 | 3,003 MB | 2.40 → 23.70 | none (no metrics) |
-| LiteLLM 1.114.2, Prometheus callback on | gateway | 16.09 | 3,045 MB | 1.97 → 25.39 | 100% · 100% |
+| LiteLLM 1.114.2, Prometheus callback off | gateway | 14.82 | 3,003 MB | 2.40 → 23.70 (fell behind in 2 of 5 rounds) | none (no metrics) |
+| LiteLLM 1.114.2, Prometheus callback on | gateway | 16.09 | 3,045 MB | 1.97 → 25.39 (fell behind in 1 of 5 rounds) | 100% · 100% |
 | OpenTelemetry openai-v2 2.4b0 | library | 0.307 | 10 MB per app process | 7.49 → 9.48 | 100% · 100% |
 | OpenLIT 1.45.0 | library | 0.900 | 56 MB per app process | 8.27 → 12.09 | 100% · 100% |
 | OpenLLMetry 0.64.1 | library | 1.906 | 28 MB per app process | 6.73 → 10.48 | 100% · 100% |
 
 - Every row is what counting adds, and nothing the app spends anyway: for an agent or a gateway, its own processes (CPU, and PSS of all of them); for a library, the app's CPU and each app process's maximum RSS with the library on, minus the same with it off. With many app processes on a node, a library's memory adds up per process.
 - OBI and Beyla came up in one of two states on each start; their rows give the median of each (see Agents on the node).
-- The library rows on their own: the app's CPU with the `openai` SDK alone was 2.702, 2.755 and 2.402 s per 1,000 calls (openai-v2, OpenLIT, OpenLLMetry), and 3.010, 3.654 and 4.307 s with the library on; max RSS per app process went from 82, 100 and 82 MB to 93, 155 and 111 MB. Their p99 moves more between runs than the library adds.
+- The library rows on their own: the app's CPU with the `openai` SDK alone was 2.702, 2.755 and 2.402 s per 1,000 calls (openai-v2, OpenLIT, OpenLLMetry), and 3.010, 3.654 and 4.307 s with the library on; max RSS per app process went from 82, 100 and 82 MB to 92, 155 and 111 MB. Their p99 moves more between runs than the library adds.
 - Each row is its own run, so the p99 without the tool differs between rows (1.4 to 2.4 ms for the same load in the agent and gateway rows; the SDK's own client is slower): compare a row's two values, not one row's with another's.
 - A gateway does more than count: keys, routing, retries, budgets and caching. A library also builds traces. The agents only record.
 
@@ -89,8 +89,7 @@ All of them read TLS with eBPF uprobes on the shared `libssl`; the agent runs as
 | `max` p99 ms, without → with | 0.83 → 0.99 | 0.82 → 2.72 | 0.83 → 2.68 | 0.83 → 2.79 | 0.82 → 0.90 |
 | Start, 1,000 idle processes | 0.17 s | 4.04 s | 4.07 s | 4.03 s | 0.26 s |
 
-- **Two states.** The script starts the agent afresh for every case and round. Each OBI or Beyla start came up in one of two states, told apart by the size of its BPF maps (181 or 323 MB for OBI, 209 or 334 MB for Beyla); the larger used 1.8 to 2.6 times the CPU in `llm` and `non-llm` and, in the `max` rounds where it came up, recorded 76 to 78% of the tokens. Which state a start lands in did not follow a pattern, and why there are two was not examined. The two OBI versions match state for state; between them OBI changed no eBPF code ([v1.0.0...v1.0.1](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/compare/v1.0.0...v1.0.1)). `max` calls/s and p99 are medians over all five rounds, whichever state.
-
+- **Two states.** The script starts the agent afresh for every case and round. Each OBI or Beyla start came up in one of two states, told apart by the size of its BPF maps (181 or 323 MB for OBI, 209 or 334 MB for Beyla); the larger used 1.8 to 2.6 times the CPU in `llm` and `non-llm` and, in the `max` rounds where it came up, recorded 76 to 78% of the tokens. The script does nothing to pick a state, and why there are two was not examined. The two OBI versions match state for state; between them OBI changed no eBPF code ([v1.0.0...v1.0.1](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/compare/v1.0.0...v1.0.1)). `max` calls/s and p99 are medians over all five rounds, whichever state.
 - **OBI and Beyla** run with the same config file, which Beyla takes because its `ebpf` and `prometheus_export` sections are OBI's (Beyla's `pkg/beyla/config.go`); both `OTEL_EBPF_*` and `BEYLA_*` discovery variables are set, and which of the two Beyla read was not checked. The config turns on the OpenAI GenAI capture on the `python3` processes, a 64 KB HTTP buffer (as in OBI's own GenAI tests) and only the `genai` metrics, kept for Prometheus and not scraped during a run. Tokens come from the `gen_ai_client_token_usage` sums, the name all three versions still export. Each instruments a process only once it has found it, so the clients of every agent start 5 s after the agent. Neither keeps a count of the calls it could not read. Both build an HTTP span for every request they see: the table is what counting LLM tokens with them costs, not a measure of OBI or Beyla as a whole.
 - OBI recognizes an OpenAI call over HTTP/1.1 by the response headers api.openai.com sends or, since [OBI #4208](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/pull/4208) (merged 2026-12-07), also without them: by the exact path (`/v1/chat/completions` and four others) and, in OBI's code, a model name starting with `gpt`; a path prefix such as `/openai/v1/...` is not covered. Beyla 3.47.0's release notes list #4208; OBI v1.0.1's do not, and whether it has it was not checked. The mock sends the headers, so this run does not show the fallback on its own.
 - OBI v1.0.0 and v1.0.1 come from their release tarballs, checked against the release's `SHA256SUMS`; each holds one executable, `obi` (sha256 `b239d223…` and `4461d610…`). The v1.0.0 binary is the one measured on 2026-11-28. Beyla 3.47.0 publishes no binary on its GitHub release; the `beyla` binary comes from the `grafana/beyla:3.47.0` image (linux/amd64 manifest `sha256:341384d5…`), with each layer's digest checked.
@@ -106,8 +105,8 @@ All of them read TLS with eBPF uprobes on the shared `libssl`; the agent runs as
 | Settings | its 4-vCPU profile: pool 15,000, buffer 20,000, concurrency 5,000, `GOGC=200`; no inference auth (it needs virtual keys) | `aigw run` with its generated OpenAI config (its docs present it for local use; production runs the Kubernetes controller) | its production guide for one VM: a worker per vCPU (4), production mode, a master key, error logs only, no database (`--gateway litellm-no-callback`) | the same, plus its Prometheus callback (`--gateway litellm`) |
 | CPU s / 1k calls: `llm` · `max` | 1.77 · 0.65 | 1.55 · 0.70 | 14.82 · 14.38 | 16.09 · 15.85 |
 | PSS MB (processes) | 621 (1) | 296 (2) | 3,003 (6) | 3,045 (6) |
-| `llm` calls/s and p99 ms through it (target 200/s) | 200 · 3.17 | 200 · 7.85 | 200 · 23.70 | 200 · 25.39 |
-| `max` calls/s through it (about 10,800 straight) | 3,470 | 2,954 | 263 | 242 |
+| `llm` calls/s and p99 ms through it (target 200/s) | 200 · 3.17 | 200 · 7.85 | 200 · 23.70; 165 · 10,092 and 165 · 10,310 in 2 rounds | 200 · 25.39; 159 · 11,882 in 1 round |
+| `max` calls/s through it (10,600 to 10,900 straight) | 3,470 | 2,954 | 263; 186 in 2 rounds | 242; 170 in 1 round |
 | Tokens counted by its metrics | 100% (`bifrost_{input,output}_tokens_total`) | 100% (`gen_ai_client_token_usage`) | none (no metrics) | 100% (`litellm_{input,output}_tokens_metric_total`) |
 | USD counted by its metrics, against list price | 100% (`bifrost_cost_total`) | not read | none (no metrics) | 100% (`litellm_spend_metric_total`) |
 | Start to its health check | 0.6 s | 1.6 s | 7.2 s | 7.2 s |
@@ -115,7 +114,7 @@ All of them read TLS with eBPF uprobes on the shared `libssl`; the agent runs as
 - List price: OpenAI's for gpt-4o-mini ($0.15 input and $0.60 output per 1M tokens), on the usage the clients received. The script reads no cost metric from Agent Router.
 - `max` through a gateway is bound by its CPU and by the clients, each with one call in flight. The clients, the mock and the gateway share 4 vCPU. A gateway's CPU includes the one read of its `/metrics` at the end of each run.
 - LiteLLM's Prometheus callback is not marked as an enterprise feature in its [Prometheus docs](https://docs.litellm.ai/docs/proxy/prometheus), and the 1.114.2 code checks no license for it. Both LiteLLM columns set `PROMETHEUS_MULTIPROC_DIR`, so with the callback on `/metrics` sums the four workers, as those docs say. The 2026-11-28 run left the callback off, so its row read "not exported": that was this benchmark's setting, not a LiteLLM limit. The callback adds about 9% CPU (14.82 to 16.09 s per 1,000 calls) and about 40 MB.
-- Either way LiteLLM kept up with 200 calls/s, adding 21 to 23 ms at p99, and used about 3 cores to do it; at `max` it reached 263 calls/s without the callback and 242 with it, on a VM it shares with the clients and the mock. In the discarded 2026-12-21 run, with one vCPU taken, it fell behind at 200 calls/s. LiteLLM's own benchmark advises planning for about 100 calls/s per four-worker pod on an 8-vCPU c7a.2xlarge, with 651 ms p99 overhead at 200 calls/s ([v1.110.0](https://docs.litellm.ai/docs/benchmarks)). Options its tuning guide lists as optional, such as the Granian server or admission control, were not tried and may change these numbers.
+- In most rounds LiteLLM kept up with 200 calls/s, adding 21 to 23 ms at p99, and used about 3 cores to do it, on a VM it shares with the clients and the mock. In 2 of 5 rounds with the callback off and 1 of 5 with it on, it fell behind (159 to 165 calls/s, p99 10 to 12 s); the table gives the medians and those rounds. In the discarded 2026-12-21 run, with one vCPU taken, it fell behind in every round. LiteLLM's own benchmark advises planning for about 100 calls/s per four-worker pod on an 8-vCPU c7a.2xlarge, with 651 ms p99 overhead at 200 calls/s ([v1.110.0](https://docs.litellm.ai/docs/benchmarks)). Options its tuning guide lists as optional, such as the Granian server or admission control, were not tried and may change these numbers.
 - Agent Router v1.3.0 still exports `gen_ai.client.token.usage`, not the semantic-conventions-genai v0.1.0 names. Bifrost's profile preallocates 15,000 objects (`initial_pool_size`), which its docs describe as more memory for more speed.
 - A real provider call takes seconds, which hides the milliseconds a gateway adds.
 
@@ -127,7 +126,7 @@ All of them read TLS with eBPF uprobes on the shared `libssl`; the agent runs as
 |---|---|---|---|
 | Records prompts and completions by default | no | yes | yes |
 | App CPU s / 1k calls, off → on (`llm`) | 2.702 → 3.010 (+0.307) | 2.402 → 4.307 (+1.906) | 2.755 → 3.654 (+0.900) |
-| Max RSS per app process MB, off → on | 82 → 93 | 82 → 111 | 100 → 155 |
+| Max RSS per app process MB, off → on | 82 → 92 | 82 → 111 | 100 → 155 |
 | `max` calls/s, off → on | 1,751 → 1,580 (−9.7%) | 1,753 → 1,215 (−30.7%) | 1,781 → 1,317 (−26.0%) |
 | Tokens recorded: `llm` · `max` | 100% · 100% | 100% · 100% | 100% · 100% |
 
