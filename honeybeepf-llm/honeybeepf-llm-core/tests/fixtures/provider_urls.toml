@@ -96,6 +96,9 @@ gemini = [
   { url = "generativelanguage.googleapis.com/v1/interactions", reason = "Interactions API, stable v1" },
   # Decisions API: input tokens only, same usage object as Interactions
   { url = "generativelanguage.googleapis.com/v1beta/decisions", reason = "Decisions API" },
+  { url = "generativelanguage.googleapis.com/v1/decisions", reason = "Decisions API, google-genai SDK default api_version v1" },
+  { url = "us-central1-aiplatform.googleapis.com/v1beta1/projects/p/locations/us-central1/decisions", reason = "Vertex Decisions, google-genai SDK default api_version v1beta1" },
+  { url = "aiplatform.googleapis.com/v1/projects/p/locations/global/decisions", reason = "Vertex Decisions, v1, global" },
   # Embeddings (#79)
   { url = "generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent", reason = "Gemini API embeddings" },
   { url = "generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents", reason = "Gemini API batch embeddings" },
@@ -185,6 +188,10 @@ none = [
   { url = "us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google/models/gemini-3.5-flash:countTokens", reason = "Gemini token counting" },
   { url = "generativelanguage.googleapis.com/v1beta/interactions/int_123", reason = "Interactions retrieval/polling (GET), path continues past the anchor" },
   { url = "aiplatform.googleapis.com/v1/projects/p/locations/global/interactions/int_123", reason = "Vertex Interactions retrieval/polling (GET), path continues past the anchor" },
+  { url = "aiplatform.googleapis.com/v1beta1/decisions", reason = "Vertex has no location-less Decisions route (404)" },
+  { url = "aiplatform.googleapis.com/v1beta1/interactions", reason = "Vertex has no location-less Interactions route (404)" },
+  { url = "aiplatform.googleapis.com/v1/projects/p/locations/global/decisionsx", reason = "path continues past the Decisions anchor" },
+  { url = "api.openai.com/v1/decisions", reason = "host match: Gemini decisions paths are listed for Google hosts only" },
   { url = "generativelanguage.googleapis.com/v1beta/openai/models", reason = "Gemini OpenAI-compatible model list" },
   { url = "generativelanguage.googleapis.com/v1beta/openai/embeddings", reason = "Gemini OpenAI-compatible embeddings, out of scope" },
   { url = "generativelanguage.googleapis.com/v1beta/openai/images/generations", reason = "Gemini OpenAI-compatible image generation, out of scope" },

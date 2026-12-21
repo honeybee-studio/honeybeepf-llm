@@ -1422,6 +1422,30 @@ fn test_gemini_decisions_counts_input_tokens_only() {
     assert_eq!(usage.model, None);
 }
 
+// The Decisions URLs the google-genai SDK sends by default reach the same entry and usage reading.
+#[test]
+fn test_gemini_sdk_decisions_paths_read_the_same_usage() {
+    let response = json!({"usage": {"total_input_tokens": 412, "total_output_tokens": 0}});
+    for (host, path) in [
+        ("generativelanguage.googleapis.com", "/v1/decisions"),
+        (
+            "us-central1-aiplatform.googleapis.com",
+            "/v1beta1/projects/p/locations/us-central1/decisions",
+        ),
+        (
+            "aiplatform.googleapis.com",
+            "/v1/projects/p/locations/global/decisions",
+        ),
+    ] {
+        let usage = default_provider(host, path).parse_usage(&response).unwrap();
+        assert_eq!(
+            (usage.prompt_tokens, usage.completion_tokens),
+            (412, 0),
+            "{host}{path}"
+        );
+    }
+}
+
 // total_tool_use_tokens (tool results billed as input, outside total_input_tokens) is added to the
 // prompt as generateContent's toolUsePromptTokenCount is; a Vertex host/path reaches the same entry.
 #[test]
