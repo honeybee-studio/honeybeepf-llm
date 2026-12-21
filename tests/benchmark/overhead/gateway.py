@@ -279,7 +279,9 @@ def report(args, rows, ver):
         mem = [statistics.median(r["mem"][i] for r in rows[case, True]) for i in range(3)]
         ratio = lambda got, want: "not exported" if None in got else f"{sum(got) / want:.2%}" if want else "no usage returned"
         acc = ratio([r["recorded"] for r in rows[case, True]], sum(r["sent"] for r in rows[case, True]))
-        usd = ratio([r["spent"] for r in rows[case, True]], sum(r["cost"] for r in rows[case, True]))
+        metrics = GATEWAYS[args.gateway][5]
+        usd = ("not read" if metrics and metrics[2] is None  # it may export one; this script reads none
+               else ratio([r["spent"] for r in rows[case, True]], sum(r["cost"] for r in rows[case, True])))
         lines.append(f"| {case} | {med(case, True, 'cpu'):.3f} | {mem[0]:.1f} | {mem[1]:.1f} | {mem[2]:.0f} | {acc} | {usd} |")
     lines += ["", "List price: OpenAI's gpt-4o-mini, $0.15 input and $0.60 output per 1M tokens, on the usage the "
               "clients received."]
