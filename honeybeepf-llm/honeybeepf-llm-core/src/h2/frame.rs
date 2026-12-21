@@ -32,6 +32,7 @@ struct Flags(u8);
 
 impl Flags {
     const END_STREAM: u8 = 0x1;
+    const ACK: u8 = 0x1;
     const END_HEADERS: u8 = 0x4;
     const PADDED: u8 = 0x8;
     const PRIORITY: u8 = 0x20;
@@ -173,9 +174,11 @@ impl FrameReader {
         }
     }
 
-    /// Takes the SETTINGS_MAX_FRAME_SIZE the receiver of this direction sent.
+    /// Takes the SETTINGS_MAX_FRAME_SIZE the receiver of this direction sent, never lowering the limit:
+    /// frames sent before the peer acknowledges a smaller value may still use the old one.
     pub fn set_max_frame_size(&mut self, size: u32) {
-        self.max_frame_size = size.clamp(DEFAULT_MAX_FRAME_SIZE, (1 << 24) - 1);
+        let size = size.clamp(DEFAULT_MAX_FRAME_SIZE, (1 << 24) - 1);
+        self.max_frame_size = self.max_frame_size.max(size);
     }
 
     pub fn broken(&self) -> Option<Broken> {
@@ -366,7 +369,8 @@ impl FrameReader {
                 self.ctrl[self.ctrl_len..self.ctrl_len + take].copy_from_slice(&bytes[..take]);
                 self.ctrl_len += take;
             }
-            (FrameType::SETTINGS, _) if self.stream == 0 => {
+            // An ACK carries no settings; one with a payload is malformed.
+            (FrameType::SETTINGS, _) if self.stream == 0 && !self.flags.has(Flags::ACK) => {
                 for &b in bytes {
                     self.ctrl[self.ctrl_len] = b;
                     self.ctrl_len += 1;

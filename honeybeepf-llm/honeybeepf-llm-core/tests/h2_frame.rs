@@ -86,7 +86,8 @@ fn test_frames_read_the_same_at_any_split() {
             frame(0x42, 0x8, 1, b"zz"), late.clone()].concat(),
             vec![Data(1, d(b"late"))], None),
         ("SETTINGS gives each MAX_FRAME_SIZE entry; ACK and other entries give nothing", [
-            frame(4, 0, 0, b"\0\x01\0\0\x10\0\0\x05\0\x10\0\0\0\x04\0\x40\0\0"), frame(4, 0x1, 0, b""), late.clone()].concat(),
+            frame(4, 0, 0, b"\0\x01\0\0\x10\0\0\x05\0\x10\0\0\0\x04\0\x40\0\0"), frame(4, 0x1, 0, b""),
+            frame(4, 0x1, 0, b"\0\x05\0\x20\0\0"), late.clone()].concat(),
             vec![MaxFrameSize(1 << 20), Data(1, d(b"late"))], None),
         ("RST_STREAM gives its stream, GOAWAY its last-stream from the payload head", [
             frame(3, 0, 1, b"\0\0\0\x08"), frame(7, 0, 0, b"\0\0\0\x05\0\0\0\0debug"), late.clone()].concat(),
@@ -164,6 +165,15 @@ fn test_header_block_cap_counts_block_bytes_and_the_next_block_is_read() {
     let payload = [&[200][..], &[0x80, 0, 0, 3, 16], &[b'a'; 65_536], &[0; 200]].concat();
     let got = read_pieces(r, [&frame(1, 0x2c, 1, &payload)[..]]);
     assert_eq!(got, (vec![Ev::Headers(1, vec![b'a'; 65_536])], None));
+}
+
+#[test]
+fn test_a_smaller_max_frame_size_does_not_break_a_frame_sent_under_the_larger_one() {
+    let mut r = FrameReader::server();
+    r.set_max_frame_size(1 << 20);
+    r.set_max_frame_size(16_384);
+    let got = read_pieces(r, [&frame(0, 0x1, 1, &[b'a'; 20_000])[..]]);
+    assert_eq!(got, (vec![Ev::Data(1, vec![b'a'; 20_000]), Ev::End(1)], None));
 }
 
 fn json_with(key: &'static str) -> impl Fn(&[u8]) -> bool {
