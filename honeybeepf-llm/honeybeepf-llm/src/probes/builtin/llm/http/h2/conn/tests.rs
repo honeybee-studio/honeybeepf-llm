@@ -550,6 +550,40 @@ fn a_gap_resyncs_and_records_one_of_several_multiplexed_streams() {
     assert_eq!(after_gap(&[1, 3], &server), (1, 1));
 }
 
+/// Server capture ends `cut` bytes into a DATA head, then a truncated read resyncs and a later call
+/// arrives whole; returns (recorded, resynced).
+fn after_cut_head(cut: usize) -> (usize, usize) {
+    let status = |s| frame(1, 0x4, s, &lit(b":status", b"200"));
+    let mut conn = H2Conn::new();
+    let (mut rec, mut resynced) = (0, 0);
+    {
+        let mut on = |e| match e {
+            H2Event::Recorded { .. } => rec += 1,
+            H2Event::Resynced => resynced += 1,
+            _ => {}
+        };
+        let (w, r) = (LlmDirection::Write, LlmDirection::Read);
+        conn.feed(w, PREFACE, H2Gap::None, &mut on);
+        conn.feed(w, &[req(1), req(3)].concat(), H2Gap::None, &mut on);
+        let before = [status(1), frame(0, 0, 1, b"{")[..cut].to_vec()].concat();
+        conn.feed(r, &before, H2Gap::None, &mut on);
+        let truncated = [&[0xff; 5][..], &data_run(1, JSON)].concat();
+        conn.feed(r, &truncated, H2Gap::Skip(100), &mut on);
+        let later = [status(3), frame(0, 0x1, 3, JSON)].concat();
+        conn.feed(r, &later, H2Gap::None, &mut on);
+    }
+    (rec, resynced)
+}
+
+#[test]
+fn a_gap_after_a_cut_frame_head_still_records_the_calls_after_it() {
+    let wrong: Vec<_> = (0..9)
+        .map(|cut| (cut, after_cut_head(cut)))
+        .filter(|&(_, got)| got != (2, 1))
+        .collect();
+    assert!(wrong.is_empty(), "(cut, (recorded, resynced)): {wrong:?}");
+}
+
 /// Feeds a mid-join connection its server bytes (lost, as a mid-stream join makes them), returning
 /// (recorded, recordings flagged mid-join).
 fn midjoin_server(server: &[u8]) -> (usize, usize) {
