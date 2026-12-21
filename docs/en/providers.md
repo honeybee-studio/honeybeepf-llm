@@ -101,6 +101,7 @@ To list the workloads in your cluster that are not seen, see [Find the workloads
 
 - **WebSocket** calls are read from the server's messages: each `response.done` (Realtime), `response.completed` (Responses) or Gemini Live `turnComplete` is one call, with its audio tokens split out. Compressed messages are read. Of the client's messages only a Gemini Live setup is read, for the model it names; streamed audio is not kept. Of the Gemini Live models only `gemini-live-1` lists a cached-input price, so on the others a turn with cached tokens counts as unpriced until one is [added](guides/prices.md).
 - **HTTP/2** is recorded from the start of a connection. A connection the agent joins mid-stream is still recorded, with the provider host unknown; a request head lost to a capture gap counts under `honeybeepf_llm_responses_unparsed_total{reason="headers_lost"}`.
+- **HTTP/2 frame size:** a connection the agent joins after its SETTINGS exchange does not know a frame limit the client raised (Go clients allow 1 MiB), so once the server sends a frame larger than 16,384 bytes that connection is not recorded; a connection opened while the agent runs is recorded normally.
 - **Background Responses calls** (`"background": true`) are linked to the later poll that carries their usage, over HTTP/1.1 and HTTP/2.
 - **Node.js 26** uses HTTP/2 by default in its built-in `fetch`, and the official OpenAI and Anthropic Node SDKs record with no change (checked with Node.js 26.13.0, `openai` 7.39.0 and `@anthropic-ai/sdk` 0.135.0).
 
