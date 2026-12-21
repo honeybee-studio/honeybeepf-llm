@@ -567,6 +567,12 @@ impl HoneyBeeMetrics {
         }
     }
 
+    fn record_agent_session_baseline(&self, attrs: &[KeyValue]) {
+        self.budget
+            .note("llm_agent_session_baselines_total", attrs, 1u64.into());
+        self.llm_agent_session_baselines_total.add(1, attrs);
+    }
+
     fn record_unparsed(&self, reason: &'static str, mut attrs: Vec<KeyValue>) {
         attrs.push(KeyValue::new("reason", reason));
         self.budget
@@ -934,9 +940,7 @@ pub fn record_agent_session_baseline(
         #[cfg(feature = "k8s")]
         pod_info,
     );
-    m.budget
-        .note("llm_agent_session_baselines_total", &attrs, 1u64.into());
-    m.llm_agent_session_baselines_total.add(1, &attrs);
+    m.record_agent_session_baseline(&attrs);
 }
 
 /// The labels of the per-session metrics: the agent's model and the pod.

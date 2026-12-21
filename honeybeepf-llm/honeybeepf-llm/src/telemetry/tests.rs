@@ -1575,6 +1575,32 @@ fn llm_agent_session_growth_records_tokens_list_cost_runtime_and_tools() -> Resu
     Ok(())
 }
 
+#[test]
+fn llm_agent_session_baseline_counts_one_under_the_session_labels() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), None);
+    let attrs = session_attrs(
+        "unknown",
+        #[cfg(feature = "k8s")]
+        None,
+    );
+    metrics.record_agent_session_baseline(&attrs);
+
+    let rm = collect(&reader)?;
+    let baselines = rm
+        .sum_u64("honeybeepf_llm_agent_session_baselines_total")
+        .expect("baselines");
+    assert_eq!(baselines.data_points.len(), 1);
+    assert_eq!(baselines.data_points[0].value, 1);
+    let point = &baselines.data_points[0].attributes;
+    assert_eq!(point.len(), attrs.len());
+    assert!(attrs.iter().all(|kv| point.contains(kv)), "{point:?}");
+    Ok(())
+}
+
 /// The built-in table with each provider checked on `day`, as a later or earlier published table would be.
 fn table_checked_on(day: &str) -> Result<String> {
     let mut json = include_str!("../../../honeybeepf-llm-core/src/prices.json").to_string();
