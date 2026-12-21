@@ -60,7 +60,7 @@ if render alert-rules.yaml --set alerts.budgets.team-a=50USD >/dev/null 2>&1; th
   fail "a budget that is not a number renders; it must fail"
 fi
 
-helm dependency build charts/honeybeepf-llm-prometheus >/dev/null
+bash ci/fetch-subcharts.sh >/dev/null
 helm template p charts/honeybeepf-llm-prometheus > "$work/prometheus.yaml"
 deploy='select(.kind == "Deployment") | .spec.template.spec'
 vol=$(run_yq "$deploy | .volumes[] | select(.configMap.name == \"$name\" and .configMap.optional == true) | .name" \

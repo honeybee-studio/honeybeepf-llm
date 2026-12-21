@@ -217,6 +217,7 @@ The agent is not a proxy, so a slow, crashed or detached agent never blocks a ca
 | Workflow tokens | `contents: read` by default; image and chart jobs get `packages: write`, the release job `contents: write` |
 | Images | `ghcr.io/honeybee-studio/honeybeepf-llm`: `latest` and `sha-<commit>` from `main`, `X.Y.Z` and `X.Y` from release tags. The same repository holds a `buildcache` tag and the `pr-<number>` images of earlier pull requests, so deploy a release tag or digest; the release chart runs its image by digest, so the chart's signature covers the image |
 | Signing | keyless cosign on every pushed image (with SBOM and provenance) and on the release chart, from 0.3.1, on the release Collector and Prometheus charts from 0.7.0, on the release binaries, and on the price table artifact and its file. [Verify](verify.md) has the commands |
+| Subcharts | the Collector and Prometheus charts' upstream subchart archives must match the sha256 in each chart's `subcharts.sha256` (`ci/check-subcharts.sh`), on every pull request and in the release before the charts are packaged and signed; nothing proposes subchart updates |
 | Binary files | `ci/check-binary-provenance.sh` requires a sha256 and a regeneration command for every binary fixture |
 
 <details markdown>
