@@ -65,6 +65,16 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 
 To keep more than a month, raise `prometheus.server.retention`, `prometheus.server.retentionSize` and `prometheus.server.persistentVolume.size` together, or send the metrics to a long-term store (Thanos, Mimir, VictoriaMetrics) with Prometheus `remote_write`.
 
+### Upgrading the bundled Prometheus to Prometheus 3
+
+Charts after 0.6.0 bundle Prometheus 3 (prometheus chart 29) instead of Prometheus 2.48. `helm upgrade` keeps the volume and the data on it, and the alert rules and dashboards work as before. Check these first:
+
+- Going back to the 0.6.0 chart can lose data: Prometheus 3 writes data blocks that only Prometheus 2.55 or later can read, and the 0.6.0 chart runs 2.48. Snapshot the volume before upgrading if you might roll back.
+- Latency percentiles over a window that spans the upgrade can be wrong, because Prometheus 3 stores the histogram bucket label `le="1"` as `le="1.0"`; they are right again once the window no longer covers the upgrade.
+- Your own queries and rules: in Prometheus 3, `.` in a regex also matches a newline, a range such as `[5m]` no longer includes a sample exactly at its start, and `holt_winters` is now `double_exponential_smoothing`, available only with `--enable-feature=promql-experimental-functions`. See the [Prometheus 3 migration guide](https://prometheus.io/docs/prometheus/latest/migration/).
+- Your own scrape jobs: a list under `prometheus.serverFiles."prometheus.yml".scrape_configs` is now added after the chart's default jobs instead of replacing them. Move your jobs into the `prometheus.scrapeConfigs` map, or set `prometheus.scrapeConfigs: null` to keep only your list.
+- Your own relabelings: the jobs for annotated services and for the API server now discover targets through EndpointSlices, so a relabeling that reads `__meta_kubernetes_endpoint_*` or `__meta_kubernetes_endpoints_*` labels has to read the `__meta_kubernetes_endpointslice_*` ones instead (for example `__meta_kubernetes_endpointslice_port_name`). A target that answers without a valid `Content-Type` header now fails to scrape.
+
 ## A collector outside the cluster
 
 To send metrics to a collector outside the cluster, use TLS and, if the collector requires it, an auth header:

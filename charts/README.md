@@ -4,7 +4,7 @@
 |---|---|
 | [`honeybeepf-llm`](honeybeepf-llm/) | the agent, a DaemonSet on every node |
 | [`honeybeepf-llm-otel-collector`](honeybeepf-llm-otel-collector/) | an OpenTelemetry Collector that turns the agent's OTLP metrics into Prometheus metrics |
-| [`honeybeepf-llm-prometheus`](honeybeepf-llm-prometheus/) | a Prometheus that scrapes the collector and loads the agent chart's alert rules from the same namespace |
+| [`honeybeepf-llm-prometheus`](honeybeepf-llm-prometheus/) | a Prometheus 3 that scrapes the collector and loads the agent chart's alert rules from the same namespace |
 
 From 0.7.0 each release publishes all three to `oci://ghcr.io/honeybee-studio/charts` at the release's version, signed with keyless cosign by the release workflow; before 0.7.0 only `honeybeepf-llm` is published there. To check one, set `V` to the release and `CHART` to its name:
 
