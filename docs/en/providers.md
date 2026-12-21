@@ -16,7 +16,7 @@ Built in, no configuration:
 | Anthropic Messages | ✅ | ✅ | ✅ read/write |
 | Google Gemini (`generateContent`, `streamGenerateContent`) | ✅ | ✅ | ✅ read |
 | Google Gemini Interactions API (Gemini API and Vertex AI) | ✅ | ✅ | ✅ read |
-| Google Gemini Decisions API (`gemini-decision-1`, `gemini-decision-2`)¹ | ✅ | | |
+| Google Gemini Decisions API (Gemini API and Vertex AI; `gemini-decision-1`, `gemini-decision-2`)¹ | ✅ | | |
 | Azure OpenAI | ✅ Chat Completions | ✅ Responses API | |
 | Google Vertex AI (Gemini) | ✅ | ✅ | |
 | Claude on Vertex AI, Google Cloud and Microsoft Foundry | ✅ | ✅ | ✅ read/write |
