@@ -9,7 +9,7 @@ use honeybeepf_llm_core::h2::frame::{Frame, FrameReader, PREFACE};
 use honeybeepf_llm_core::h2::hpack::{Decoder, Text};
 use honeybeepf_llm_core::types::{LlmDirection, UsageInfo};
 
-use super::super::agent_session::Created;
+use super::super::agent_session::{Created, SessionEvent, stream_session};
 use super::super::body::{BackgroundState, is_response_id};
 use super::super::registry::{PROVIDER_REGISTRY, detect_by_shape};
 use super::stream::H2Stream;
@@ -64,6 +64,11 @@ pub(crate) enum H2Event {
     Unparsed {
         reason: UnparsedReason,
         matched: MatchedBy,
+    },
+    /// A Managed Agents session event stream reported the session's totals or its agent's model.
+    Session {
+        session: Box<str>,
+        event: SessionEvent,
     },
     /// A Managed Agents session create answered: the session's totals start from what it names.
     SessionCreated(Box<Created>),
@@ -161,6 +166,13 @@ impl H2Conn {
         } else {
             CONN_BUFFER_CAP
         };
+        // The stream a server gap cut is not known, so every session stream drops its unfinished line rather
+        // than join the bytes around the gap into a wrong report.
+        if !request && gap != H2Gap::None {
+            for s in streams.values_mut() {
+                *buffered = buffered.saturating_add_signed(s.lost_bytes());
+            }
+        }
         reader.read(data, |frame| {
             on_frame(
                 frame, request, midjoin, cap, decoder, streams, buffered, &mut on,
@@ -182,6 +194,11 @@ impl H2Conn {
             .values()
             .filter(|s| s.matched() != MatchedBy::Shape && s.counts_unparsed())
             .count()
+    }
+
+    /// Whether a session event stream is open, which waits between turns like a WebSocket.
+    pub(crate) fn has_session_stream(&self) -> bool {
+        self.streams.values().any(H2Stream::reads_session)
     }
 }
 
@@ -242,6 +259,9 @@ fn on_frame(
                         (path, s)
                     }
                     Matched::Poll { path, id } => (path, H2Stream::open_poll(Instant::now(), id)),
+                    Matched::Session { path, id } => {
+                        (path, H2Stream::open_session(Instant::now(), id))
+                    }
                 };
                 streams.insert(stream, s);
                 on(H2Event::Detected { path });
@@ -281,6 +301,13 @@ fn on_frame(
             if let Some(s) = streams.get_mut(&stream) {
                 let room = cap.saturating_sub(*buffered);
                 *buffered = buffered.saturating_add_signed(s.data(data, room));
+                let events = s.take_session_events();
+                if let Some(session) = s.session() {
+                    for event in events {
+                        let session = session.into();
+                        on(H2Event::Session { session, event });
+                    }
+                }
             }
         }
         Frame::StreamEnd { stream } if !request => {
@@ -291,8 +318,12 @@ fn on_frame(
         }
         // A server RST_STREAM rejects the request, so the stream ended with no usage. A client RST on its
         // own stream is often routine cleanup after the response (undici does this), so it is left alone;
-        // a real client abort is then caught by the idle sweep or at close.
-        Frame::Reset { stream } if !request => drop_stream(stream, streams, buffered, on),
+        // a real client abort is then caught by the idle sweep or at close. No sweep ends a session stream.
+        Frame::Reset { stream }
+            if !request || streams.get(&stream).is_some_and(|s| s.session().is_some()) =>
+        {
+            drop_stream(stream, streams, buffered, on);
+        }
         // Only the server's GOAWAY bounds our client-initiated streams (a client GOAWAY's last-stream-id
         // names server-pushed streams, which we never track). Streams above it are abandoned; the rest may
         // still finish.
@@ -315,6 +346,10 @@ fn on_frame(
 /// to `Poll`, so its usage settles against the node-wide background-calls map. A session create also names
 /// the session it starts, before being counted as record-only.
 fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
+    // A session event stream reported its totals as they came; its end is not a call.
+    if s.session().is_some() {
+        return;
+    }
     if let Some(reason) = s.record_only() {
         if let Some(created) = s.created_session() {
             on(H2Event::SessionCreated(Box::new(created)));
@@ -402,7 +437,8 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
 }
 
 /// Drop every stream whose response began but then stalled since before `now - STREAM_IDLE`, counting each
-/// as closed. A stream still awaiting its first response byte is kept, so a slow call is not lost.
+/// as closed. A stream still awaiting its first response byte is kept, so a slow call is not lost, and so is a
+/// session event stream being read, silent between turns; the connection's own idle sweep bounds it.
 fn sweep_idle(
     streams: &mut BTreeMap<u32, H2Stream>,
     buffered: &mut usize,
@@ -410,7 +446,7 @@ fn sweep_idle(
     on: &mut impl FnMut(H2Event),
 ) {
     streams.retain(|_, s| {
-        let keep = !s.started() || now.duration_since(s.last()) < STREAM_IDLE;
+        let keep = !s.started() || s.reads_session() || now.duration_since(s.last()) < STREAM_IDLE;
         if !keep {
             *buffered = buffered.saturating_sub(s.held());
             if s.counts_unparsed() {
@@ -454,11 +490,13 @@ enum Matched {
     },
     /// A `GET <responses path>/{id}` poll of a background Responses call.
     Poll { path: String, id: Box<str> },
+    /// A `GET /v1/sessions/{id}/events/stream` of a Managed Agents session.
+    Session { path: String, id: Box<str> },
 }
 
-/// Decode a request header block (keeping the HPACK table in sync) and classify it: a provider POST, or a
-/// GET poll of a background Responses id. A block that failed to decode stays unmatched: its fields are
-/// unreliable (hpack.rs).
+/// Decode a request header block (keeping the HPACK table in sync) and classify it: a provider POST, a GET
+/// poll of a background Responses id, or a GET of a session event stream. A block that failed to decode
+/// stays unmatched: its fields are unreliable (hpack.rs).
 fn match_request(decoder: &mut Decoder, block: &[u8]) -> Option<Matched> {
     let mut method: Option<Vec<u8>> = None;
     let mut authority: Option<Vec<u8>> = None;
@@ -501,10 +539,14 @@ fn match_request(decoder: &mut Decoder, block: &[u8]) -> Option<Matched> {
                     matched,
                 })
         }
-        Some(b"GET") => responses_poll_id(authority, base).map(|id| Matched::Poll {
-            path: base.to_string(),
-            id,
-        }),
+        Some(b"GET") => {
+            let path = || base.to_string();
+            if let Some(id) = responses_poll_id(authority, base) {
+                Some(Matched::Poll { path: path(), id })
+            } else {
+                stream_session(authority, base).map(|id| Matched::Session { path: path(), id })
+            }
+        }
         _ => None,
     }
 }

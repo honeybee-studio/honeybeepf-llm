@@ -89,12 +89,15 @@ fn sessions_host(host: &str) -> bool {
 /// The session whose event stream this request opens, on a host the Managed Agents provider lists.
 pub fn stream_request(buffer: &[u8]) -> Option<Box<str>> {
     let (method, path, host) = request_line(buffer)?;
+    (method == "GET").then(|| stream_session(&host, &path))?
+}
+
+/// The session whose event stream a GET of `path` (query stripped) on `host` opens.
+pub fn stream_session(host: &str, path: &str) -> Option<Box<str>> {
     let id = path
         .strip_prefix("/v1/sessions/")?
         .strip_suffix("/events/stream")?;
-    (method == "GET" && sessions_host(&host))
-        .then(|| session_id(id))
-        .flatten()
+    sessions_host(host).then(|| session_id(id))?
 }
 
 /// A session this node saw created: its id, its agent's model and the totals it started with.
@@ -189,6 +192,25 @@ impl EventStream {
         } else {
             Start::Done
         }
+    }
+
+    /// An HTTP/2 response body, which the DATA frames carry unframed; None for a coding it cannot undo.
+    pub fn h2_body(coding: &[u8]) -> Option<Self> {
+        let decoder = match coding {
+            [] => None,
+            coding => Some(SseDecoder::new_for(coding)?),
+        };
+        Some(Self {
+            walk: Some(BodyWalk::new(Some(usize::MAX))),
+            decoder,
+            line: Vec::new(),
+            skipping: false,
+        })
+    }
+
+    /// Bytes held for a line not ended yet.
+    pub fn partial_len(&self) -> usize {
+        self.line.len()
     }
 
     /// Reads the next body bytes; false when the body has ended or cannot be read on.

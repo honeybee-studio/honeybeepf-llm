@@ -3,7 +3,7 @@
 
 use crate::probes::builtin::llm::background::PendingCall;
 
-use super::agent_route::session_created;
+use super::agent_route::{session_created, session_event};
 use super::background::{defer, record_usage, settle_h2_poll};
 use super::*;
 
@@ -104,6 +104,13 @@ impl StreamProcessor {
             }
             http::H2Event::Unparsed { reason, matched } => {
                 outcome = Self::count_unparsed(reason, &ctx.with_match(matched));
+            }
+            http::H2Event::Session { session, event } => {
+                if let Outcome::Recorded =
+                    session_event(&session, event, background, self.transport, ctx)
+                {
+                    outcome = Outcome::Recorded;
+                }
             }
             http::H2Event::SessionCreated(created) => {
                 session_created(*created, background, self.transport, ctx);
