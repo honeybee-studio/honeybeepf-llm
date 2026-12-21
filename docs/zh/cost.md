@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
+<!-- translated from docs/en/cost.md, git blob e5afc6cd7b1b -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -9,7 +9,7 @@
 
 ## 价格来源 { #where-prices-come-from }
 
-- 带日期的**内置价格表**，按响应中的模型名称匹配。带日期的名称（如 `claude-sonnet-4-5@20250929`）会匹配到对应的模型。
+- 带日期的**内置价格表**，按响应中的模型名称匹配。带日期的名称（如 `claude-sonnet-4-5@20250929`）会匹配到对应的模型。OpenAI 微调模型（如 `ft:gpt-4.1-mini-2025-04-14:acme::id`）按其基础快照的微调价格计费。
 - 叠加在其上的**[自定义价格](guides/prices.md)**：用于价格表中没有的模型，或合同折扣。
 - 没有价格的模型**绝不会记为 $0**：其 token 改为计入 `honeybeepf_llm_unpriced_tokens_total`。
 

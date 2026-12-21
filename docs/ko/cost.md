@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
+<!-- translated from docs/en/cost.md, git blob e5afc6cd7b1b -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -9,7 +9,7 @@
 
 ## 가격의 출처 { #where-prices-come-from }
 
-- 날짜가 붙은 **내장 가격표**로, 응답의 모델 이름으로 매칭합니다. `claude-sonnet-4-5@20250929`처럼 날짜가 붙은 이름도 해당 모델에 매칭됩니다.
+- 날짜가 붙은 **내장 가격표**로, 응답의 모델 이름으로 매칭합니다. `claude-sonnet-4-5@20250929`처럼 날짜가 붙은 이름도 해당 모델에 매칭됩니다. `ft:gpt-4.1-mini-2025-04-14:acme::id` 같은 OpenAI 미세조정 모델에는 베이스 스냅샷의 미세조정 가격이 적용됩니다.
 - 그 위에 적용하는 **[직접 정한 가격](guides/prices.md)**: 가격표에 없는 모델이나 계약 할인.
 - 가격이 없는 모델은 **$0으로 기록되지 않습니다**. 대신 그 토큰은 `honeybeepf_llm_unpriced_tokens_total`로 갑니다.
 
