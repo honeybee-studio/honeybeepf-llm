@@ -40,6 +40,8 @@ annotations:
     - kind: added
       description: honeybeepf_llm_agent_session_baselines_total counts sessions whose first report was only a baseline, so missed session usage is visible
     - kind: added
+      description: honeybeepf_llm_agent_session_reports_dropped_total counts Managed Agents session stream lines dropped unread
+    - kind: added
       description: OpenAI fine-tuned models are priced by their base snapshot instead of being unpriced
     - kind: added
       description: Gemini Decisions calls on /v1 and on Vertex AI are recorded
@@ -63,6 +65,8 @@ annotations:
       description: honeybeepf_active_probes carries k8s.node.name, so the agent-missing alert works per node with any collector
     - kind: changed
       description: The bundled Prometheus no longer runs node-exporter, kube-state-metrics or pushgateway
+    - kind: fixed
+      description: A read over 16 KB loses only its uncaptured tail, so session reports at 4 KB boundaries and HTTP/2 responses in that read are recorded
     - kind: fixed
       description: An HTTP/2 connection is still read after a capture gap that cut a frame header
     - kind: fixed
