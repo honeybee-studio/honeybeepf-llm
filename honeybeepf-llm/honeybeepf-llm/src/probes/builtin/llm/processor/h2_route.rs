@@ -3,6 +3,7 @@
 
 use crate::probes::builtin::llm::background::PendingCall;
 
+use super::agent_route::session_created;
 use super::background::{defer, record_usage, settle_h2_poll};
 use super::*;
 
@@ -103,6 +104,9 @@ impl StreamProcessor {
             }
             http::H2Event::Unparsed { reason, matched } => {
                 outcome = Self::count_unparsed(reason, &ctx.with_match(matched));
+            }
+            http::H2Event::SessionCreated(created) => {
+                session_created(*created, background, self.transport, ctx);
             }
             http::H2Event::Resynced => crate::telemetry::record_h2_resynced(
                 #[cfg(feature = "k8s")]

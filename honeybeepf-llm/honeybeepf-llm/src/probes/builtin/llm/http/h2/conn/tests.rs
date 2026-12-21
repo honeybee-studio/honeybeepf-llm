@@ -2,6 +2,7 @@
 
 use super::super::super::set_detect_by_shape;
 use super::*;
+use crate::probes::builtin::llm::agent_sessions::Totals;
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
 const JSON: &[u8] =
@@ -226,6 +227,7 @@ fn counts(c2s: &[u8], s2c: &[u8], step: usize) -> (usize, usize) {
             H2Event::Deferred { .. }
             | H2Event::Poll { .. }
             | H2Event::Unparsed { .. }
+            | H2Event::SessionCreated(_)
             | H2Event::Resynced => {}
         };
         for chunk in c2s.chunks(step) {
@@ -274,6 +276,7 @@ fn drive(reads: &[(LlmDirection, Vec<u8>)]) -> (usize, usize, usize) {
             H2Event::Detected { .. }
             | H2Event::Deferred { .. }
             | H2Event::Poll { .. }
+            | H2Event::SessionCreated(_)
             | H2Event::Resynced => {}
         };
         conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, &mut on);
@@ -379,6 +382,68 @@ fn a_managed_agents_session_stream_is_counted_agent_session_not_recorded() {
         conn.feed(LlmDirection::Read, &ack_body, H2Gap::None, &mut on);
     }
     assert_eq!((recorded, agent), (0, 2));
+}
+
+/// The session a create's 2xx answer names, its coding undone, and how many `agent_session` counts it made.
+fn session_created(path: &[u8], status: &[u8], coding: &[u8], body: &[u8]) -> (Vec<String>, usize) {
+    let block = [
+        lit(b":method", b"POST"),
+        lit(b":authority", b"api.anthropic.com"),
+        lit(b":path", path),
+    ];
+    let coding = (!coding.is_empty()).then(|| lit(b"content-encoding", coding));
+    let head = [lit(b":status", status), coding.unwrap_or_default()].concat();
+    let mut conn = H2Conn::new();
+    let (mut created, mut agent) = (Vec::new(), 0);
+    let mut on = |e| match e {
+        H2Event::SessionCreated(c) => {
+            created.push(format!("{} {:?} {:?}", c.id, c.model, c.totals))
+        }
+        H2Event::Unparsed {
+            reason: UnparsedReason::AgentSession,
+            ..
+        } => agent += 1,
+        _ => {}
+    };
+    let request = [&PREFACE[..], &frame(1, 0x4 | 0x1, 1, &block.concat())].concat();
+    conn.feed(LlmDirection::Write, &request, H2Gap::None, &mut on);
+    // The body in 7-byte DATA frames, the last one ending the stream, read 13 bytes at a time.
+    let mut server = frame(1, 0x4, 1, &head);
+    let pieces = body.chunks(7).count();
+    for (i, piece) in body.chunks(7).enumerate() {
+        server.extend(frame(0, u8::from(i + 1 == pieces), 1, piece));
+    }
+    for read in server.chunks(13) {
+        conn.feed(LlmDirection::Read, read, H2Gap::None, &mut on);
+    }
+    (created, agent)
+}
+
+/// A create's 2xx answer starts its session's totals across split frames and reads, gzip-coded too; an
+/// error answer, or a session-shaped answer on another session path, starts nothing. Each is still counted
+/// once under `agent_session`.
+#[test]
+fn a_session_create_answer_names_the_session_it_starts() {
+    let session = br#"{"id":"sesn_h2","type":"session","agent":{"model":{"id":"claude-opus-5-5"}},"usage":{"input_tokens":7}}"#;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut gz, session).expect("gzip");
+    let gzipped = gz.finish().expect("gzip");
+    let totals = Totals::from_usage(&serde_json::json!({"input_tokens": 7})).expect("usage");
+    let want = vec![format!("sesn_h2 Some(\"claude-opus-5-5\") {totals:?}")];
+    let plain = session_created(b"/v1/sessions", b"200", b"", session);
+    assert_eq!(plain, (want.clone(), 1));
+    let coded = session_created(b"/v1/sessions?beta=true", b"201", b"gzip", &gzipped);
+    assert_eq!(coded, (want, 1));
+    for (path, status) in [
+        (&b"/v1/sessions"[..], &b"400"[..]),
+        (b"/v1/sessions/sesn_h2/events", b"200"),
+    ] {
+        assert_eq!(
+            session_created(path, status, b"", session),
+            (vec![], 1),
+            "{path:?}"
+        );
+    }
 }
 
 /// Opens stream 1 and feeds it `response` reads, returning the live `H2Conn` for an idle-sweep check.
