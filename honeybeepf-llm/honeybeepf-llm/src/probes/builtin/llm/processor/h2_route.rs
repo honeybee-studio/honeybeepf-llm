@@ -143,7 +143,12 @@ impl StreamProcessor {
         } else {
             self.take_h2_gap(direction)
         };
-        if truncated {
+        let limit = match self.transport {
+            Transport::Tls => capture_limit(direction),
+            Transport::Plain => plain_capture_limit(direction),
+        };
+        // A truncated call loses only what follows its last captured fragment.
+        if truncated && offset as usize + data_len >= (len as usize).min(limit) {
             let lost = (len as usize).saturating_sub(offset as usize + data_len);
             if lost > 0 {
                 self.set_h2_gap(direction, H2Gap::Skip(lost));

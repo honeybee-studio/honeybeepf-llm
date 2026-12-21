@@ -99,15 +99,14 @@ impl StreamProcessor {
             Transport::Plain => plain_capture_limit(direction),
         };
         let lost_before = offset != self.frag_next;
-        self.frag_next = if end as usize >= (len as usize).min(limit) {
-            0
-        } else {
-            end
-        };
+        let last = end as usize >= (len as usize).min(limit);
+        self.frag_next = if last { 0 } else { end };
         self.frag_dir = direction;
 
+        // A truncated call loses only what follows its last captured fragment.
+        let lost_after = truncated && last;
         let mut events = Vec::new();
-        let more = stream.feed(data, lost_before, truncated, &mut |e| events.push(e));
+        let more = stream.feed(data, lost_before, lost_after, &mut |e| events.push(e));
         let session = stream.session.clone();
         if !more {
             self.state = ProcessorState::Finished;

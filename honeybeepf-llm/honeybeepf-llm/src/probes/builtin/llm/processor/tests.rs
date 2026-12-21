@@ -447,6 +447,32 @@ fn test_managed_agents_event_stream_records_each_report_as_growth() {
 }
 
 #[test]
+fn test_managed_agents_event_stream_reads_a_report_across_fragments_of_a_truncated_read() {
+    let mut bg = BackgroundCalls::default();
+    let mut p = StreamProcessor::new();
+    send_with(&mut p, &mut bg, LlmDirection::Write, STREAM_REQUEST, None);
+    send_with(&mut p, &mut bg, LlmDirection::Read, STREAM_HEAD, None);
+    send_with(
+        &mut p,
+        &mut bg,
+        LlmDirection::Read,
+        &usage_report(900, 9),
+        None,
+    );
+    let filler = |n: usize| {
+        let line = format!(": {}\n", "x".repeat(n - 3));
+        format!("{:x}\r\n{line}\r\n", line.len()).into_bytes()
+    };
+    // A report across the first fragment boundary of a read longer than the capture limit.
+    let mut read = filler(4000);
+    read.extend(usage_report(950, 10));
+    read.extend(filler(20_000));
+    assert!(read.len() > capture_limit(LlmDirection::Read));
+    let out = send_with(&mut p, &mut bg, LlmDirection::Read, &read, None);
+    assert!(out.contains(&Outcome::Recorded), "{out:?}");
+}
+
+#[test]
 fn test_managed_agents_event_stream_reads_on_past_a_lost_read_and_ends_on_a_new_request() {
     let mut bg = BackgroundCalls::default();
     let mut p = StreamProcessor::new();
@@ -1921,6 +1947,21 @@ fn h2_loss_skips_a_truncated_tail_on_the_next_feed() {
         p.h2_loss(LlmDirection::Read, 0, 500, 500, false),
         H2Gap::None
     );
+}
+
+#[test]
+fn h2_loss_skips_a_truncated_tail_only_after_the_last_fragment() {
+    let mut p = StreamProcessor::new();
+    let mut gaps = Vec::new();
+    // A 20000-byte read sent as four 4096-byte fragments, then the next read.
+    for offset in (0..16384).step_by(4096) {
+        gaps.push(p.h2_loss(LlmDirection::Read, offset, 20000, 4096, true));
+        p.frag_next = if offset == 12288 { 0 } else { offset + 4096 };
+        p.frag_dir = LlmDirection::Read;
+    }
+    gaps.push(p.h2_loss(LlmDirection::Read, 0, 500, 500, false));
+    let none = H2Gap::None;
+    assert_eq!(gaps, [none, none, none, none, H2Gap::Skip(3616)]);
 }
 
 #[test]
