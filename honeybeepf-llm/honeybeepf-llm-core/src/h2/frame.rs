@@ -371,19 +371,7 @@ impl FrameReader {
             }
             // An ACK carries no settings; one with a payload is malformed.
             (FrameType::SETTINGS, _) if self.stream == 0 && !self.flags.has(Flags::ACK) => {
-                for &b in bytes {
-                    self.ctrl[self.ctrl_len] = b;
-                    self.ctrl_len += 1;
-                    if self.ctrl_len == 6 {
-                        self.ctrl_len = 0;
-                        let [i0, i1, v0, v1, v2, v3] = self.ctrl;
-                        if u16::from_be_bytes([i0, i1]) == SETTINGS_MAX_FRAME_SIZE {
-                            on(Frame::MaxFrameSize {
-                                size: u32::from_be_bytes([v0, v1, v2, v3]),
-                            });
-                        }
-                    }
-                }
+                self.settings(bytes, on);
             }
             _ => {}
         }
@@ -395,6 +383,23 @@ impl FrameReader {
             used += pad;
         }
         used
+    }
+
+    /// Gathers SETTINGS entries across reads and reports each SETTINGS_MAX_FRAME_SIZE.
+    fn settings(&mut self, bytes: &[u8], on: &mut impl FnMut(Frame<'_>)) {
+        for &b in bytes {
+            self.ctrl[self.ctrl_len] = b;
+            self.ctrl_len += 1;
+            if self.ctrl_len == 6 {
+                self.ctrl_len = 0;
+                let [i0, i1, v0, v1, v2, v3] = self.ctrl;
+                if u16::from_be_bytes([i0, i1]) == SETTINGS_MAX_FRAME_SIZE {
+                    on(Frame::MaxFrameSize {
+                        size: u32::from_be_bytes([v0, v1, v2, v3]),
+                    });
+                }
+            }
+        }
     }
 
     fn finish_frame(&mut self, on: &mut impl FnMut(Frame<'_>)) {

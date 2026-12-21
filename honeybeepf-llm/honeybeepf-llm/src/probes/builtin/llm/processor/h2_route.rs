@@ -124,8 +124,7 @@ impl StreamProcessor {
 
     /// The gap this HTTP/2 fragment must act on before its bytes are read. A dropped middle fragment and a
     /// truncated tail both have an exact size, so they are skipped within the current frame when they fit; a
-    /// new call starting while this direction's previous one was unfinished loses a tail of unknown size, so
-    /// it re-anchors. A call of the other direction in between is no loss.
+    /// new call over this direction's unfinished one loses a tail of unknown size, so it re-anchors.
     pub(super) fn h2_loss(
         &mut self,
         direction: LlmDirection,
