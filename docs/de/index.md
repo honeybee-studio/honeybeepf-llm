@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
+<!-- translated from docs/en/index.md, git blob c775dadabe6a -->
 
 <div class="hb-hero" markdown>
 
@@ -14,7 +14,7 @@ hide:
 
 <h1>Ihre LLM-Rechnung, <em>aufgeteilt nach Team.</em></h1>
 
-<p class="hb-sub">Ihr Anbieter schickt eine einzige Gesamtsumme. honeybeepf-llm zeigt, welcher Namespace, welcher Pod und
+<p class="hb-sub">Die Rechnung Ihres Anbieters teilt sich nach API-Schlüssel, Projekt oder Konto auf, nicht nach Workload, es sei denn, jede App versieht ihre eigenen Aufrufe mit Tags. honeybeepf-llm schätzt, welcher Namespace, welcher Pod und
 welches Modell sie verursacht hat, ohne Ihre Apps anzufassen.</p>
 
 [Schnellstart :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
@@ -119,7 +119,7 @@ Token und Dollar pro Namespace, Pod und Modell in Prometheus, samt [Grafana-Dash
 |---|---|---|---|
 | Änderung an der App | neue Basis-URL | Code hinzufügen, neu deployen | keine |
 | Im Anfragepfad | ja | im Prozess | nein: liest Kopien der Puffer |
-| Erfasste Aufrufe | nur die darüber gerouteten | nur instrumentierter Code | jeder Pod auf dem Node |
+| Erfasste Aufrufe | nur die darüber gerouteten | nur instrumentierter Code | jeder Pod auf dem Node mit einem [unterstützten TLS-Stack](providers.md#runtimes) |
 | API-Schlüssel | laufen hindurch | im App-Prozess | nie geloggt (nur Pfad, Modell, Token) |
 
 </div>

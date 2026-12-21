@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
+<!-- translated from docs/en/index.md, git blob c775dadabe6a -->
 
 <div class="hb-hero" markdown>
 
@@ -13,7 +13,7 @@ hide:
 
 <h1>你的 LLM 账单，<em>按团队拆分。</em></h1>
 
-<p class="hb-sub">服务商只给你一个总数。honeybeepf-llm 告诉你这笔钱花在了哪个命名空间、哪个 Pod、哪个模型上，而且无需改动应用。</p>
+<p class="hb-sub">服务商的账单按 API 密钥、项目或账户拆分；除非每个应用都给自己的调用打标签，否则不会按工作负载拆分。honeybeepf-llm 估算这笔钱花在了哪个命名空间、哪个 Pod、哪个模型上，而且无需改动应用。</p>
 
 [快速开始 :material-arrow-right:](quickstart.md){ .md-button .md-button--primary }
 [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
@@ -118,7 +118,7 @@ hide:
 |---|---|---|---|
 | 应用改动 | 换用新的 base URL | 添加代码并重新部署 | 无 |
 | 是否在请求路径中 | 是 | 在进程内 | 否：读取缓冲区副本 |
-| 能看到的调用 | 仅经它路由的调用 | 仅已插桩的代码 | 节点上的所有 Pod |
+| 能看到的调用 | 仅经它路由的调用 | 仅已插桩的代码 | 节点上的所有 Pod（使用[受支持的 TLS 栈](providers.md#runtimes)时） |
 | API 密钥 | 经过它传递 | 在应用进程中 | 从不记录（仅记录路径、模型和 token） |
 
 </div>

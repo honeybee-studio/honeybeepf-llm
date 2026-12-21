@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob bb1524e85869 -->
+<!-- translated from docs/en/index.md, git blob c775dadabe6a -->
 
 <div class="hb-hero" markdown>
 
@@ -13,8 +13,8 @@ hide:
 
 <h1>LLM 청구서를 <em>팀별로 나눕니다.</em></h1>
 
-<p class="hb-sub">프로바이더는 합계 하나만 보냅니다. honeybeepf-llm은 앱을 건드리지 않고, 어느 네임스페이스와 파드, 모델이
-그 비용을 썼는지 보여 줍니다.</p>
+<p class="hb-sub">프로바이더의 청구서는 API 키, 프로젝트, 계정 단위로 나뉘고, 모든 앱이 자기 호출에 태그를 붙이지 않는 한 워크로드 단위로는 나뉘지 않습니다. honeybeepf-llm은 앱을 건드리지 않고,
+어느 네임스페이스와 파드, 모델이 그 비용을 썼는지 추정합니다.</p>
 
 [빠른 시작 :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
 
@@ -118,7 +118,7 @@ hide:
 |---|---|---|---|
 | 앱 변경 | 새 base URL | 코드 추가, 재배포 | 없음 |
 | 요청 경로에 위치 | 예 | 프로세스 내부 | 아니요: 버퍼 사본을 읽음 |
-| 보이는 호출 | 거쳐 가는 호출만 | 계측한 코드의 호출만 | 노드의 모든 파드 |
+| 보이는 호출 | 거쳐 가는 호출만 | 계측한 코드의 호출만 | 노드의 모든 파드([지원하는 TLS 스택](providers.md#runtimes)을 쓰는 경우) |
 | API 키 | 게이트웨이를 지나감 | 앱 프로세스 안에 있음 | 로그에 남기지 않음(경로, 모델, 토큰만) |
 
 </div>

@@ -12,8 +12,8 @@ hide:
 
 <h1>Your LLM bill, <em>split by team.</em></h1>
 
-<p class="hb-sub">Your provider sends one total. honeybeepf-llm shows which namespace, pod and model spent it, without
-touching your apps.</p>
+<p class="hb-sub">Your provider's bill splits by API key, project or account, not by workload, unless every app tags its own calls. honeybeepf-llm estimates which namespace, pod and model
+spent it, without touching your apps.</p>
 
 [Quickstart :material-arrow-right:](quickstart.md){ .md-button .md-button--primary } [GitHub :fontawesome-brands-github:](https://github.com/honeybee-studio/honeybeepf-llm){ .md-button }
 
@@ -117,7 +117,7 @@ Tokens and dollars per namespace, pod and model in Prometheus, with a [Grafana d
 |---|---|---|---|
 | App change | new base URL | add code, redeploy | none |
 | In the request path | yes | in-process | no: reads buffer copies |
-| Calls it sees | only those routed through it | only instrumented code | every pod on the node |
+| Calls it sees | only those routed through it | only instrumented code | every pod on the node, on a [supported TLS stack](providers.md#runtimes) |
 | API keys | pass through it | in the app process | never logged (path, model, tokens only) |
 
 </div>
