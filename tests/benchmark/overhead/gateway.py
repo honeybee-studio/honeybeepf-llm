@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import statistics
@@ -26,12 +27,14 @@ SYSTEM_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 UPSTREAM = f"https://127.0.0.1:{oh.PORT}"
 
 
-def litellm(tmp, binary):
+def litellm(tmp, binary, callback=True):
     """LiteLLM's production guide for one VM: a worker per vCPU, production mode, a master key, error logs only; the
     system CA bundle passed as `ssl_verify`, as for a private CA. Its Prometheus callback counts tokens and spend, with
     a multiprocess directory so /metrics sums every worker, as its Prometheus docs say for several workers."""
     prom = tmp / "litellm-prometheus"
-    prom.mkdir(exist_ok=True)
+    shutil.rmtree(prom, ignore_errors=True)  # an empty directory per start, as prometheus_client asks
+    prom.mkdir()
+    callbacks = '  callbacks: ["prometheus"]\n' if callback else ""
     cfg = tmp / "litellm.yaml"
     cfg.write_text(f"""model_list:
   - model_name: gpt-4o-mini
@@ -44,13 +47,17 @@ litellm_settings:
   json_logs: true
   request_timeout: 600
   ssl_verify: {SYSTEM_BUNDLE}
-  callbacks: ["prometheus"]
-general_settings:
+{callbacks}general_settings:
   disable_error_logs: true
 """)
     env = {"LITELLM_MODE": "PRODUCTION", "LITELLM_LOG": "ERROR", "LITELLM_MASTER_KEY": os.environ["HB_GATEWAY_KEY"],
            "SSL_CERT_FILE": SYSTEM_BUNDLE, "PROMETHEUS_MULTIPROC_DIR": str(prom)}
     return [binary, "--config", str(cfg), "--port", "4000", "--num_workers", str(os.cpu_count())], env
+
+
+def litellm_no_callback(tmp, binary):
+    """litellm() without its Prometheus callback, so it counts no tokens: its cost without metrics."""
+    return litellm(tmp, binary, callback=False)
 
 
 def bifrost(tmp, binary):
@@ -76,8 +83,11 @@ def agent_router(tmp, binary):
 
 
 def series(pattern):
-    """Sum of every sample of a Prometheus series, matched with any labels."""
-    return lambda text: sum(float(v) for v in re.findall(rf"^{pattern}(?:\{{[^}}]*\}})? (\S+)$", text, re.M))
+    """Sum of every sample of a Prometheus series, matched with any labels; None if it has none."""
+    def total(text):
+        found = re.findall(rf"^{pattern}(?:\{{[^}}]*\}})? (\S+)$", text, re.M)
+        return sum(float(v) for v in found) if found else None
+    return total
 
 
 # name: start, port, path prefix the client puts before /v1/chat/completions, whether the client sends the gateway
@@ -86,6 +96,7 @@ GATEWAYS = {
     "litellm": (litellm, 4000, "", True, "http://127.0.0.1:4000/health/liveliness",
                 ("http://127.0.0.1:4000/metrics", series(r"litellm_(?:input|output)_tokens_metric_total"),
                  series("litellm_spend_metric_total"))),
+    "litellm-no-callback": (litellm_no_callback, 4000, "", True, "http://127.0.0.1:4000/health/liveliness", None),
     "bifrost": (bifrost, 8080, "/openai", False, "http://127.0.0.1:8080/health",
                 ("http://127.0.0.1:8080/metrics", series(r"bifrost_(?:input|output)_tokens_total"),
                  series("bifrost_cost_total"))),
@@ -93,7 +104,8 @@ GATEWAYS = {
     "agent-router": (agent_router, 1975, "", False, "http://127.0.0.1:1975/v1/models",
                      ("http://127.0.0.1:1064/metrics", oh.genai_tokens, None)),
 }
-NAMES = {"litellm": "LiteLLM", "bifrost": "Bifrost", "agent-router": "Agent Router (formerly Envoy AI Gateway)"}
+NAMES = {"litellm": "LiteLLM", "litellm-no-callback": "LiteLLM without its Prometheus callback", "bifrost": "Bifrost",
+         "agent-router": "Agent Router (formerly Envoy AI Gateway)"}
 # OpenAI's list price for gpt-4o-mini, USD per token (input, output): what a gateway's spend should come to
 GPT_4O_MINI_PRICE = (0.15e-6, 0.60e-6)
 
@@ -101,7 +113,7 @@ GPT_4O_MINI_PRICE = (0.15e-6, 0.60e-6)
 def version(name, binary):
     if name == "bifrost":  # bifrost-http prints no version
         return "?"
-    if name == "litellm":
+    if name.startswith("litellm"):
         out = subprocess.run([str(Path(binary).parent / "pip"), "show", "litellm"], capture_output=True, text=True).stdout
         return next((v.split()[1] for v in out.splitlines() if v.startswith("Version:")), "?")
     out = subprocess.run([binary, "version"], capture_output=True, text=True)
@@ -162,7 +174,7 @@ class Gateway:
             t.join()
 
     def counted(self):
-        """(tokens, USD) the gateway's metrics count so far; None for what it does not export."""
+        """(tokens, USD) the gateway's metrics count so far; None for what it does not export (yet)."""
         if not self.metrics:
             return None, None
         url, tokens, spend = self.metrics
@@ -239,8 +251,8 @@ def run_case(args, tmp, case, via, seed, duration=None):
         time.sleep(2)  # metrics catch up with the last calls
         (tokens, spend), (tokens0, spend0) = gw.counted(), gw.base
         row |= {"cpu": (gw.cpu() - c0) / n * 1000, "mem": gw.mem(), "startup": gw.startup,
-                "recorded": None if tokens is None else tokens - tokens0,
-                "spent": None if spend is None else spend - spend0}
+                "recorded": None if None in (tokens, tokens0) else tokens - tokens0,
+                "spent": None if None in (spend, spend0) else spend - spend0}
         gw.stop()
     return row
 
@@ -265,7 +277,7 @@ def report(args, rows, ver):
               "|---|---|---|---|---|---|---|"]
     for case in args.cases:
         mem = [statistics.median(r["mem"][i] for r in rows[case, True]) for i in range(3)]
-        ratio = lambda got, want: "not exported" if None in got else f"{sum(got) / want:.2%}"
+        ratio = lambda got, want: "not exported" if None in got else f"{sum(got) / want:.2%}" if want else "no usage returned"
         acc = ratio([r["recorded"] for r in rows[case, True]], sum(r["sent"] for r in rows[case, True]))
         usd = ratio([r["spent"] for r in rows[case, True]], sum(r["cost"] for r in rows[case, True]))
         lines.append(f"| {case} | {med(case, True, 'cpu'):.3f} | {mem[0]:.1f} | {mem[1]:.1f} | {mem[2]:.0f} | {acc} | {usd} |")

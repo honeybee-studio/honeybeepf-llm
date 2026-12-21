@@ -59,11 +59,11 @@ CHILDREN = []  # killed on exit, so a failed run never leaves a root agent attac
 
 
 def genai_tokens(metrics):
-    """Input plus output tokens in a Prometheus exposition, from the first GENAI_TOKENS family present."""
+    """Input plus output tokens in a Prometheus exposition, from the first GENAI_TOKENS family present; None if none is."""
     for series in GENAI_TOKENS:
         if found := series.findall(metrics):
             return sum(float(v) for v in found)
-    return 0.0
+    return None
 
 
 def spawn(cmd, **kw):
@@ -285,7 +285,7 @@ class Agent:
         metrics = urllib.request.urlopen(f"http://127.0.0.1:{OBI_PORT}/metrics", timeout=10).read().decode()
         print("token series:", sorted({re.split(r"[{ ]", s)[0] for s in metrics.splitlines()
                                        if "token" in s and not s.startswith("#")}), file=sys.stderr)
-        return round(genai_tokens(metrics))
+        return round(genai_tokens(metrics) or 0)  # no series yet: nothing recorded
 
     def drain(self):
         """Waits until the log has been quiet for 2 s, so calls still in the ringbuf are counted."""
