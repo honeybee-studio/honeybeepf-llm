@@ -85,10 +85,13 @@ fn test_frames_read_the_same_at_any_split() {
             frame(4, 0, 0, b"\0\x01\0\0\x10\0"), frame(6, 0, 0, &[0; 8]), frame(8, 0, 1, b"\0\0\x10\0"), frame(2, 0, 1, &[0; 5]),
             frame(0x42, 0x8, 1, b"zz"), late.clone()].concat(),
             vec![Data(1, d(b"late"))], None),
-        ("SETTINGS gives each MAX_FRAME_SIZE entry; ACK and other entries give nothing", [
+        ("SETTINGS gives each MAX_FRAME_SIZE entry; ACK, other entries and a stream's SETTINGS give nothing", [
             frame(4, 0, 0, b"\0\x01\0\0\x10\0\0\x05\0\x10\0\0\0\x04\0\x40\0\0"), frame(4, 0x1, 0, b""),
-            frame(4, 0x1, 0, b"\0\x05\0\x20\0\0"), late.clone()].concat(),
+            frame(4, 0x1, 0, b"\0\x05\0\x20\0\0"), frame(4, 0, 1, b"\0\x05\0\x20\0\0"), late.clone()].concat(),
             vec![MaxFrameSize(1 << 20), Data(1, d(b"late"))], None),
+        ("a stray byte past the last whole SETTINGS entry is not carried into the next SETTINGS", [
+            frame(4, 0, 0, b"\0\x05\0\x20\0\0\x09"), frame(4, 0, 0, b"\0\x05\0\x40\0\0"), late.clone()].concat(),
+            vec![MaxFrameSize(1 << 21), MaxFrameSize(1 << 22), Data(1, d(b"late"))], None),
         ("RST_STREAM gives its stream, GOAWAY its last-stream from the payload head", [
             frame(3, 0, 1, b"\0\0\0\x08"), frame(7, 0, 0, b"\0\0\0\x05\0\0\0\0debug"), late.clone()].concat(),
             vec![Reset(1), Goaway(5), Data(1, d(b"late"))], None),
