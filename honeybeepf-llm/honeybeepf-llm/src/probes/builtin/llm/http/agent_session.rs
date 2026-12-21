@@ -36,11 +36,12 @@ pub enum Dropped {
     Gap,
     /// It passed MAX_LINE.
     LineTooLong,
-    /// A coded stream cannot go on past lost bytes; counted once for the rest of the stream.
+    /// The rest of the stream is given up (coded past lost bytes, or over the HTTP/2 buffer budget); counted once.
     StreamStopped,
 }
 
 impl Dropped {
+    /// The `reason` label value.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Gap => "gap",

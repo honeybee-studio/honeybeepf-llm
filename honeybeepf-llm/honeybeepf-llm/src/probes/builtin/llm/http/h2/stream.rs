@@ -8,7 +8,7 @@ use honeybeepf_llm_core::byte_utils::contains_pattern;
 use honeybeepf_llm_core::types::UsageInfo;
 
 use super::super::agent_session::{
-    Created, EventStream, SessionEvent, created_body, creates_session,
+    Created, Dropped, EventStream, SessionEvent, created_body, creates_session,
 };
 use super::super::body::{BackgroundState, parse_response_json};
 use super::super::encoding;
@@ -413,6 +413,10 @@ impl H2Stream {
         let after = self.held();
         if after <= MAX_RESPONSE_BUFFER_SIZE && after.saturating_sub(before) <= room {
             return after as isize - before as isize;
+        }
+        if matches!(self.body, Body::Session(_)) {
+            self.session_events
+                .push(SessionEvent::Dropped(Dropped::StreamStopped));
         }
         self.body = Body::dropped();
         -(before as isize)

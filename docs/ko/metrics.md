@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 5820a4834f8c -->
+<!-- translated from docs/en/metrics.md, git blob 0cfdb4afccea -->
 
 # 메트릭 { #metrics }
 
@@ -74,7 +74,7 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 - 에이전트가 생성을 보지 못한 세션(재시작 전에 만들어졌거나, 다른 노드의 파드가 만든 세션)은 기준값부터 시작합니다. 첫 보고는 세지 않으므로, 이전 사용량은 두 번 세는 대신 빠집니다. 한 노드의 세션이 4,096개를 넘으면 가장 오래 보고가 없던 세션을 지우고, 그 세션이 다시 보고하면 기준값부터 다시 시작합니다.
 - `honeybeepf_llm_agent_session_baselines_total`은 기준값부터 시작할 때마다 한 번씩 세므로, 에이전트가 기록하지 못한 사용량이 있을 수 있는 세션이 몇 개인지 보여 줍니다. 금액은 주지 않습니다. 에이전트는 재시작(사용량이 이미 기록됨)과 보지 못한 생성을 구분할 수 없기 때문입니다. 에이전트가 아직 그 세션의 모델을 보지 못했으므로 `model`은 `unknown`입니다. 네임스페이스별 하루치: `sum by (target_namespace) (increase(honeybeepf_llm_agent_session_baselines_total[1d]))`.
 - 보고는 누적 합계이므로, 보고 하나를 잃어도 다음 보고가 메웁니다. 앱이 스트림을 닫아 둔 동안 보낸 보고는 노드를 지나가지 않으며, 앱이 다시 연결한 뒤의 다음 보고가 이를 메웁니다. 세션의 마지막 보고를 스트림에서 잃으면 그 보고에서 늘어난 만큼은 끝내 기록되지 않습니다. `honeybeepf_llm_agent_session_reports_dropped_total`이 그런 일이 있었을 수 있음을 보여 줍니다.
-- `honeybeepf_llm_agent_session_reports_dropped_total`은 에이전트가 읽지 못하고 버린 이벤트 스트림 줄을 `reason`별로 셉니다: `gap`(그 줄 안이나 바로 앞에서 바이트를 잃음), `line_too_long`(1 MiB를 넘는 줄), `stream_stopped`(gzip 스트림은 바이트를 잃은 뒤로 읽을 수 없으므로, 스트림의 나머지 전체를 한 번으로 셈). 버린 줄이 `session.usage` 보고였는지는 알 수 없으므로, 잃은 보고가 아니라 줄을 셉니다. `model`은 본 적이 있으면 그 세션의 모델이고, 아니면 `unknown`입니다.
+- `honeybeepf_llm_agent_session_reports_dropped_total`은 에이전트가 읽지 못하고 버린 이벤트 스트림 줄을 `reason`별로 셉니다: `gap`(연결에서 바이트를 잃어 읽던 줄을 버림. HTTP/2에서는 그 연결의 세션 스트림마다 한 줄씩 버림), `line_too_long`(1 MiB를 넘는 줄), `stream_stopped`(스트림의 나머지를 포기함: 압축된 스트림은 바이트를 잃은 뒤로 읽을 수 없고, HTTP/2 스트림은 연결의 버퍼 예산을 넘으면 포기함. 한 번으로 셈). 버린 줄이 `session.usage` 보고였는지는 알 수 없으므로, 잃은 보고가 아니라 줄을 셉니다. 이 값은 하한입니다: 공백 안에서 통째로 잃은 줄, 첫 이벤트 전에 포기했거나 압축이 깨져 포기한 스트림은 세지 않습니다. `model`은 본 적이 있으면 그 세션의 모델이고, 아니면 `unknown`입니다.
 - 한 노드에서 한 세션의 스트림 두 개가 같은 보고를 두 번 보내도 아무것도 더하지 않습니다. 서로 다른 두 노드의 파드가 같은 세션을 읽으면 각자 기록합니다.
 - 보고는 호출이 아니므로 `honeybeepf_llm_requests_total`이나 지연 시간을 더하지 않습니다.
 - 생성 응답과 이벤트 스트림 모두 HTTP/1.1과 HTTP/2에서 읽습니다.

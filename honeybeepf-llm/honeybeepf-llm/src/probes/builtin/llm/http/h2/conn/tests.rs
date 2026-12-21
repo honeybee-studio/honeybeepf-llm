@@ -994,6 +994,14 @@ fn a_session_event_stream_hands_on_each_report_at_any_split() {
     let mut lost = H2Stream::open_session(Instant::now(), "sesn_1".into());
     let held = lost.data(SESSION_EVENTS, usize::MAX);
     assert_eq!((held, lost.reads_session()), (0, false));
+    // An unended line past the connection's budget gives the stream up, counted once.
+    let mut full = H2Stream::open_session(Instant::now(), "sesn_1".into());
+    full.response_headers(Some(200), Some(b"text/event-stream"), b"");
+    full.data(b"data: {", 0);
+    full.data(b"\"type\"", 0);
+    let stopped = SessionEvent::Dropped(Dropped::StreamStopped);
+    assert_eq!(full.take_session_events(), [stopped]);
+    assert!(!full.reads_session());
 }
 
 /// A gap drops the line it may have cut; idle is never swept; an end or either reset removes it uncounted.
