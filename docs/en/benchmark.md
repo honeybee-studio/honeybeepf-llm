@@ -43,15 +43,92 @@ It takes about 10 minutes with the defaults. Use an otherwise idle host: the age
 
 The comparisons below use the same mock, clients and load:
 
-- `overhead.py --agent ./obi --obi` and `--agent ./agentsight --agentsight` measure the other eBPF agents the same way.
-- `gateway.py --gateway litellm|bifrost|envoy-ai-gateway --binary <path>` sends the calls through a gateway (as root: a CA made for the run joins the system certificate store while it lasts, so each gateway verifies the mock).
+- `overhead.py --agent ./obi --obi`, `--agent ./beyla --beyla` and `--agent ./agentsight --agentsight` measure the other eBPF agents the same way.
+- `gateway.py --gateway litellm|bifrost|agent-router --binary <path>` sends the calls through a gateway (as root: a CA made for the run joins the system certificate store while it lasts, so each gateway verifies the mock).
+- Token counts are read from each tool's own metrics. For the OpenTelemetry GenAI histograms, the scripts take the `gen_ai.client.inference.operation.{input,output}_tokens` names of semantic-conventions-genai v0.1.0 and the `gen_ai.client.token.usage` name they replace, and sum only the first one found.
 - `sdk.py --python <env> --instrument otel|openllmetry|openlit` makes the calls with the official `openai` SDK, with and without an instrumentation library turned on in the same environment.
 
 ## Compared with other tools
 
-Measured on the same VM as the v0.5.0 results on 2026-11-28, with the same load and five rounds per cell; honeybeepf-llm was measured again with the others (0.055 s per 1,000 `llm` calls, within the noise of the 0.052 below). Each tool runs as its docs say to run it, with the least it needs to count tokens; every setting is in the scripts. If one is not how a tool should be run, please [open an issue](https://github.com/honeybee-studio/honeybeepf-llm/issues): it will be measured again.
+Measured on 2026-12-21 on the same VM as the v0.5.0 results, now on kernel 7.0.0-48-generic (7.0.0-44 on 2026-11-28), with the same load and five rounds per cell (AgentSight three, to fit the one-hour limit of the VM run: it can take long to stop with many processes on the node). Every tool was measured the same day, honeybeepf-llm v0.7.0 included; each table names the versions. The VM was slower at `max` than on 2026-11-28 (about 9,600 calls/s straight to the mock instead of 11,000), so compare `max` numbers only within one date. Each tool runs as its docs say to run it, with the least it needs to count tokens; every setting is in the scripts. If one is not how a tool should be run, please [open an issue](https://github.com/honeybee-studio/honeybeepf-llm/issues): it will be measured again.
 
 The tools count tokens in three ways, which cost in different places: an **agent** on the node (its own process), a **gateway** every call passes through (its own processes, and a hop on every call), or a **library** in the app (CPU in the app's own processes). The table puts the cost each way adds side by side; the sections below give the settings and the full numbers.
+
+| `llm` case, 200 calls/s (2026-12-21) | Way | Added CPU s / 1,000 calls | Added memory | App p99 ms, without → with | Tokens recorded (`llm` · `max`) |
+|---|---|---|---|---|---|
+| honeybeepf-llm v0.7.0 | agent | 0.050 | 22 MB | 2.62 → 2.28 | 100% · 100% |
+| OBI v1.0.0 | agent | 0.350 | 90 MB | 2.23 → 3.46 | 99.29% · 99.98% |
+| Grafana Beyla 3.47.0 | agent | 0.631 | 158 MB | 3.16 → 3.74 | 99.53% · 96.02% |
+| OBI v1.0.1 | agent | 0.696 | 137 MB | 2.45 → 3.32 | 99.25% · 94.20% |
+| AgentSight v1.0.36 | agent | 1.169 | 201 MB | 2.80 → 2.77 | 100% · 0.01% |
+| Bifrost v2.9.2 | gateway | 1.752 | 628 MB | 2.83 → 3.27 | 100% · 100% |
+| Agent Router v1.3.0 (formerly Envoy AI Gateway) | gateway | 1.862 | 296 MB | 1.17 → 6.59 | 100% · 100% |
+| LiteLLM 1.114.2, Prometheus callback off | gateway | 14.55 | 3,005 MB | 2.45 → 1,602 (fell behind) | not exported |
+| LiteLLM 1.114.2, Prometheus callback on | gateway | 15.87 | 3,036 MB | 2.77 → 3,603 (fell behind) | 100% · 100% |
+| OpenTelemetry openai-v2 2.4b0 | library | 0.493 | 10 MB per app process | 9.00 → 8.81 | 100% · 100% |
+| OpenLIT 1.45.0 | library | 1.150 | 56 MB per app process | 14.13 → 11.96 | 100% · 100% |
+| OpenLLMetry 0.64.1 | library | 1.356 | 28 MB per app process | 6.66 → 10.54 | 100% · 100% |
+
+- Every row is what counting adds, and nothing the app spends anyway: for an agent or a gateway, its own processes (CPU, and PSS of all of them); for a library, the app's CPU and each app process's maximum RSS with the library on, minus the same with it off. With many app processes on a node, a library's memory adds up per process.
+- The library rows on their own: the app's CPU with the `openai` SDK alone was 2.51, 2.55 and 2.47 s per 1,000 calls (openai-v2, OpenLIT, OpenLLMetry), and 3.00, 3.70 and 3.82 s with the library on; max RSS per app process went from 82, 100 and 83 MB to 93, 155 and 111 MB. Their p99 moves more between runs than the library adds.
+- A gateway does more than count: keys, routing, retries, budgets and caching. A library also builds traces. The agents only record.
+
+### Agents on the node
+
+All of them read TLS with eBPF uprobes on the shared `libssl`; the agent runs as a separate process. Measured 2026-12-21.
+
+| | honeybeepf-llm v0.7.0 | OBI v1.0.0 | Grafana Beyla 3.47.0 | OBI v1.0.1 | AgentSight v1.0.36 |
+|---|---|---|---|---|---|
+| CPU s / 1k calls: `llm` · `non-llm` · `max` | 0.050 · 0.017 · 0.007 | 0.350 · 0.187 · 0.138 | 0.631 · 0.525 · 0.211 | 0.696 · 0.202 · 0.211 | 1.169 · 0.538 · 0.135 |
+| PSS MB · BPF maps MB (`llm`) | 21.8 · 22.5 | 89.7 · 180.9 | 157.7 · 334.5 | 136.5 · 322.6 | 201.4 · 40.2 |
+| `max` calls/s, without → with | 9,621 → 9,458 (−1.7%) | 9,677 → 5,379 (−44.4%) | 9,608 → 5,001 (−47.9%) | 9,654 → 5,045 (−47.7%) | 9,595 → 7,843 (−18.3%) |
+| `max` p99 ms, without → with | 0.88 → 1.15 | 0.88 → 3.35 | 0.88 → 3.07 | 0.88 → 3.15 | 0.88 → 1.08 |
+| Tokens recorded: `llm` · `non-llm` · `max` | 100% · 100% · 100% | 99.29% · 98.11% · 99.98% | 99.53% · 97.15% · 96.02% | 99.25% · 98.21% · 94.20% | 100% · 100% · 0.01% |
+| Start, 1,000 idle processes | 0.17 s | 4.06 s | 3.91 s | 5.49 s | 0.28 s |
+
+- **OBI and Beyla** run with the same config file: the OpenAI GenAI capture on the `python3` processes, a 64 KB HTTP buffer (as in OBI's own GenAI tests) and only the `genai` metrics, kept for Prometheus and not scraped during a run. Tokens come from the `gen_ai_client_token_usage` sums, the name all three versions still export. Each instruments a process only once it has found it, so the clients of every agent start 5 s after the agent. Neither keeps a count of the calls it could not read. Both build an HTTP span for every request they see: the table is what counting LLM tokens with them costs, not a measure of OBI or Beyla as a whole.
+- They tell an OpenAI call over HTTP/1.1 by the response headers api.openai.com sends, which the mock sends too. Beyla 3.47.0 also ships OBI's fallback ([OBI #4208](https://github.com/open-telemetry/opentelemetry-ebpf-instrumentation/pull/4208)), which recognizes such a call without those headers by its exact path (`/v1/chat/completions` and four others) and a model name starting with `gpt`; it does not cover a path prefix such as `/openai/v1/...`. Since the mock sends the headers, this run does not show the fallback on its own.
+- Beyla 3.47.0 publishes no binary on its GitHub release; the `beyla` binary comes from the `grafana/beyla:3.47.0` image (linux/amd64, `sha256:341384d5…`), with each layer's digest checked. OBI v1.0.1 is its release tarball; OBI v1.0.0 is the binary measured on 2026-11-28, run again on the same day as the others. v1.0.0 matched its 2026-11-28 numbers (0.376 s per 1,000 `llm` calls, 84 MB, −35.7% at `max` then), so the higher CPU, memory and BPF maps of v1.0.1 and Beyla 3.47.0 came with those versions, not with the kernel.
+- **AgentSight** runs `record -c python3 --no-server`; tokens come from `report token`, and CPU and memory include the two loaders it starts (`sslsniff`, `process`). The mock runs under another name so AgentSight does not trace it, which spares it the mock's half of the work that the other agents do. At `max` it recorded 0.01% of the tokens. Its `capture_loss` counter could not be read in the measured run; in a 5 s check run the same day it showed 524,263 events dropped at `max` (0 in the other cases). On 2026-11-28 (v1.0.35) the cause was that each SSL call reserves a 256 KB slot in a 16 MB ring buffer, so 64 calls in flight fill it. Its lower CPU at `max` reflects the calls it dropped.
+- honeybeepf-llm keeps every call it cannot read in `honeybeepf_llm_responses_unparsed_total` with a reason; none were lost.
+
+### Gateways
+
+`gateway.py` runs the `llm` and `max` cases straight to the mock and through the gateway, which the clients call over plain HTTP on the node, as an in-cluster app would. Each gateway verifies the mock's certificate and starts after 5 s of warm-up calls from 8 threads, so its workers have loaded their code. Measured 2026-12-21.
+
+| | Bifrost v2.9.2 | Agent Router v1.3.0 (formerly Envoy AI Gateway) | LiteLLM 1.114.2, callback off | LiteLLM 1.114.2, callback on |
+|---|---|---|---|---|
+| Settings | its 4-vCPU profile: pool 15,000, buffer 20,000, concurrency 5,000, `GOGC=200`; no inference auth (it needs virtual keys) | `aigw run` with its generated OpenAI config (its docs present it for local use; production runs the Kubernetes controller) | its production guide for one VM: a worker per vCPU (4), production mode, a master key, error logs only, no database | the same, plus its Prometheus callback and `PROMETHEUS_MULTIPROC_DIR`, so `/metrics` sums the four workers, as its Prometheus docs say |
+| CPU s / 1k calls: `llm` · `max` | 1.75 · 0.67 | 1.86 · 0.71 | 14.55 · 14.53 | 15.87 · 15.81 |
+| PSS MB (processes) | 628 (1) | 296 (2) | 3,005 (6) | 3,036 (6) |
+| `llm` calls/s and p99 ms through it (target 200/s) | 200 · 3.27 | 200 · 6.59 | 195 · 1,602 | 181 · 3,603 |
+| `max` calls/s through it (about 9,600 straight) | 2,715 | 2,484 | 198 | 183 |
+| Tokens counted by its metrics | 100% (`bifrost_{input,output}_tokens_total`) | 100% (`gen_ai_client_token_usage`) | not exported | 100% (`litellm_{input,output}_tokens_metric_total`) |
+| USD counted by its metrics, against list price | 100% (`bifrost_cost_total`) | not exported | not exported | 100% (`litellm_spend_metric_total`) |
+| Start to its health check | 0.6 s | 1.4 s | 8.3 s | 8.3 s |
+
+- List price: OpenAI's for gpt-4o-mini ($0.15 input and $0.60 output per 1M tokens), on the usage the clients received.
+- `max` through a gateway is bound by its CPU and by the clients, each with one call in flight. The clients, the mock and the gateway share 4 vCPU.
+- LiteLLM's Prometheus callback is free in 1.114.2 (no license check in its code). The 2026-11-28 run left it off, so its row read "not exported": that was this benchmark's setting, not a LiteLLM limit. The callback adds about 9% CPU (14.55 to 15.87 s per 1,000 calls) and 31 MB. Either way LiteLLM used close to 3 cores, more than this VM leaves it next to the clients and the mock, and fell behind at 200 calls/s: 169 to 197 calls/s per round with the callback off (p99 0.9 to 9.1 s), 164 to 182 with it on (p99 3.4 to 10.7 s). LiteLLM's own benchmark plans for about 100 calls/s per four-worker pod on an 8-vCPU c7a.2xlarge, with 651 ms p99 overhead at 200 calls/s ([v1.110.0](https://docs.litellm.ai/docs/benchmarks)). Options its tuning guide lists as optional, such as the Granian server or admission control, were not tried and may change these numbers.
+- Agent Router v1.3.0 still exports `gen_ai.client.token.usage`, not the semantic-conventions-genai v0.1.0 names. Bifrost's profile preallocates 15,000 objects (`initial_pool_size`), which its docs describe as more memory for more speed.
+- A real provider call takes seconds, which hides the milliseconds a gateway adds.
+
+### Libraries in the app
+
+`sdk.py` makes the same calls with the official `openai` SDK (sync client, JSON and `stream=True` with usage) and compares the app's CPU, memory and latency with the library off and on in the same Python 3.14 environment. Each library runs with its defaults, its data kept in memory (an OpenTelemetry in-memory span exporter and metric reader), so nothing is exported; tokens come from the `gen_ai.usage.*` attributes on its spans. Measured 2026-12-21.
+
+| | OpenTelemetry openai-v2 2.4b0 | OpenLLMetry 0.64.1 | OpenLIT 1.45.0 |
+|---|---|---|---|
+| Records prompts and completions by default | no | yes | yes |
+| App CPU s / 1k calls, off → on (`llm`) | 2.51 → 3.00 (+0.49) | 2.47 → 3.82 (+1.36) | 2.55 → 3.70 (+1.15) |
+| Max RSS per app process MB, off → on | 82 → 93 | 83 → 111 | 100 → 155 |
+| `max` calls/s, off → on | 1,388 → 1,255 (−9.6%) | 1,396 → 974 (−30.2%) | 1,418 → 1,025 (−27.7%) |
+| Tokens recorded: `llm` · `max` | 100% · 100% | 100% · 100% | 100% · 100% |
+
+- openai-v2 2.4b0 and OpenLIT 1.45.0 are still their latest releases. openai-v2 is installed with `opentelemetry-util-genai==0.4b0`: later releases of that package rename the module 2.4b0 imports. By its code, it records the tokens of a streamed call on its span only, not in its token metric. OpenLLMetry's tests cover Python up to 3.13; it ran on 3.14 here. OpenLIT 1.45.0 requires `openai` below 3, so its environment has `openai` 2.54.0 (3.51.0 in the others), and it also instruments `httpx` by default; it is given a local copy of its price file, which it downloads at start otherwise.
+
+<details markdown>
+<summary>Comparison of 2026-11-28 (kernel 7.0.0-44)</summary>
 
 | `llm` case, 200 calls/s | Way | Added CPU s / 1,000 calls | Added memory | App p99 ms, without → with | Tokens recorded (`llm` · `max`) |
 |---|---|---|---|---|---|
@@ -60,69 +137,19 @@ The tools count tokens in three ways, which cost in different places: an **agent
 | AgentSight v1.0.35 | agent | 1.171 | 198 MB | 2.12 → 2.62 | 100% · 0.02% |
 | Envoy AI Gateway v1.2.1 | gateway | 1.711 | 284 MB | 2.90 → 6.44 | 100% · 100% |
 | Bifrost v2.5.1 | gateway | 2.537 | 491 MB | 2.40 → 8.04 | 100% · 100% |
-| LiteLLM 1.110.0 | gateway | 12.56 | 2,365 MB | 2.26 → 4,000 (fell behind) | not exported |
+| LiteLLM 1.110.0, Prometheus callback off | gateway | 12.56 | 2,365 MB | 2.26 → 4,000 (fell behind) | not exported |
 | OpenTelemetry openai-v2 2.4b0 | library | 0.246 | 10 MB per app process | 10.76 → 8.84 | 100% · 100% |
 | OpenLIT 1.45.0 | library | 0.993 | 56 MB per app process | 11.99 → 10.60 | 100% · 100% |
 | OpenLLMetry 0.63.0 | library | 1.445 | 28 MB per app process | 9.25 → 11.26 | 100% · 100% |
 
-- Every row is what counting adds, and nothing the app spends anyway: for an agent or a gateway, its own processes (CPU, and PSS of all of them); for a library, the app's CPU and each app process's maximum RSS with the library on, minus the same with it off. With many app processes on a node, a library's memory adds up per process.
-- The library rows on their own: the app's CPU with the `openai` SDK alone was 2.67, 2.80 and 2.68 s per 1,000 calls (openai-v2, OpenLIT, OpenLLMetry), and 2.91, 3.80 and 4.13 s with the library on; max RSS per app process went from 83, 101 and 83 MB to 93, 156 and 111 MB. Their p99 moves more between runs than the library adds.
-- A gateway does more than count: keys, routing, retries, budgets and caching. A library also builds traces. The agents only record.
+`max` straight to the mock was about 11,000 calls/s that day. LiteLLM's "not exported" came from this benchmark leaving its Prometheus callback off.
 
-### Agents on the node
-
-All three read TLS with eBPF uprobes on the shared `libssl`; the agent runs as a separate process.
-
-| | honeybeepf-llm v0.5.0 | OBI v1.0.0 | AgentSight v1.0.35 |
-|---|---|---|---|
-| CPU s / 1k calls: `llm` · `non-llm` · `max` | 0.055 · 0.020 · 0.006 | 0.376 · 0.238 · 0.127 | 1.171 · 0.515 · 0.107 |
-| PSS MB · BPF maps MB (`llm`) | 18.3 · 22.5 | 84.4 · 180.9 | 198.4 · 40.2 |
-| `max` calls/s, without → with | 11,159 → 10,569 (−5.3%) | 11,061 → 7,111 (−35.7%) | 11,140 → 10,025 (−10.0%) |
-| `max` p99 ms, without → with | 0.81 → 0.91 | 0.82 → 2.69 | 0.81 → 0.90 |
-| Tokens recorded: `llm` · `non-llm` · `max` | 100% · 100% · 100% | 99.3% · 98.3% · 99.98% | 100% · 100% · 0.02% |
-| Start, 1,000 idle processes | 0.13 s | 3.39 s | 0.32 s |
-
-- **OBI** instruments the `python3` processes with its OpenAI GenAI capture, a 64 KB HTTP buffer (as in OBI's own GenAI tests) and only its `genai` metrics, kept for Prometheus and not scraped during a run; tokens come from its `gen_ai_client_token_usage` sums. It tells an OpenAI call over HTTP/1.1 by the response headers the mock sends, and instruments a process only once it has found it, so the clients of all three agents start 5 s after the agent. OBI keeps no count of the calls it could not read. It builds an HTTP span for every request it sees: the table is what counting LLM tokens with it costs, not a measure of OBI as a whole.
-- **AgentSight** runs `record -c python3 --no-server`; tokens come from `report token`, and CPU and memory include the two loaders it starts (`sslsniff`, `process`). The mock runs under another name so AgentSight does not trace it, which spares it the mock's half of the work that the other two agents do. At `max` it recorded 0.02% of the tokens: its `capture_loss` counter showed 1.9 to 3.3 million events dropped per run (0 in the other cases), as each SSL call reserves a 256 KB slot in a 16 MB ring buffer, so 64 calls in flight fill it. Its lower CPU at `max` reflects the calls it dropped.
-- honeybeepf-llm keeps every call it cannot read in `honeybeepf_llm_responses_unparsed_total` with a reason; none were lost.
-
-### Gateways
-
-`gateway.py` runs the `llm` and `max` cases straight to the mock and through the gateway, which the clients call over plain HTTP on the node, as an in-cluster app would. Each gateway verifies the mock's certificate and starts after 5 s of warm-up calls from 8 threads, so its workers have loaded their code.
-
-| | LiteLLM 1.110.0 | Bifrost v2.5.1 | Envoy AI Gateway v1.2.1 |
-|---|---|---|---|
-| Settings | its production guide for one VM: a worker per vCPU (4), production mode, a master key, error logs only, no database | its 4-vCPU profile: pool 15,000, buffer 20,000, concurrency 5,000, `GOGC=200`; no inference auth (it needs virtual keys) | `aigw run` with its generated OpenAI config (its docs present it for local use; production runs the Kubernetes controller) |
-| CPU s / 1k calls: `llm` · `max` | 12.56 · 11.12 | 2.54 · 0.97 | 1.71 · 0.68 |
-| PSS MB (processes) | 2,365 (6) | 491 (1) | 284 (2) |
-| `llm` calls/s and p99 ms through it (target 200/s) | 186 · 4,000 | 200 · 8.04 | 200 · 6.44 |
-| `max` calls/s through it (11,000 straight) | 252 | 1,866 | 3,084 |
-| Tokens counted by its metrics | not exported | 100% | 100% |
-| Start to its health check | 5.8 s | 0.4 s | 2.0 s |
-
-- `max` through a gateway is bound by its CPU and by the clients, each with one call in flight. The clients, the mock and the gateway share 4 vCPU.
-- LiteLLM needs about 2.5 cores for 200 calls/s here, which leaves it at the edge of this VM: in this run it fell behind (186 calls/s, p99 4 s); in an earlier run on the same VM, with certificate verification off, it kept up (200 calls/s, p99 22 ms). Bifrost's profile preallocates 15,000 objects (`initial_pool_size`), which its docs describe as more memory for more speed.
-- A real provider call takes seconds, which hides the milliseconds a gateway adds.
-
-### Libraries in the app
-
-`sdk.py` makes the same calls with the official `openai` SDK (sync client, JSON and `stream=True` with usage) and compares the app's CPU, memory and latency with the library off and on in the same Python 3.14 environment. Each library runs with its defaults, its data kept in memory (an OpenTelemetry in-memory span exporter and metric reader), so nothing is exported; tokens come from the `gen_ai.usage.*` attributes on its spans.
-
-| | OpenTelemetry openai-v2 2.4b0 | OpenLLMetry 0.63.0 | OpenLIT 1.45.0 |
-|---|---|---|---|
-| Records prompts and completions by default | no | yes | yes |
-| App CPU s / 1k calls, off → on (`llm`) | 2.67 → 2.91 (+0.25) | 2.68 → 4.13 (+1.45) | 2.80 → 3.80 (+0.99) |
-| Max RSS per app process MB, off → on | 83 → 93 | 83 → 111 | 101 → 156 |
-| `max` calls/s, off → on | 1,832 → 1,645 (−10.2%) | 1,839 → 1,274 (−30.7%) | 1,874 → 1,424 (−24.0%) |
-| Tokens recorded: `llm` · `max` | 100% · 100% | 100% · 100% | 100% · 100% |
-
-- openai-v2 is installed with `opentelemetry-util-genai==0.4b0`: later releases of that package rename the module 2.4b0 imports. By its code, it records the tokens of a streamed call on its span only, not in its token metric. OpenLLMetry's tests cover Python up to 3.13; it ran on 3.14 here. OpenLIT 1.45.0 requires `openai` below 3, so its environment has `openai` 2.54.0 (3.51.0 in the others), and it also instruments `httpx` by default; it is given a local copy of its price file, which it downloads at start otherwise.
+</details>
 
 ### Not compared
 
 | Tool | Why |
 |---|---|
-| Grafana Beyla | OBI started as Beyla, and Beyla is now built on OBI: the same engine |
 | Coroot node agent | its eBPF LLM support counts requests and latency, not tokens |
 | Pixie | no LLM token parsing, and it needs Kubernetes |
 | Aurva AIOStack | the repository holds Helm charts only; the agent is a prebuilt image that needs an account and sends its data to the vendor's service, where the token counts are shown |
