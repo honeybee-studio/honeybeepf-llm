@@ -192,6 +192,9 @@ pub struct StreamProcessor {
     /// A captured gap pending for an HTTP/2 direction (client=Write, server=Read), applied on its next feed.
     h2_gap_client: H2Gap,
     h2_gap_server: H2Gap,
+    /// `frag_next` per HTTP/2 direction: Go writes from one thread between the fragments of a read on another.
+    h2_next_client: u32,
+    h2_next_server: u32,
     /// The detected request is a record-only provider, so its response is counted under this reason
     /// without reading its usage.
     record_only: Option<UnparsedReason>,
@@ -232,6 +235,8 @@ impl StreamProcessor {
             continuation: None,
             h2_gap_client: H2Gap::None,
             h2_gap_server: H2Gap::None,
+            h2_next_client: 0,
+            h2_next_server: 0,
             record_only: None,
             matched: MatchedBy::Host,
             transport: Transport::Tls,
@@ -324,8 +329,7 @@ impl StreamProcessor {
                 self.state = ProcessorState::Http2(Box::new(http::H2Conn::new()));
             }
             let gap = self.h2_loss(direction, offset, len, data.len(), truncated);
-            self.frag_next = if complete { 0 } else { end };
-            self.frag_dir = direction;
+            self.set_h2_next(direction, if complete { 0 } else { end });
             return self.feed_http2(direction, data, gap, background, ctx);
         }
 
@@ -856,6 +860,7 @@ impl StreamProcessor {
         self.continuation = None;
         self.h2_gap_client = H2Gap::None;
         self.h2_gap_server = H2Gap::None;
+        (self.h2_next_client, self.h2_next_server) = (0, 0);
         self.record_only = None;
         self.matched = MatchedBy::Host;
     }

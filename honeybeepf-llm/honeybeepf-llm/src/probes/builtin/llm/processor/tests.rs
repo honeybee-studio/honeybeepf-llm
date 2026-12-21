@@ -1921,8 +1921,7 @@ fn test_only_a_queued_background_object_defers_its_call() {
 #[test]
 fn h2_loss_skips_a_dropped_middle_fragment_by_its_exact_size() {
     let mut p = StreamProcessor::new();
-    p.frag_next = 16384;
-    p.frag_dir = LlmDirection::Read;
+    p.h2_next_server = 16384;
     // A read fragment at 32768 when 16384 was expected: exactly 16384 bytes dropped, skipped here now.
     assert_eq!(
         p.h2_loss(LlmDirection::Read, 32768, 49152, 16384, false),
@@ -1956,8 +1955,7 @@ fn h2_loss_skips_a_truncated_tail_only_after_the_last_fragment() {
     // A 20000-byte read sent as four 4096-byte fragments, then the next read.
     for offset in (0..16384).step_by(4096) {
         gaps.push(p.h2_loss(LlmDirection::Read, offset, 20000, 4096, true));
-        p.frag_next = if offset == 12288 { 0 } else { offset + 4096 };
-        p.frag_dir = LlmDirection::Read;
+        p.h2_next_server = if offset == 12288 { 0 } else { offset + 4096 };
     }
     gaps.push(p.h2_loss(LlmDirection::Read, 0, 500, 500, false));
     let none = H2Gap::None;
@@ -1965,22 +1963,57 @@ fn h2_loss_skips_a_truncated_tail_only_after_the_last_fragment() {
 }
 
 #[test]
-fn h2_loss_resyncs_the_previous_direction_when_a_new_call_interrupts_it() {
+fn h2_loss_resyncs_a_direction_whose_previous_call_was_left_unfinished() {
     let mut p = StreamProcessor::new();
-    // A write call is left unfinished when a read call starts: the write lost a tail of unknown size.
-    p.frag_next = 4096;
-    p.frag_dir = LlmDirection::Write;
+    // A write call is left unfinished: a read in between is no loss, the write's next call re-anchors.
+    p.h2_next_client = 4096;
     assert_eq!(
         p.h2_loss(LlmDirection::Read, 0, 500, 500, false),
         H2Gap::None
     );
-    // The read completed; the write re-anchors on its next feed.
-    p.frag_next = 0;
-    p.frag_dir = LlmDirection::Read;
     assert_eq!(
         p.h2_loss(LlmDirection::Write, 0, 100, 100, false),
         H2Gap::Resync
     );
+}
+
+#[test]
+fn h2_a_write_between_the_fragments_of_a_read_loses_nothing() {
+    use LlmDirection::{Read, Write};
+    use honeybeepf_llm_core::h2::frame::PREFACE;
+    // Go reads a response in 16 KB calls while the body reader writes WINDOW_UPDATE on another thread, so a
+    // write can land between two fragments of a read; with 1 MiB frames a resync never re-anchors.
+    let run = |write_at: Option<(usize, usize)>| {
+        let mut p = StreamProcessor::new();
+        let mut bg = BackgroundCalls::default();
+        let mut out = Vec::new();
+        for call in [
+            PREFACE.to_vec(),
+            h2_frame(4, 0, 0, &[0, 5, 0, 0x10, 0, 0]),
+            h2_req(b"POST", b"api.openai.com", b"/v1/chat/completions", 1),
+        ] {
+            out.extend(send_with(&mut p, &mut bg, Write, &call, None));
+        }
+        let pad = "x".repeat(200_000);
+        let body = format!(
+            r#"{{"id":"c1","object":"chat.completion","model":"gpt-4o","choices":[{{"message":{{"content":"{pad}"}}}}],"usage":{{"prompt_tokens":11,"completion_tokens":5001,"total_tokens":5012}}}}"#
+        );
+        let server = [h2_frame(4, 0, 0, b""), h2_json_response(1, body.as_bytes())].concat();
+        for (n, read) in server.chunks(16_384).enumerate() {
+            for (i, frag) in read.chunks(MAX_SSL_BUF_SIZE).enumerate() {
+                if write_at == Some((n, i)) {
+                    let update = h2_frame(8, 0, 1, &[0, 1, 0, 0]);
+                    out.extend(send_with(&mut p, &mut bg, Write, &update, None));
+                }
+                let offset = (i * MAX_SSL_BUF_SIZE) as u32;
+                let len = read.len() as u32;
+                out.push(p.handle_fragment(Read, frag, offset, len, false, &mut bg, &ctx()));
+            }
+        }
+        count(&out, Outcome::Recorded)
+    };
+    assert_eq!(run(None), 1);
+    assert_eq!(run(Some((3, 2))), 1);
 }
 
 /// A minimal HTTP/2 frame (9-byte header + payload), for mid-stream-join detection tests.

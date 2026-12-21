@@ -32,8 +32,7 @@ impl StreamProcessor {
         self.state = ProcessorState::Http2(Box::new(http::H2Conn::new_midjoin()));
         self.h2_gap_client = H2Gap::Resync;
         self.h2_gap_server = H2Gap::Resync;
-        self.frag_next = if complete { 0 } else { end };
-        self.frag_dir = direction;
+        self.set_h2_next(direction, if complete { 0 } else { end });
         let gap = self.take_h2_gap(direction);
         Some(self.feed_http2(direction, &client, gap, background, ctx))
     }
@@ -125,7 +124,8 @@ impl StreamProcessor {
 
     /// The gap this HTTP/2 fragment must act on before its bytes are read. A dropped middle fragment and a
     /// truncated tail both have an exact size, so they are skipped within the current frame when they fit; a
-    /// new call starting while the previous was unfinished loses a tail of unknown size, so it re-anchors.
+    /// new call starting while this direction's previous one was unfinished loses a tail of unknown size, so
+    /// it re-anchors. A call of the other direction in between is no loss.
     pub(super) fn h2_loss(
         &mut self,
         direction: LlmDirection,
@@ -134,12 +134,17 @@ impl StreamProcessor {
         data_len: usize,
         truncated: bool,
     ) -> H2Gap {
-        if offset == 0 && self.frag_next != 0 {
-            self.set_h2_gap(self.frag_dir, H2Gap::Resync);
+        let next = match direction {
+            LlmDirection::Write => self.h2_next_client,
+            LlmDirection::Read => self.h2_next_server,
+            _ => 0,
+        };
+        if offset == 0 && next != 0 {
+            self.set_h2_gap(direction, H2Gap::Resync);
         }
-        // A dropped middle fragment: exactly `offset - frag_next` bytes are missing, here and now.
-        let now = if offset != 0 && offset > self.frag_next {
-            H2Gap::Skip((offset - self.frag_next) as usize)
+        // A dropped middle fragment: exactly `offset - next` bytes are missing, here and now.
+        let now = if offset != 0 && offset > next {
+            H2Gap::Skip((offset - next) as usize)
         } else {
             self.take_h2_gap(direction)
         };
@@ -161,6 +166,14 @@ impl StreamProcessor {
         match direction {
             LlmDirection::Write => self.h2_gap_client = gap,
             LlmDirection::Read => self.h2_gap_server = gap,
+            _ => {}
+        }
+    }
+
+    pub(super) fn set_h2_next(&mut self, direction: LlmDirection, next: u32) {
+        match direction {
+            LlmDirection::Write => self.h2_next_client = next,
+            LlmDirection::Read => self.h2_next_server = next,
             _ => {}
         }
     }
