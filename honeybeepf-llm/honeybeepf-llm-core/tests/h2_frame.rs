@@ -173,7 +173,10 @@ fn test_a_smaller_max_frame_size_does_not_break_a_frame_sent_under_the_larger_on
     r.set_max_frame_size(1 << 20);
     r.set_max_frame_size(16_384);
     let got = read_pieces(r, [&frame(0, 0x1, 1, &[b'a'; 20_000])[..]]);
-    assert_eq!(got, (vec![Ev::Data(1, vec![b'a'; 20_000]), Ev::End(1)], None));
+    assert_eq!(
+        got,
+        (vec![Ev::Data(1, vec![b'a'; 20_000]), Ev::End(1)], None)
+    );
 }
 
 fn json_with(key: &'static str) -> impl Fn(&[u8]) -> bool {
