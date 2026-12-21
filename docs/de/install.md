@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob a817229c0ffc -->
+<!-- translated from docs/en/install.md, git blob 6f6c87dede2f -->
 
 # Installation { #install }
 
@@ -69,6 +69,16 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 ```
 
 Um mehr als einen Monat aufzubewahren, erhöhen Sie `prometheus.server.retention`, `prometheus.server.retentionSize` und `prometheus.server.persistentVolume.size` gemeinsam, oder senden Sie die Metriken mit Prometheus `remote_write` an einen Langzeitspeicher (Thanos, Mimir, VictoriaMetrics).
+
+### Das mitgelieferte Prometheus auf Prometheus 3 aktualisieren { #upgrading-the-bundled-prometheus-to-prometheus-3 }
+
+Charts nach 0.6.0 liefern Prometheus 3 (prometheus-Chart 29) statt Prometheus 2.48 mit. `helm upgrade` behält das Volume und die Daten darauf, und die Alert-Regeln und Dashboards funktionieren wie bisher. Prüfen Sie vorher Folgendes:
+
+- Die Rückkehr zum Chart 0.6.0 kann zu Datenverlust führen: Prometheus 3 schreibt Datenblöcke, die nur Prometheus 2.55 oder neuer lesen kann, und im Chart 0.6.0 läuft 2.48. Erstellen Sie vor dem Upgrade einen Snapshot des Volumes, falls ein Rollback infrage kommt.
+- Latenz-Perzentile über ein Zeitfenster, das das Upgrade umfasst, können falsch sein, weil Prometheus 3 das Histogramm-Bucket-Label `le="1"` als `le="1.0"` speichert; sie stimmen wieder, sobald das Fenster das Upgrade nicht mehr abdeckt.
+- Eigene Abfragen und Regeln: In Prometheus 3 passt `.` in einem regulären Ausdruck auch auf einen Zeilenumbruch, ein Bereich wie `[5m]` enthält ein Sample genau an seinem Anfang nicht mehr, und `holt_winters` heißt jetzt `double_exponential_smoothing` und ist nur mit `--enable-feature=promql-experimental-functions` verfügbar. Siehe den [Prometheus-3-Migrationsleitfaden](https://prometheus.io/docs/prometheus/latest/migration/).
+- Eigene Scrape-Jobs: Eine Liste unter `prometheus.serverFiles."prometheus.yml".scrape_configs` wird jetzt nach den Standard-Jobs des Charts angehängt, statt sie zu ersetzen. Verschieben Sie Ihre Jobs in die Map `prometheus.scrapeConfigs`, oder setzen Sie `prometheus.scrapeConfigs: null`, um nur Ihre Liste zu behalten.
+- Eigene Relabelings: Die Jobs für annotierte Services und für den API-Server finden Ziele jetzt über EndpointSlices, sodass ein Relabeling, das `__meta_kubernetes_endpoint_*`- oder `__meta_kubernetes_endpoints_*`-Labels liest, stattdessen die `__meta_kubernetes_endpointslice_*`-Labels lesen muss (zum Beispiel `__meta_kubernetes_endpointslice_port_name`). Das Scrapen eines Ziels, das ohne gültigen `Content-Type`-Header antwortet, schlägt jetzt fehl.
 
 ## Ein Collector außerhalb des Clusters { #a-collector-outside-the-cluster }
 
