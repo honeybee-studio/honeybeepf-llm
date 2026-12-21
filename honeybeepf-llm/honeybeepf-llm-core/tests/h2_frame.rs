@@ -351,3 +351,19 @@ fn resync_recovers_a_reader_that_broke_on_a_gap() {
         (vec![Ev::Data(1, d(b"aabbcc")), Ev::End(1)], None)
     );
 }
+
+#[test]
+fn resync_drops_a_frame_head_cut_short_before_the_gap() {
+    // Head bytes read before the gap must not prefix the first head of the run after it.
+    let want: Read = (vec![Ev::Data(1, b"aabbcc".to_vec()), Ev::End(1)], None);
+    let wrong: Vec<_> = (1..9)
+        .map(|cut| {
+            let mut r = FrameReader::server();
+            r.read(&frame_head(0, 0, 1, 2)[..cut], |_| {});
+            r.resync();
+            (cut, read_pieces(r, [run_of_three().as_slice()]))
+        })
+        .filter(|(_, got)| *got != want)
+        .collect();
+    assert!(wrong.is_empty(), "(cut, read): {wrong:?}");
+}

@@ -58,7 +58,7 @@ RUN --mount=type=cache,id=cargo-registry-${TARGETARCH},target=/usr/local/cargo/r
 
 # The agent links only glibc, libm and libgcc_s. This image holds those and CA certificates, rebuilt daily: no shell,
 # package manager, libstdc++ or OpenSSL. It defaults to uid 65532; the agent's capabilities need uid 0, as before.
-FROM cgr.dev/chainguard/glibc-dynamic@sha256:92f18a7d6956f570a5ebe603c65a7d44ed936f25bed1e392456fbeb74a5ab53a AS runtime
+FROM cgr.dev/chainguard/glibc-dynamic@sha256:b5a44dcc898ff8303843118ace1c0ff7be53b260915e3fae8a38112528de4c22 AS runtime
 USER 0:0
 WORKDIR /app
 COPY --from=builder /app/honeybeepf-llm-bin /usr/local/bin/honeybeepf-llm

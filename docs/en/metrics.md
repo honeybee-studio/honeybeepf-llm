@@ -60,14 +60,14 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 |---|---|
 | `honeybeepf_llm_tokens_total`, `honeybeepf_llm_cache_read_tokens_total` and `honeybeepf_llm_cache_write_tokens_total`, with `operation="agent_session"` | input, output, cache read and cache write tokens |
 | `honeybeepf_llm_cost_usd_total{cost_type="agent_session"}` | list cost: model tokens, runtime and server tools at Anthropic's list prices ([Cost and prices](cost.md#cost_type-how-the-cost-is-split)) |
-| `llm_agent_session_active_seconds_total` | seconds with at least one thread running, the duration its runtime is billed on |
-| `llm_agent_session_tool_requests_total` | web searches and fetches run by the server |
+| `honeybeepf_llm_agent_session_active_seconds_total` | seconds with at least one thread running, the duration its runtime is billed on |
+| `honeybeepf_llm_agent_session_tool_requests_total` | web searches and fetches run by the server |
 
 - `model` is the agent's model as the create response or a `session.updated` event names it, and `unknown` if the agent saw neither. A multi-agent session's tokens all go under its main agent's model.
 - A session the agent did not see created (before a restart, or created by a pod on another node) starts from a baseline: its first report is not counted, so earlier usage is missed rather than counted twice. With more than 4,096 sessions on a node, the one reported least recently is dropped and starts over from a baseline if it reports again.
 - A report seen twice, by two streams of one session on a node, adds nothing. Pods on two nodes reading the same session each record it.
 - A report is not a call: it adds no `honeybeepf_llm_requests_total` or latency.
-- The event stream is read over HTTP/1.1 and HTTP/2. The create response is read over HTTP/1.1 only, so a session created over HTTP/2 starts from a baseline: its first report is not counted.
+- The create response and the event stream are read over HTTP/1.1 and HTTP/2.
 
 ## Calls seen but not recorded
 

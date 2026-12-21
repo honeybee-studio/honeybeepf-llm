@@ -9,7 +9,7 @@ use honeybeepf_llm_core::h2::frame::{Frame, FrameReader, PREFACE};
 use honeybeepf_llm_core::h2::hpack::{Decoder, Text};
 use honeybeepf_llm_core::types::{LlmDirection, UsageInfo};
 
-use super::super::agent_session::{SessionEvent, stream_session};
+use super::super::agent_session::{Created, SessionEvent, stream_session};
 use super::super::body::{BackgroundState, is_response_id};
 use super::super::registry::{PROVIDER_REGISTRY, detect_by_shape};
 use super::stream::H2Stream;
@@ -70,6 +70,8 @@ pub(crate) enum H2Event {
         session: Box<str>,
         event: SessionEvent,
     },
+    /// A Managed Agents session create answered: the session's totals start from what it names.
+    SessionCreated(Box<Created>),
     /// A direction re-anchored its frame reader after a capture gap.
     Resynced,
 }
@@ -341,13 +343,17 @@ fn on_frame(
 
 /// Turn a finished stream into the event the processor records. A speculative stream (host unknown) keeps
 /// its old handling; a matched stream routes a background create's `queued` result to `Deferred` and a poll
-/// to `Poll`, so its usage settles against the node-wide background-calls map.
+/// to `Poll`, so its usage settles against the node-wide background-calls map. A session create also names
+/// the session it starts, before being counted as record-only.
 fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
     // A session event stream reported its totals as they came; its end is not a call.
     if s.session().is_some() {
         return;
     }
     if let Some(reason) = s.record_only() {
+        if let Some(created) = s.created_session() {
+            on(H2Event::SessionCreated(Box::new(created)));
+        }
         // Counted at its end; the usage is never read (a running session total, or misleading fields).
         on(H2Event::Unparsed {
             reason,

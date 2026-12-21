@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 536a21681c7a -->
+<!-- translated from docs/en/providers.md, git blob 29f9d6302a61 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -21,7 +21,7 @@
 | Anthropic Messages | ✅ | ✅ | ✅ 읽기/쓰기 |
 | Google Gemini (`generateContent`, `streamGenerateContent`) | ✅ | ✅ | ✅ 읽기 |
 | Google Gemini Interactions API (Gemini API와 Vertex AI) | ✅ | ✅ | ✅ 읽기 |
-| Google Gemini Decisions API (`gemini-decision-1`, `gemini-decision-2`)¹ | ✅ | | |
+| Google Gemini Decisions API (Gemini API와 Vertex AI; `gemini-decision-1`, `gemini-decision-2`)¹ | ✅ | | |
 | Azure OpenAI | ✅ Chat Completions | ✅ Responses API | |
 | Google Vertex AI (Gemini) | ✅ | ✅ | |
 | Vertex AI, Google Cloud, Microsoft Foundry의 Claude | ✅ | ✅ | ✅ 읽기/쓰기 |

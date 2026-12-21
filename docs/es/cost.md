@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
+<!-- translated from docs/en/cost.md, git blob e5afc6cd7b1b -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -9,7 +9,7 @@ Cada llamada registrada recibe un costo estimado en USD: sus recuentos de tokens
 
 ## De dónde salen los precios { #where-prices-come-from }
 
-- Una **tabla de precios integrada** y fechada, que se busca por el nombre del modelo de la respuesta. Un nombre con fecha como `claude-sonnet-4-5@20250929` corresponde a su modelo.
+- Una **tabla de precios integrada** y fechada, que se busca por el nombre del modelo de la respuesta. Un nombre con fecha como `claude-sonnet-4-5@20250929` corresponde a su modelo. Un modelo de OpenAI ajustado con fine-tuning, como `ft:gpt-4.1-mini-2025-04-14:acme::id`, recibe los precios de fine-tuning de su snapshot base.
 - **[Sus propios precios](guides/prices.md)**, superpuestos a la tabla: modelos que faltan en la tabla, o un descuento por contrato.
 - Un modelo sin precio **nunca se registra como $0**: sus tokens van a `honeybeepf_llm_unpriced_tokens_total` en su lugar.
 

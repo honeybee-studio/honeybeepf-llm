@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 3e75768c701a -->
+<!-- translated from docs/en/metrics.md, git blob 2edb8fe7c93c -->
 
 # 메트릭 { #metrics }
 
@@ -65,14 +65,14 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 |---|---|
 | `operation="agent_session"`이 붙은 `honeybeepf_llm_tokens_total`, `honeybeepf_llm_cache_read_tokens_total`, `honeybeepf_llm_cache_write_tokens_total` | 입력, 출력, 캐시 읽기, 캐시 쓰기 토큰 |
 | `honeybeepf_llm_cost_usd_total{cost_type="agent_session"}` | 정가 기준 비용: 모델 토큰, 런타임, 서버 도구를 Anthropic 정가로 계산([비용과 가격](cost.md#cost_type-how-the-cost-is-split)) |
-| `llm_agent_session_active_seconds_total` | 스레드가 하나 이상 실행 중이던 초. 런타임 과금의 기준 시간 |
-| `llm_agent_session_tool_requests_total` | 서버가 실행한 웹 검색과 가져오기 |
+| `honeybeepf_llm_agent_session_active_seconds_total` | 스레드가 하나 이상 실행 중이던 초. 런타임 과금의 기준 시간 |
+| `honeybeepf_llm_agent_session_tool_requests_total` | 서버가 실행한 웹 검색과 가져오기 |
 
 - `model`은 세션 생성 응답이나 `session.updated` 이벤트에 나온 에이전트의 모델이고, 에이전트가 둘 다 보지 못했으면 `unknown`입니다. 멀티 에이전트 세션의 토큰은 모두 메인 에이전트의 모델 아래에 들어갑니다.
 - 에이전트가 생성을 보지 못한 세션(재시작 전에 만들어졌거나, 다른 노드의 파드가 만든 세션)은 기준값부터 시작합니다. 첫 보고는 세지 않으므로, 이전 사용량은 두 번 세는 대신 빠집니다. 한 노드의 세션이 4,096개를 넘으면 가장 오래 보고가 없던 세션을 지우고, 그 세션이 다시 보고하면 기준값부터 다시 시작합니다.
 - 한 노드에서 한 세션의 스트림 두 개가 같은 보고를 두 번 보내도 아무것도 더하지 않습니다. 서로 다른 두 노드의 파드가 같은 세션을 읽으면 각자 기록합니다.
 - 보고는 호출이 아니므로 `honeybeepf_llm_requests_total`이나 지연 시간을 더하지 않습니다.
-- 이벤트 스트림은 HTTP/1.1과 HTTP/2에서 읽습니다. 생성 응답은 HTTP/1.1에서만 읽으므로, HTTP/2로 만든 세션은 기준값부터 시작합니다. 즉 첫 보고는 세지 않습니다.
+- 생성 응답과 이벤트 스트림 모두 HTTP/1.1과 HTTP/2에서 읽습니다.
 
 ## 보았지만 기록하지 못한 호출 { #calls-seen-but-not-recorded }
 

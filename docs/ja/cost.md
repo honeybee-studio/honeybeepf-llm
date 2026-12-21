@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 745ba89ab682 -->
+<!-- translated from docs/en/cost.md, git blob e5afc6cd7b1b -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -9,7 +9,7 @@
 
 ## 価格の参照元 { #where-prices-come-from }
 
-- 日付付きの**組み込み価格表**。レスポンス内のモデル名で照合します。`claude-sonnet-4-5@20250929` のような日付付きの名前は、そのモデルに一致します。
+- 日付付きの**組み込み価格表**。レスポンス内のモデル名で照合します。`claude-sonnet-4-5@20250929` のような日付付きの名前は、そのモデルに一致します。`ft:gpt-4.1-mini-2025-04-14:acme::id` のような OpenAI のファインチューニング済みモデルには、ベースとなるスナップショットのファインチューニング価格が適用されます。
 - その上に重ねる**[独自の価格](guides/prices.md)**。価格表にないモデルや、契約による割引に使います。
 - 価格のないモデルが **$0 として記録されることはありません**。そのトークンは代わりに `honeybeepf_llm_unpriced_tokens_total` に計上されます。
 

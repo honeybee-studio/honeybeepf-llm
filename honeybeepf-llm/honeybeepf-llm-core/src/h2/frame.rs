@@ -186,6 +186,7 @@ impl FrameReader {
     pub fn resync(&mut self) {
         self.block = None;
         self.buf.clear();
+        self.head_len = 0;
         self.scan.clear();
         self.scan_from = 0;
         self.state = State::Scan;

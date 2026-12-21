@@ -1,8 +1,11 @@
 //! Managed Agents sessions: the totals a session starts with in its create response, and each report on
-//! its event stream (HTTP/1.1 here, HTTP/2 from h2_route), recorded as what the totals grew by.
+//! its event stream, which stays open between turns (both read over HTTP/1.1 here and over HTTP/2 from
+//! h2_route), recorded as what the totals grew by.
 
 use crate::probes::builtin::llm::agent_sessions::{Growth, Total};
-use crate::probes::builtin::llm::http::agent_session::{self, EventStream, SessionEvent, Start};
+use crate::probes::builtin::llm::http::agent_session::{
+    self, Created, EventStream, SessionEvent, Start,
+};
 
 use super::*;
 
@@ -122,15 +125,8 @@ impl StreamProcessor {
 
     /// The session a whole create exchange made: its first totals count in full from here on.
     pub(super) fn note_created_session(&self, background: &mut BackgroundCalls, ctx: &CallContext) {
-        let Some(created) = agent_session::created(self.request(), &self.read_buf) else {
-            return;
-        };
-        if let Some((growth, model)) =
-            background
-                .sessions
-                .created(created.id, created.model, created.totals)
-        {
-            record_session(&growth, model.as_deref(), self.transport, ctx);
+        if let Some(created) = agent_session::created(self.request(), &self.read_buf) {
+            session_created(created, background, self.transport, ctx);
         }
     }
 }
@@ -153,6 +149,22 @@ pub(super) fn session_event(
         }
     }
     Outcome::Pending
+}
+
+/// A session created on this node: what its first totals hold counts in full.
+pub(super) fn session_created(
+    created: Created,
+    background: &mut BackgroundCalls,
+    transport: Transport,
+    ctx: &CallContext,
+) {
+    if let Some((growth, model)) =
+        background
+            .sessions
+            .created(created.id, created.model, created.totals)
+    {
+        record_session(&growth, model.as_deref(), transport, ctx);
+    }
 }
 
 fn record_session(growth: &Growth, model: Option<&str>, transport: Transport, ctx: &CallContext) {

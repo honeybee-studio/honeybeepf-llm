@@ -234,6 +234,7 @@ fn counts(c2s: &[u8], s2c: &[u8], step: usize) -> (usize, usize) {
             | H2Event::Poll { .. }
             | H2Event::Unparsed { .. }
             | H2Event::Session { .. }
+            | H2Event::SessionCreated(_)
             | H2Event::Resynced => {}
         };
         for chunk in c2s.chunks(step) {
@@ -283,6 +284,7 @@ fn drive(reads: &[(LlmDirection, Vec<u8>)]) -> (usize, usize, usize) {
             | H2Event::Deferred { .. }
             | H2Event::Poll { .. }
             | H2Event::Session { .. }
+            | H2Event::SessionCreated(_)
             | H2Event::Resynced => {}
         };
         conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, &mut on);
@@ -390,6 +392,68 @@ fn a_managed_agents_session_stream_is_counted_agent_session_not_recorded() {
     assert_eq!((recorded, agent), (0, 2));
 }
 
+/// The session a create's 2xx answer names, its coding undone, and how many `agent_session` counts it made.
+fn session_created(path: &[u8], status: &[u8], coding: &[u8], body: &[u8]) -> (Vec<String>, usize) {
+    let block = [
+        lit(b":method", b"POST"),
+        lit(b":authority", b"api.anthropic.com"),
+        lit(b":path", path),
+    ];
+    let coding = (!coding.is_empty()).then(|| lit(b"content-encoding", coding));
+    let head = [lit(b":status", status), coding.unwrap_or_default()].concat();
+    let mut conn = H2Conn::new();
+    let (mut created, mut agent) = (Vec::new(), 0);
+    let mut on = |e| match e {
+        H2Event::SessionCreated(c) => {
+            created.push(format!("{} {:?} {:?}", c.id, c.model, c.totals))
+        }
+        H2Event::Unparsed {
+            reason: UnparsedReason::AgentSession,
+            ..
+        } => agent += 1,
+        _ => {}
+    };
+    let request = [&PREFACE[..], &frame(1, 0x4 | 0x1, 1, &block.concat())].concat();
+    conn.feed(LlmDirection::Write, &request, H2Gap::None, &mut on);
+    // The body in 7-byte DATA frames, the last one ending the stream, read 13 bytes at a time.
+    let mut server = frame(1, 0x4, 1, &head);
+    let pieces = body.chunks(7).count();
+    for (i, piece) in body.chunks(7).enumerate() {
+        server.extend(frame(0, u8::from(i + 1 == pieces), 1, piece));
+    }
+    for read in server.chunks(13) {
+        conn.feed(LlmDirection::Read, read, H2Gap::None, &mut on);
+    }
+    (created, agent)
+}
+
+/// A create's 2xx answer starts its session's totals across split frames and reads, gzip-coded too; an
+/// error answer, or a session-shaped answer on another session path, starts nothing. Each is still counted
+/// once under `agent_session`.
+#[test]
+fn a_session_create_answer_names_the_session_it_starts() {
+    let session = br#"{"id":"sesn_h2","type":"session","agent":{"model":{"id":"claude-opus-5-5"}},"usage":{"input_tokens":7}}"#;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut gz, session).expect("gzip");
+    let gzipped = gz.finish().expect("gzip");
+    let totals = Totals::from_usage(&serde_json::json!({"input_tokens": 7})).expect("usage");
+    let want = vec![format!("sesn_h2 Some(\"claude-opus-5-5\") {totals:?}")];
+    let plain = session_created(b"/v1/sessions", b"200", b"", session);
+    assert_eq!(plain, (want.clone(), 1));
+    let coded = session_created(b"/v1/sessions?beta=true", b"201", b"gzip", &gzipped);
+    assert_eq!(coded, (want, 1));
+    for (path, status) in [
+        (&b"/v1/sessions"[..], &b"400"[..]),
+        (b"/v1/sessions/sesn_h2/events", b"200"),
+    ] {
+        assert_eq!(
+            session_created(path, status, b"", session),
+            (vec![], 1),
+            "{path:?}"
+        );
+    }
+}
+
 /// Opens stream 1 and feeds it `response` reads, returning the live `H2Conn` for an idle-sweep check.
 fn conn_with_open_stream(response: &[&[u8]]) -> H2Conn {
     let mut conn = H2Conn::new();
@@ -492,6 +556,40 @@ fn a_gap_resyncs_and_records_one_of_several_multiplexed_streams() {
     // Two requests are open; after a gap the server's run is on stream 3, which records while 1 stays open.
     let server = [&[0xff; 5][..], &data_run(3, JSON)].concat();
     assert_eq!(after_gap(&[1, 3], &server), (1, 1));
+}
+
+/// Server capture ends `cut` bytes into a DATA head, then a truncated read resyncs and a later call
+/// arrives whole; returns (recorded, resynced).
+fn after_cut_head(cut: usize) -> (usize, usize) {
+    let status = |s| frame(1, 0x4, s, &lit(b":status", b"200"));
+    let mut conn = H2Conn::new();
+    let (mut rec, mut resynced) = (0, 0);
+    {
+        let mut on = |e| match e {
+            H2Event::Recorded { .. } => rec += 1,
+            H2Event::Resynced => resynced += 1,
+            _ => {}
+        };
+        let (w, r) = (LlmDirection::Write, LlmDirection::Read);
+        conn.feed(w, PREFACE, H2Gap::None, &mut on);
+        conn.feed(w, &[req(1), req(3)].concat(), H2Gap::None, &mut on);
+        let before = [status(1), frame(0, 0, 1, b"{")[..cut].to_vec()].concat();
+        conn.feed(r, &before, H2Gap::None, &mut on);
+        let truncated = [&[0xff; 5][..], &data_run(1, JSON)].concat();
+        conn.feed(r, &truncated, H2Gap::Skip(100), &mut on);
+        let later = [status(3), frame(0, 0x1, 3, JSON)].concat();
+        conn.feed(r, &later, H2Gap::None, &mut on);
+    }
+    (rec, resynced)
+}
+
+#[test]
+fn a_gap_after_a_cut_frame_head_still_records_the_calls_after_it() {
+    let wrong: Vec<_> = (0..9)
+        .map(|cut| (cut, after_cut_head(cut)))
+        .filter(|&(_, got)| got != (2, 1))
+        .collect();
+    assert!(wrong.is_empty(), "(cut, (recorded, resynced)): {wrong:?}");
 }
 
 /// Feeds a mid-join connection its server bytes (lost, as a mid-stream join makes them), returning

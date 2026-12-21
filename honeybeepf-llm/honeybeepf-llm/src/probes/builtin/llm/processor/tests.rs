@@ -345,6 +345,27 @@ fn test_managed_agents_create_response_starts_its_session_totals() {
     assert_eq!(growth[Total::Input], 100);
 }
 
+#[test]
+fn h2_managed_agents_create_response_starts_its_session_totals() {
+    use crate::probes::builtin::llm::agent_sessions::{Total, Totals};
+    use LlmDirection::{Read, Write};
+    use honeybeepf_llm_core::h2::frame::PREFACE;
+    let (mut bg, mut p) = (BackgroundCalls::default(), StreamProcessor::new());
+    let post = h2_req(b"POST", b"api.anthropic.com", b"/v1/sessions", 1);
+    let mut out = Vec::new();
+    for (dir, bytes) in [
+        (Write, PREFACE.to_vec()),
+        (Write, post),
+        (Read, h2_json_response(1, SESSION_RESPONSE.as_bytes())),
+    ] {
+        out.extend(send_with(&mut p, &mut bg, dir, &bytes, None));
+    }
+    assert_eq!(unparsed(&out), [UnparsedReason::AgentSession], "{out:?}");
+    let later = Totals::from_usage(&serde_json::json!({"input_tokens": 5100})).expect("usage");
+    let (growth, _) = bg.sessions.report("sess_1", later).expect("grew");
+    assert_eq!(growth[Total::Input], 100);
+}
+
 const STREAM_REQUEST: &[u8] = b"GET /v1/sessions/sess_1/events/stream HTTP/1.1\r\nHost: api.anthropic.com\r\nAccept: text/event-stream\r\n\r\n";
 const STREAM_HEAD: &[u8] =
     b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";

@@ -217,11 +217,19 @@ jobs:
           sed -i "s|^  digest: \"\"\r\$|  digest: \"$DIGEST\"\r|" "$values"
           grep -q "^  digest: \"$DIGEST\"" "$values"
 
+      - name: Download subcharts
+        run: bash ci/fetch-subcharts.sh
+
+      # The chart job signs whatever this job packages, so an upstream archive swapped under the same version
+      # must stop the release here.
+      - name: Subcharts match their pinned sha256
+        run: bash ci/check-subcharts.sh
+
+      # helm package without --dependency-update packages the archives just checked, downloading nothing.
       - name: Package charts
         run: |
           mkdir dist
           for chart in $CHARTS; do
-            helm dependency build "charts/$chart"
             helm package "charts/$chart" --version "$VERSION" --app-version "$VERSION" --destination dist
           done
 
