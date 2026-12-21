@@ -341,7 +341,7 @@ fn test_managed_agents_create_response_starts_its_session_totals() {
     assert_eq!(unparsed(&out), [UnparsedReason::AgentSession], "{out:?}");
     // Created here, so a later report grows from the create response's totals, not from a baseline.
     let later = Totals::from_usage(&serde_json::json!({"input_tokens": 5100})).expect("usage");
-    let (growth, _) = bg.sessions.report("sess_1", later).expect("grew");
+    let (growth, _) = bg.sessions.report("sess_1", later).grew();
     assert_eq!(growth[Total::Input], 100);
 }
 
@@ -362,7 +362,7 @@ fn h2_managed_agents_create_response_starts_its_session_totals() {
     }
     assert_eq!(unparsed(&out), [UnparsedReason::AgentSession], "{out:?}");
     let later = Totals::from_usage(&serde_json::json!({"input_tokens": 5100})).expect("usage");
-    let (growth, _) = bg.sessions.report("sess_1", later).expect("grew");
+    let (growth, _) = bg.sessions.report("sess_1", later).grew();
     assert_eq!(growth[Total::Input], 100);
 }
 

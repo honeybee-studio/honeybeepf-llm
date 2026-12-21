@@ -112,6 +112,7 @@ pub struct HoneyBeeMetrics {
     pub llm_unpriced_tokens_total: Counter<u64>,
     pub llm_agent_session_active_seconds_total: Counter<f64>,
     pub llm_agent_session_tool_requests_total: Counter<u64>,
+    pub llm_agent_session_baselines_total: Counter<u64>,
     /// Swapped whole when the user price file changes, so a call never waits on a reload. Shared by
     /// every provider generation, so a reload reaches the current one.
     prices: Arc<ArcSwapOption<Prices>>,
@@ -272,6 +273,12 @@ impl HoneyBeeMetrics {
                 )
                 .with_unit("requests")
                 .build(),
+            llm_agent_session_baselines_total: meter
+                .u64_counter("honeybeepf_llm_agent_session_baselines_total")
+                .with_description(
+                    "Claude Managed Agents sessions whose first report seen was kept as a baseline, not counted",
+                )
+                .build(),
             prices,
             budget: rotate::SeriesBudget::default(),
         }
@@ -303,6 +310,7 @@ impl HoneyBeeMetrics {
             "llm_usage_over_cap_total" => &self.llm_usage_over_cap_total,
             "llm_unpriced_tokens_total" => &self.llm_unpriced_tokens_total,
             "llm_agent_session_tool_requests_total" => &self.llm_agent_session_tool_requests_total,
+            "llm_agent_session_baselines_total" => &self.llm_agent_session_baselines_total,
             _ => return None,
         })
     }
@@ -557,6 +565,12 @@ impl HoneyBeeMetrics {
                 base.pop();
             }
         }
+    }
+
+    fn record_agent_session_baseline(&self, attrs: &[KeyValue]) {
+        self.budget
+            .note("llm_agent_session_baselines_total", attrs, 1u64.into());
+        self.llm_agent_session_baselines_total.add(1, attrs);
     }
 
     fn record_unparsed(&self, reason: &'static str, mut attrs: Vec<KeyValue>) {
@@ -905,11 +919,40 @@ pub fn record_agent_session(
         #[cfg(feature = "k8s")]
         pod_info,
     );
-    #[allow(unused_mut)]
-    let mut base = vec![KeyValue::new("model", model.to_string())];
-    #[cfg(feature = "k8s")]
-    push_pod_attrs(&mut base, pod_info);
+    let base = session_attrs(
+        model,
+        #[cfg(feature = "k8s")]
+        pod_info,
+    );
     m.record_agent_session(growth, model, transport, attrs, base);
+}
+
+/// Count a Claude Managed Agents session whose first report seen here was kept only as a baseline.
+pub fn record_agent_session_baseline(
+    model: Option<&str>,
+    #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
+) {
+    let Some(m) = metrics() else {
+        return;
+    };
+    let attrs = session_attrs(
+        model.unwrap_or("unknown"),
+        #[cfg(feature = "k8s")]
+        pod_info,
+    );
+    m.record_agent_session_baseline(&attrs);
+}
+
+/// The labels of the per-session metrics: the agent's model and the pod.
+fn session_attrs(
+    model: &str,
+    #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
+) -> Vec<KeyValue> {
+    #[allow(unused_mut)]
+    let mut attrs = vec![KeyValue::new("model", model.to_string())];
+    #[cfg(feature = "k8s")]
+    push_pod_attrs(&mut attrs, pod_info);
+    attrs
 }
 
 /// Count an LLM call that has no usage to record, by `reason`.
