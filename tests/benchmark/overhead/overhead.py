@@ -306,12 +306,24 @@ class Agent:
             return None
 
     def stop(self):
+        pids = tree(self.proc.pid)
         self.proc.send_signal(signal.SIGINT)
         try:  # AgentSight can take long to stop with many processes on the node
             self.proc.wait(120)
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait(30)
+        kill_all(pids)
+
+
+def kill_all(pids):
+    """SIGKILLs the given processes that are still alive: AgentSight's loaders outlive it and leave its process group,
+    and one left running keeps tracing every later run."""
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
 
 def run_case(args, tmp, case, with_agent, seed, duration=None):
@@ -461,8 +473,10 @@ def main():
             start = startup(args, tmp) if args.agent else None
         finally:
             for p in CHILDREN:
+                pids = tree(p.pid) if p.poll() is None else []  # a reaped pid may belong to someone else by now
                 p.kill()
                 p.wait()
+                kill_all(pids)
         s1 = steal_ticks()
         md = report(args, rows, start, (s1[0] - s0[0]) / max(1, s1[1] - s0[1]))
     print(md)
