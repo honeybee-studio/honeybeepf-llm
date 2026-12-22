@@ -23,7 +23,7 @@ A path match alone never records anything. It is not counted in `honeybeepf_llm_
 | Covered | Not covered |
 |---|---|
 | OpenAI-compatible APIs: Groq, DeepSeek, Together, Fireworks, OpenRouter, Mistral, xAI, Perplexity, Cerebras, vLLM, LM Studio | responses with no `usage` object |
-| Anthropic- and Gemini-shaped APIs | other paths, such as Ollama's native `/api/chat`: [add it as a provider](custom-providers.md) |
+| Anthropic- and Gemini-shaped APIs | other paths: [add the API as a provider](custom-providers.md). Ollama's native `/api/chat` is not read even then: call its `/v1/chat/completions`, with a [provider entry](custom-providers.md) for plain HTTP |
 
 ## Telling them apart
 

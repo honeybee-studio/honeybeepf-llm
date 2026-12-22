@@ -16,7 +16,7 @@ builtinProbes:
         plaintext: { port: 8000 }
 ```
 
-An OpenAI-compatible server such as vLLM needs no `response` block. For another API, describe its usage fields as in [Add a provider](custom-providers.md), and [add its prices](prices.md) to cost it.
+An OpenAI-compatible server such as vLLM needs no `response` block. Ollama is read through its `/v1` API (port 11434), not its native `/api/chat` and `/api/generate`; see the [Ollama example](custom-providers.md). For another API, describe its usage fields as in [Add a provider](custom-providers.md), and [add its prices](prices.md) to cost it.
 
 ## What happens
 
