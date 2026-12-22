@@ -8,6 +8,7 @@ use std::{
 use object::{Object, ObjectSection, ObjectSymbol};
 
 use super::*;
+use crate::probes::elf_budget::MAX_TOTAL;
 
 /// A program that links crypto/tls's Conn.Write, Read and Close.
 const FIXTURE: &str = r#"package main
@@ -300,5 +301,38 @@ fn moduledata_set_only_by_relocations_is_found() -> Result<()> {
     let stale = with_stale_moduledata(&path)?;
     let want = inspect(&path)?.context("probe targets")?;
     assert_eq!(inspect(&stale.to_string_lossy())?, Some(want));
+    Ok(())
+}
+
+/// Reads of a file's tables share one budget, however short each is; this test binary stands in for a Go one.
+#[test]
+fn table_reads_stop_at_the_budget_of_the_file() -> Result<()> {
+    let elf = Elf::open("/proc/self/exe")?.context("an ELF file")?;
+    let most = MAX_TOTAL / CHUNK as u64;
+    let reads = (0..=most)
+        .take_while(|_| Chunked::at_offset(&elf, 0, 8).get(0, 8).is_ok())
+        .count() as u64;
+    assert!((1..=most).contains(&reads), "{reads} of {most} reads");
+    Ok(())
+}
+
+#[test]
+fn a_file_with_more_sections_than_the_limit_is_not_read() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("hb-gotls-sections-{}", std::process::id()));
+    let mut opened = Vec::new();
+    for sections in [256u16, 257] {
+        let mut file = vec![0u8; 64 + 64 * usize::from(sections)];
+        file[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        file[18] = 62; // e_machine: x86-64
+        file[20] = 1; // e_version
+        file[40] = 64; // e_shoff
+        file[58] = 64; // e_shentsize
+        file[60..62].copy_from_slice(&sections.to_le_bytes());
+        file[62] = 1; // e_shstrndx
+        std::fs::write(&path, &file)?;
+        opened.push(Elf::open(&path.to_string_lossy())?.is_some());
+    }
+    std::fs::remove_file(&path)?;
+    assert_eq!(opened, [true, false]);
     Ok(())
 }
