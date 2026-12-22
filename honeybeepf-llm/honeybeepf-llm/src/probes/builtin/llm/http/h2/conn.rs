@@ -136,8 +136,13 @@ impl H2Conn {
             midjoin,
         } = self;
         let request = direction == LlmDirection::Write;
-        // Disjoint borrows: the reader walks frames while the callback holds the decoder and stream map.
-        let Dir { reader, decoder } = if request { client } else { server };
+        // Disjoint borrows: the reader walks frames while the callback holds the decoder, the stream map and
+        // the other direction's reader.
+        let (Dir { reader, decoder }, other) = if request {
+            (client, server)
+        } else {
+            (server, client)
+        };
         // A gap whose exact size fits inside the current DATA frame is skipped, keeping framing and the HPACK
         // table; anything else re-anchors and forgets the table.
         let resync = match gap {
@@ -181,6 +186,11 @@ impl H2Conn {
             }
         }
         reader.read(data, |frame| {
+            // A client that takes larger frames (Go sends 1 MiB) gets server DATA frames past 16 KB.
+            if let Frame::MaxFrameSize { size } = frame {
+                other.reader.set_max_frame_size(size);
+                return;
+            }
             on_frame(
                 frame, request, midjoin, cap, decoder, streams, buffered, &mut on,
             );

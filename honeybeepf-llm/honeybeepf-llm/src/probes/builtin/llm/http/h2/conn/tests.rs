@@ -215,6 +215,52 @@ fn a_trailers_block_does_not_discard_the_body() {
     assert_eq!(run(&[&head, &body, &trailers]), (1, 0));
 }
 
+/// Go's client announces SETTINGS_MAX_FRAME_SIZE 1 MiB, so a server may answer in one DATA frame far past
+/// 16 KB; the server reader must take it as the client allowed, read in TLS-record-sized pieces.
+#[test]
+fn a_data_frame_past_16_kb_is_read_when_the_client_allowed_it() {
+    let usage = br#""usage":{"prompt_tokens":11,"completion_tokens":5001}}"#;
+    let pad = vec![b'x'; 600_000];
+    let body = [&br#"{"model":"gpt-4o","pad":""#[..], &pad, b"\",", usage].concat();
+    let response = [
+        frame(4, 0, 0, b""),
+        frame(1, 0x4, 1, &lit(b":status", b"200")),
+        frame(0, 0x1, 1, &body),
+    ]
+    .concat();
+    assert!(body.len() > honeybeepf_llm_core::h2::frame::DEFAULT_MAX_FRAME_SIZE as usize);
+    let go_settings = frame(4, 0, 0, &[0, 5, 0, 0x10, 0, 0]);
+    // (host-matched recordings, completion tokens, other events + streams left open) after `settings`.
+    let read = |settings: &[u8]| {
+        let mut conn = H2Conn::new();
+        let (mut rec, mut tokens, mut other) = (0, 0, 0);
+        let mut on = |event| match event {
+            H2Event::Recorded {
+                usage,
+                midjoin: false,
+                matched: MatchedBy::Host,
+                ..
+            } => {
+                rec += 1;
+                tokens = usage.completion_tokens;
+            }
+            H2Event::Detected { .. } => {}
+            _ => other += 1,
+        };
+        for w in [PREFACE, settings, &req(1)] {
+            conn.feed(LlmDirection::Write, w, H2Gap::None, &mut on);
+        }
+        for r in response.chunks(16_384) {
+            conn.feed(LlmDirection::Read, r, H2Gap::None, &mut on);
+        }
+        let open = conn.open_streams();
+        (rec, tokens, other + open)
+    };
+    assert_eq!(read(&go_settings), (1, 5001, 0));
+    // Without the announcement the same frame is too large: nothing recorded, the stream left open.
+    assert_eq!(read(b""), (0, 0, 1));
+}
+
 fn fixture(name: &str, dir: &str) -> Vec<u8> {
     let path = format!(
         "{}/../honeybeepf-llm-core/tests/testdata/h2/{name}.{dir}.bin",

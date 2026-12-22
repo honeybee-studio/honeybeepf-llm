@@ -10,6 +10,7 @@ enum Ev {
     End(u32),
     Reset(u32),
     Goaway(u32),
+    MaxFrameSize(u32),
 }
 
 type Read = (Vec<Ev>, Option<Broken>);
@@ -39,6 +40,7 @@ fn push_ev(evs: &mut Vec<Ev>, f: Frame<'_>) {
         (Frame::StreamEnd { stream }, _) => evs.push(Ev::End(stream)),
         (Frame::Reset { stream }, _) => evs.push(Ev::Reset(stream)),
         (Frame::Goaway { last_stream }, _) => evs.push(Ev::Goaway(last_stream)),
+        (Frame::MaxFrameSize { size }, _) => evs.push(Ev::MaxFrameSize(size)),
         (other, _) => panic!("unexpected {other:?}"),
     }
 }
@@ -83,6 +85,13 @@ fn test_frames_read_the_same_at_any_split() {
             frame(4, 0, 0, b"\0\x01\0\0\x10\0"), frame(6, 0, 0, &[0; 8]), frame(8, 0, 1, b"\0\0\x10\0"), frame(2, 0, 1, &[0; 5]),
             frame(0x42, 0x8, 1, b"zz"), late.clone()].concat(),
             vec![Data(1, d(b"late"))], None),
+        ("SETTINGS gives each MAX_FRAME_SIZE entry; ACK, other entries and a stream's SETTINGS give nothing", [
+            frame(4, 0, 0, b"\0\x01\0\0\x10\0\0\x05\0\x10\0\0\0\x04\0\x40\0\0"), frame(4, 0x1, 0, b""),
+            frame(4, 0x1, 0, b"\0\x05\0\x20\0\0"), frame(4, 0, 1, b"\0\x05\0\x20\0\0"), late.clone()].concat(),
+            vec![MaxFrameSize(1 << 20), Data(1, d(b"late"))], None),
+        ("a stray byte past the last whole SETTINGS entry is not carried into the next SETTINGS", [
+            frame(4, 0, 0, b"\0\x05\0\x20\0\0\x09"), frame(4, 0, 0, b"\0\x05\0\x40\0\0"), late.clone()].concat(),
+            vec![MaxFrameSize(1 << 21), MaxFrameSize(1 << 22), Data(1, d(b"late"))], None),
         ("RST_STREAM gives its stream, GOAWAY its last-stream from the payload head", [
             frame(3, 0, 1, b"\0\0\0\x08"), frame(7, 0, 0, b"\0\0\0\x05\0\0\0\0debug"), late.clone()].concat(),
             vec![Reset(1), Goaway(5), Data(1, d(b"late"))], None),
@@ -161,6 +170,18 @@ fn test_header_block_cap_counts_block_bytes_and_the_next_block_is_read() {
     assert_eq!(got, (vec![Ev::Headers(1, vec![b'a'; 65_536])], None));
 }
 
+#[test]
+fn test_a_smaller_max_frame_size_does_not_break_a_frame_sent_under_the_larger_one() {
+    let mut r = FrameReader::server();
+    r.set_max_frame_size(1 << 20);
+    r.set_max_frame_size(16_384);
+    let got = read_pieces(r, [&frame(0, 0x1, 1, &[b'a'; 20_000])[..]]);
+    assert_eq!(
+        got,
+        (vec![Ev::Data(1, vec![b'a'; 20_000]), Ev::End(1)], None)
+    );
+}
+
 fn json_with(key: &'static str) -> impl Fn(&[u8]) -> bool {
     move |b| serde_json::from_slice::<serde_json::Value>(b).is_ok_and(|v| !v[key].is_null())
 }
@@ -213,7 +234,7 @@ fn test_recorded_connections_read_into_their_streams_at_any_split() {
                     Ev::Data(s, d) => data.entry(s).or_default().extend(d),
                     Ev::BlockTooLarge(s) => panic!("{name}.{dir}: block of stream {s} too large"),
                     // A real capture ends with a connection-close GOAWAY; it is not part of the streams.
-                    Ev::Reset(_) | Ev::Goaway(_) => {}
+                    Ev::Reset(_) | Ev::Goaway(_) | Ev::MaxFrameSize(_) => {}
                 }
             }
             assert_eq!(

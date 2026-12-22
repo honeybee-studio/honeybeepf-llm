@@ -4,6 +4,8 @@
 pub const PREFACE: &[u8; 24] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 /// SETTINGS_MAX_FRAME_SIZE until the receiver's SETTINGS say otherwise.
 pub const DEFAULT_MAX_FRAME_SIZE: u32 = 16_384;
+/// The SETTINGS_MAX_FRAME_SIZE identifier (RFC 9113 §6.5.2).
+const SETTINGS_MAX_FRAME_SIZE: u16 = 0x5;
 /// Largest header block kept; a larger one is reported as `HeadersTooLarge`.
 pub const MAX_HEADER_BLOCK: usize = 64 * 1024;
 
@@ -30,6 +32,7 @@ struct Flags(u8);
 
 impl Flags {
     const END_STREAM: u8 = 0x1;
+    const ACK: u8 = 0x1;
     const END_HEADERS: u8 = 0x4;
     const PADDED: u8 = 0x8;
     const PRIORITY: u8 = 0x20;
@@ -55,6 +58,8 @@ pub enum Frame<'a> {
     Reset { stream: u32 },
     /// GOAWAY: no stream above `last_stream` will be processed (error and debug data not read).
     Goaway { last_stream: u32 },
+    /// A SETTINGS_MAX_FRAME_SIZE this direction's sender announced: it bounds the frames of the other direction.
+    MaxFrameSize { size: u32 },
 }
 
 /// Why a reader stopped; past it, frame boundaries in this direction are unknown.
@@ -128,8 +133,8 @@ pub struct FrameReader {
     block: Option<Block>,
     /// The header block in progress.
     buf: Vec<u8>,
-    /// First payload bytes of a GOAWAY (its last-stream-id), gathered across reads.
-    ctrl: [u8; 4],
+    /// A GOAWAY's last-stream-id or the SETTINGS entry in progress, gathered across reads.
+    ctrl: [u8; 6],
     ctrl_len: usize,
     /// Bytes buffered while re-anchoring after a gap; empty except during a resync.
     scan: Vec<u8>,
@@ -162,16 +167,18 @@ impl FrameReader {
             pad: 0,
             block: None,
             buf: Vec::new(),
-            ctrl: [0; 4],
+            ctrl: [0; 6],
             ctrl_len: 0,
             scan: Vec::new(),
             scan_from: 0,
         }
     }
 
-    /// Takes the SETTINGS_MAX_FRAME_SIZE the receiver of this direction sent.
+    /// Takes the SETTINGS_MAX_FRAME_SIZE the receiver of this direction sent, never lowering the limit:
+    /// frames sent before the peer acknowledges a smaller value may still use the old one.
     pub fn set_max_frame_size(&mut self, size: u32) {
-        self.max_frame_size = size.clamp(DEFAULT_MAX_FRAME_SIZE, (1 << 24) - 1);
+        let size = size.clamp(DEFAULT_MAX_FRAME_SIZE, (1 << 24) - 1);
+        self.max_frame_size = self.max_frame_size.max(size);
     }
 
     pub fn broken(&self) -> Option<Broken> {
@@ -282,8 +289,8 @@ impl FrameReader {
                 too_large: false,
             });
         }
-        if kind == FrameType::GOAWAY {
-            (self.ctrl, self.ctrl_len) = ([0; 4], 0);
+        if matches!(kind, FrameType::GOAWAY | FrameType::SETTINGS) {
+            (self.ctrl, self.ctrl_len) = ([0; 6], 0);
         }
         self.state = State::Payload;
         if len == 0 {
@@ -362,6 +369,10 @@ impl FrameReader {
                 self.ctrl[self.ctrl_len..self.ctrl_len + take].copy_from_slice(&bytes[..take]);
                 self.ctrl_len += take;
             }
+            // An ACK carries no settings; one with a payload is malformed.
+            (FrameType::SETTINGS, _) if self.stream == 0 && !self.flags.has(Flags::ACK) => {
+                self.settings(bytes, on);
+            }
             _ => {}
         }
         used += n;
@@ -372,6 +383,23 @@ impl FrameReader {
             used += pad;
         }
         used
+    }
+
+    /// Gathers SETTINGS entries across reads and reports each SETTINGS_MAX_FRAME_SIZE.
+    fn settings(&mut self, bytes: &[u8], on: &mut impl FnMut(Frame<'_>)) {
+        for &b in bytes {
+            self.ctrl[self.ctrl_len] = b;
+            self.ctrl_len += 1;
+            if self.ctrl_len == 6 {
+                self.ctrl_len = 0;
+                let [i0, i1, v0, v1, v2, v3] = self.ctrl;
+                if u16::from_be_bytes([i0, i1]) == SETTINGS_MAX_FRAME_SIZE {
+                    on(Frame::MaxFrameSize {
+                        size: u32::from_be_bytes([v0, v1, v2, v3]),
+                    });
+                }
+            }
+        }
     }
 
     fn finish_frame(&mut self, on: &mut impl FnMut(Frame<'_>)) {
@@ -388,8 +416,9 @@ impl FrameReader {
         }
         // A GOAWAY shorter than its last-stream-id is malformed; dropping it avoids acting on a garbage id.
         if self.kind == FrameType::GOAWAY && self.ctrl_len == 4 {
+            let [a, b, c, d, ..] = self.ctrl;
             on(Frame::Goaway {
-                last_stream: u32::from_be_bytes(self.ctrl) & 0x7fff_ffff,
+                last_stream: u32::from_be_bytes([a, b, c, d]) & 0x7fff_ffff,
             });
         }
         if !matches!(self.kind, FrameType::HEADERS | FrameType::CONTINUATION)
