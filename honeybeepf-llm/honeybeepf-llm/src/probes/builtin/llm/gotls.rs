@@ -4,7 +4,7 @@
 
 use std::{collections::HashMap, fs::File, os::unix::fs::FileExt};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use object::{
     Endianness, elf,
     read::{
@@ -12,6 +12,8 @@ use object::{
         elf::{FileHeader, SectionHeader},
     },
 };
+
+use crate::probes::elf_budget::Budget;
 
 const WRITE: &str = "crypto/tls.(*Conn).Write";
 const READ: &str = "crypto/tls.(*Conn).Read";
@@ -42,6 +44,8 @@ const DYN_RELOC_ENTRY: u64 = 24;
 const RELATIVE: [u32; 2] = [elf::R_X86_64_RELATIVE, elf::R_AARCH64_RELATIVE];
 /// Bytes of a table read at a time, so a large binary never sits in memory whole.
 const CHUNK: usize = 64 * 1024;
+/// Most sections of an executable that is read further, as each address lookup walks them; Go builds have 16 to 55.
+const MAX_SECTIONS: usize = 256;
 /// Largest `(*Conn).Read` read for its returns (a few KB in real builds), and most returns probed in it.
 const MAX_READ_FUNC: u64 = 1 << 20;
 const MAX_READ_RETURNS: usize = 64;
@@ -85,6 +89,7 @@ struct Elf {
     file: File,
     arch: GoArch,
     sections: Vec<Section>,
+    budget: Budget,
 }
 
 /// The parts of the runtime's moduledata this parser reads: where the code starts, and the tables.
@@ -134,7 +139,7 @@ pub fn inspect(path: &str) -> Result<Option<GoTlsTargets>> {
 }
 
 impl Elf {
-    /// `Ok(None)` if `path` is not a 64-bit little-endian x86-64 or arm64 ELF file.
+    /// `Ok(None)` if `path` is not a 64-bit little-endian x86-64 or arm64 ELF file, or has too many sections.
     fn open(path: &str) -> Result<Option<Self>> {
         let file = File::open(path)?;
         let mut ident = [0u8; 6];
@@ -146,8 +151,8 @@ impl Elf {
             return Ok(None);
         }
         let cache = ReadCache::new(file);
+        let budget = Budget::default();
         let (arch, sections) = {
-            let budget = crate::probes::elf_budget::Budget::default();
             let capped = budget.over(&cache);
             let header = elf::FileHeader64::<Endianness>::parse(capped)?;
             let endian = header.endian()?;
@@ -157,6 +162,9 @@ impl Elf {
                 _ => return Ok(None),
             };
             let table = header.sections(endian, capped)?;
+            if table.len() > MAX_SECTIONS {
+                return Ok(None);
+            }
             let mut sections = Vec::new();
             for s in table.iter() {
                 let flags = s.sh_flags(endian);
@@ -180,6 +188,7 @@ impl Elf {
             file: cache.into_inner(),
             arch,
             sections,
+            budget,
         }))
     }
 
@@ -211,7 +220,15 @@ impl Elf {
         Ok(s.offset + (func.addr - s.addr))
     }
 
+    /// Take a read from the budget, a short one as a whole chunk, so that it also limits how many there are.
+    fn spend(&self, len: usize) -> Result<()> {
+        self.budget
+            .spend(len.max(CHUNK) as u64)
+            .map_err(|()| anyhow!("Go tables are past the read limit of one file"))
+    }
+
     fn read(&self, offset: u64, len: usize) -> Result<Vec<u8>> {
+        self.spend(len)?;
         let mut buf = vec![0; len];
         self.file.read_exact_at(&mut buf, offset)?;
         Ok(buf)
@@ -260,6 +277,7 @@ impl<'e> Chunked<'e> {
             .context("read past the end of a Go table")?;
         if off < self.start || end > self.start + self.buf.len() as u64 {
             let take = usize::try_from(self.len - off)?.min(CHUNK.max(n));
+            self.elf.spend(take)?;
             self.buf.resize(take, 0);
             self.elf
                 .file
