@@ -16,6 +16,8 @@ The clients resolve `api.openai.com`, `api.anthropic.com` and `generativelanguag
 
 Requires a Kubernetes cluster (kind, k3d, minikube, k3s or a cloud cluster), `kubectl`, Helm 3 and `openssl`.
 
+The cluster must not already have the namespaces above, or a Helm release named `honeybeepf-llm`, `honeybeepf-llm-otel-collector`, `honeybeepf-llm-prometheus` or `grafana` in any namespace, such as from the [Quickstart](quickstart.md). If it has one that is not marked as the demo's, `up` names it and stops without changing anything; use another cluster, such as a local kind or k3d one.
+
 ```bash
 git clone https://github.com/honeybee-studio/honeybeepf-llm.git
 cd honeybeepf-llm
@@ -45,5 +47,15 @@ Then open <http://localhost:3000> and the **LLM Cost Observability** dashboard. 
 ```bash
 examples/demo/demo.sh down
 ```
+
+`up` puts the label `honeybeepf-llm-demo` on each namespace it creates. `down` deletes only the namespaces with that label, with everything in them, and names the ones it leaves alone.
+
+A demo started by the script of v0.7.0 or earlier has no label, so `down` leaves it alone. If all five namespaces are from that demo, label them and run `down` again:
+
+```bash
+kubectl label namespace llm-demo honeybeepf team-a team-b team-c honeybeepf-llm-demo=true
+```
+
+Up to v0.6.0 the demo also installed Grafana in the `monitoring` namespace. `down` does not touch it, and `up` stops while it is there; if it is the demo's, remove it with `helm uninstall grafana -n monitoring`.
 
 `HB_DEMO_CHART=local examples/demo/demo.sh up` installs the chart from your checkout with the image built from `main` instead of the release chart.

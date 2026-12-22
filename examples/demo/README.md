@@ -31,7 +31,10 @@ seconds, and in Grafana after the first scrape, about a minute.
 `HB_DEMO_CHART=local examples/demo/demo.sh up` installs `charts/honeybeepf-llm` from this checkout with the image
 built from `main` (`latest`) instead of the release chart.
 
-Remove everything:
+`up` stops without changing anything if one of these namespaces, or a Helm release with one of the demo's names in any
+namespace, exists and the demo did not create it.
+
+Remove what `up` created (the namespaces labelled `honeybeepf-llm-demo`, with everything in them):
 
 ```bash
 examples/demo/demo.sh down
