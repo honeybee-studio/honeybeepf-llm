@@ -41,7 +41,14 @@ prometheus_export:
 # AgentSight (--agentsight): `record` on the client processes by name, its token report read at the end. The mock
 # runs under another name so it is not traced: the client's calls are the ones to count.
 AGENTSIGHT_READY = "Press Ctrl+C to stop"
-OBI_TOKENS = re.compile(r"^gen_ai_client_token_usage_sum\{.*\} (\S+)$", re.M)
+# GenAI token histograms: semconv-genai v0.1.0 names first, then the gen_ai.client.token.usage they replaced, each with
+# or without the `_token` unit suffix some exporters add. Only the first family found is summed, so a tool exporting
+# both names is not counted twice.
+GENAI_TOKENS = [
+    re.compile(r"^gen_ai_client_inference_operation_(?:input|output)_tokens(?:_token)?_sum(?:\{[^}]*\})? (\S+)$", re.M),
+    re.compile(r'^gen_ai_client_token_usage(?:_token)?_sum\{[^}]*gen_ai_token_type="(?:input|output)"[^}]*\} (\S+)$',
+               re.M),
+]
 USAGE_PROMPT = re.compile(rb'"prompt_tokens":\s*(\d+)')
 USAGE_COMPLETION = re.compile(rb'"completion_tokens":\s*(\d+)')
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -49,6 +56,14 @@ HZ = os.sysconf("SC_CLK_TCK")
 # name: (requests/s: None = --rate, 0 = as fast as possible; share of requests that are LLM calls)
 CASES = {"llm": (None, 1.0), "non-llm": (None, 0.05), "max": (0, 1.0)}
 CHILDREN = []  # killed on exit, so a failed run never leaves a root agent attached
+
+
+def genai_tokens(metrics):
+    """Input plus output tokens in a Prometheus exposition, from the first GENAI_TOKENS family present; None if none is."""
+    for series in GENAI_TOKENS:
+        if found := series.findall(metrics):
+            return sum(float(v) for v in found)
+    return None
 
 
 def spawn(cmd, **kw):
@@ -133,7 +148,7 @@ def client(seed, rate, duration, llm_share, out, delay, gateway=None):
     if gateway:  # gateway.py: LLM calls go to a gateway on this port over plain HTTP, as in-cluster apps call one
         conns[LLM_HOST] = http.client.HTTPConnection("127.0.0.1", int(gateway))
     rng = random.Random(seed)
-    lat, tokens, llm = [], 0, 0
+    lat, prompt, completion, llm = [], 0, 0, 0
     t0 = time.perf_counter()
     while (now := time.perf_counter()) - t0 < duration:
         start = now
@@ -165,16 +180,18 @@ def client(seed, rate, duration, llm_share, out, delay, gateway=None):
             sys.exit(f"{method} {path}: HTTP {resp.status}; is another server on port {PORT}?")
         if host == LLM_HOST:
             # The usage the app received, the last one in a stream: a gateway may change the request on the way.
-            tokens += sum(int(v[-1]) for v in (USAGE_PROMPT.findall(data), USAGE_COMPLETION.findall(data)) if v)
+            prompt += int((USAGE_PROMPT.findall(data) or [0])[-1])
+            completion += int((USAGE_COMPLETION.findall(data) or [0])[-1])
         lat.append(time.perf_counter() - start)
-    Path(out).write_text(json.dumps({"n": len(lat), "llm": llm, "tokens": tokens, "wall": time.perf_counter() - t0, "lat": lat}))
+    Path(out).write_text(json.dumps({"n": len(lat), "llm": llm, "tokens": prompt + completion, "prompt": prompt,
+                                     "completion": completion, "wall": time.perf_counter() - t0, "lat": lat}))
 
 
-TOOL_NAMES = {"honeybeepf-llm": "honeybeepf-llm", "obi": "OBI", "agentsight": "AgentSight"}
+TOOL_NAMES = {"honeybeepf-llm": "honeybeepf-llm", "obi": "OBI", "beyla": "Grafana Beyla", "agentsight": "AgentSight"}
 
 
 def tool(args):
-    return "obi" if args.obi else "agentsight" if args.agentsight else "honeybeepf-llm"
+    return "obi" if args.obi else "beyla" if args.beyla else "agentsight" if args.agentsight else "honeybeepf-llm"
 
 
 def tree(pid):
@@ -199,10 +216,11 @@ class Agent:
         self.binary, self.log, self.kind = binary, log, kind
         env = {**os.environ, "BUILTIN_PROBES__LLM": "true", "RUST_LOG": "info"}
         cmd, ready = [binary], READY
-        if kind == "obi":
+        if kind in ("obi", "beyla"):  # Beyla is built on OBI and takes the same config
             config = Path(log).with_suffix(".yml")
             config.write_text(OBI_CONFIG)
-            env = {**os.environ, "OTEL_EBPF_MIN_PROCESS_AGE": "0s", "OTEL_EBPF_DISCOVERY_POLL_INTERVAL": "500ms"}
+            env = {**os.environ, "OTEL_EBPF_MIN_PROCESS_AGE": "0s", "OTEL_EBPF_DISCOVERY_POLL_INTERVAL": "500ms",
+                   "BEYLA_MIN_PROCESS_AGE": "0s", "BEYLA_DISCOVERY_POLL_INTERVAL": "500ms"}
             cmd, ready = [binary, "-config", str(config)], OBI_READY
         elif kind == "agentsight":
             self.db = Path(log).with_suffix(".db")
@@ -265,7 +283,9 @@ class Agent:
         import urllib.request
 
         metrics = urllib.request.urlopen(f"http://127.0.0.1:{OBI_PORT}/metrics", timeout=10).read().decode()
-        return round(sum(float(v) for v in OBI_TOKENS.findall(metrics)))
+        print("token series:", sorted({re.split(r"[{ ]", s)[0] for s in metrics.splitlines()
+                                       if "token" in s and not s.startswith("#")}), file=sys.stderr)
+        return round(genai_tokens(metrics) or 0)  # no series yet: nothing recorded
 
     def drain(self):
         """Waits until the log has been quiet for 2 s, so calls still in the ringbuf are counted."""
@@ -286,12 +306,24 @@ class Agent:
             return None
 
     def stop(self):
+        pids = tree(self.proc.pid)
         self.proc.send_signal(signal.SIGINT)
         try:  # AgentSight can take long to stop with many processes on the node
             self.proc.wait(120)
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait(30)
+        kill_all(pids)
+
+
+def kill_all(pids):
+    """SIGKILLs the given processes that are still alive: AgentSight's loaders outlive it and leave its process group,
+    and one left running keeps tracing every later run."""
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
 
 def run_case(args, tmp, case, with_agent, seed, duration=None):
@@ -346,6 +378,7 @@ def environment(args):
             f"- Python {platform.python_version()}, {subprocess.run(['openssl', 'version'], capture_output=True, text=True).stdout.strip()}",
             f"- {TOOL_NAMES[tool(args)]} sha256 {agent}…; " + {
                 "obi": "GenAI capture on, Prometheus export not scraped",
+                "beyla": "GenAI capture on (OBI's config), Prometheus export not scraped",
                 "agentsight": "record on the `python3` clients, no web server; the mock runs as `hbmock`",
                 "honeybeepf-llm": "RUST_LOG=info, no OTLP endpoint"}[tool(args)],
             f"- {args.workers} client processes, {args.rate} req/s for fixed-rate cases, {args.duration} s per run, "
@@ -377,8 +410,8 @@ def report(args, rows, start, steal):
             sent = sum(r["sent"] for r in rows[case, True])
             acc = f"{sum(r['recorded'] for r in rows[case, True]) / sent:.2%}" if sent else "no LLM calls"
             lines.append(f"| {case} | {med(case, True, 'cpu'):.3f} | " + " | ".join(f"{m:.1f}" for m in mem) + f" | {acc} |")
-        if args.obi:
-            lines += ["", "OBI keeps no count of the calls it could not read."]
+        if args.obi or args.beyla:
+            lines += ["", f"{TOOL_NAMES[tool(args)]} keeps no count of the calls it could not read."]
         elif args.agentsight:
             lines += ["", "AgentSight's `capture_loss` (events its ring buffer had no room for), per run:", ""]
             lines += [f"- `{case}`: " + ", ".join(str(r["lost"]) for r in rows[case, True]) for case in args.cases]
@@ -386,7 +419,7 @@ def report(args, rows, start, steal):
             lines += ["", "Where calls were lost (per run: `LLM UNPARSED` lines; the agent's kernel counters at exit):", ""]
             lines += [f"- `{case}`: {r['unparsed']} unparsed; {r['stats']}" for case in args.cases for r in rows[case, True]
                       if r["recorded"] < r["sent"]] or ["- none"]
-        ready = {"obi": OBI_READY, "agentsight": AGENTSIGHT_READY, "honeybeepf-llm": READY}[tool(args)]
+        ready = {"obi": OBI_READY, "beyla": OBI_READY, "agentsight": AGENTSIGHT_READY, "honeybeepf-llm": READY}[tool(args)]
         lines += ["", "## Startup", "", f"Start to `{ready}` with {args.processes} idle processes: {start:.2f} s (median)"]
     return "\n".join(lines) + "\n"
 
@@ -395,6 +428,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--agent", help="agent binary; omit to run the baseline only")
     ap.add_argument("--obi", action="store_true", help="--agent is an OBI binary, measured the same way")
+    ap.add_argument("--beyla", action="store_true", help="--agent is a Grafana Beyla binary, run as OBI is")
     ap.add_argument("--agentsight", action="store_true", help="--agent is an AgentSight binary, measured the same way")
     ap.add_argument("--client-delay", type=float, default=0, help="seconds each client waits before its load")
     ap.add_argument("--rate", type=float, default=200, help="requests/s for the fixed-rate cases")
@@ -439,8 +473,10 @@ def main():
             start = startup(args, tmp) if args.agent else None
         finally:
             for p in CHILDREN:
+                pids = tree(p.pid) if p.poll() is None else []  # a reaped pid may belong to someone else by now
                 p.kill()
                 p.wait()
+                kill_all(pids)
         s1 = steal_ticks()
         md = report(args, rows, start, (s1[0] - s0[0]) / max(1, s1[1] - s0[1]))
     print(md)

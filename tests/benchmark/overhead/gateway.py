@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import statistics
@@ -26,9 +27,14 @@ SYSTEM_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 UPSTREAM = f"https://127.0.0.1:{oh.PORT}"
 
 
-def litellm(tmp, binary):
+def litellm(tmp, binary, callback=True):
     """LiteLLM's production guide for one VM: a worker per vCPU, production mode, a master key, error logs only; the
-    system CA bundle passed as `ssl_verify`, as for a private CA."""
+    system CA bundle passed as `ssl_verify`, as for a private CA. Its Prometheus callback counts tokens and spend, with
+    a multiprocess directory so /metrics sums every worker, as its Prometheus docs say for several workers."""
+    prom = tmp / "litellm-prometheus"
+    shutil.rmtree(prom, ignore_errors=True)  # an empty directory per start, as prometheus_client asks
+    prom.mkdir()
+    callbacks = '  callbacks: ["prometheus"]\n' if callback else ""
     cfg = tmp / "litellm.yaml"
     cfg.write_text(f"""model_list:
   - model_name: gpt-4o-mini
@@ -41,12 +47,17 @@ litellm_settings:
   json_logs: true
   request_timeout: 600
   ssl_verify: {SYSTEM_BUNDLE}
-general_settings:
+{callbacks}general_settings:
   disable_error_logs: true
 """)
     env = {"LITELLM_MODE": "PRODUCTION", "LITELLM_LOG": "ERROR", "LITELLM_MASTER_KEY": os.environ["HB_GATEWAY_KEY"],
-           "SSL_CERT_FILE": SYSTEM_BUNDLE}
+           "SSL_CERT_FILE": SYSTEM_BUNDLE, "PROMETHEUS_MULTIPROC_DIR": str(prom)}
     return [binary, "--config", str(cfg), "--port", "4000", "--num_workers", str(os.cpu_count())], env
+
+
+def litellm_no_callback(tmp, binary):
+    """litellm() without its Prometheus callback, so it counts no tokens: its cost without metrics."""
+    return litellm(tmp, binary, callback=False)
 
 
 def bifrost(tmp, binary):
@@ -64,31 +75,45 @@ def bifrost(tmp, binary):
     return [binary, "-host", "127.0.0.1", "-port", "8080", "-app-dir", str(app), "-log-level", "warn"], {"GOGC": "200"}
 
 
-def envoy_ai_gateway(tmp, binary):
+def agent_router(tmp, binary):
     """`aigw run` with its generated OpenAI config; its docs present the standalone mode for local use and the
     Kubernetes controller for production."""
     env = {"OPENAI_BASE_URL": f"{UPSTREAM}/v1", "OPENAI_API_KEY": "sk-bench", "HOME": str(tmp)}
     return [binary, "run", "--run-id", "bench"], env
 
 
+def series(pattern):
+    """Sum of every sample of a Prometheus series, matched with any labels; None if it has none."""
+    def total(text):
+        found = re.findall(rf"^{pattern}(?:\{{[^}}]*\}})? (\S+)$", text, re.M)
+        return sum(float(v) for v in found) if found else None
+    return total
+
+
 # name: start, port, path prefix the client puts before /v1/chat/completions, whether the client sends the gateway
-# key, health URL, and the Prometheus series of the tokens it counted (None: not read)
+# key (also to scrape its metrics), health URL, and its metrics: (URL, tokens counted, USD spent or None), or None
 GATEWAYS = {
-    "litellm": (litellm, 4000, "", True, "http://127.0.0.1:4000/health/liveliness", None),
+    "litellm": (litellm, 4000, "", True, "http://127.0.0.1:4000/health/liveliness",
+                ("http://127.0.0.1:4000/metrics", series(r"litellm_(?:input|output)_tokens_metric_total"),
+                 series("litellm_spend_metric_total"))),
+    "litellm-no-callback": (litellm_no_callback, 4000, "", True, "http://127.0.0.1:4000/health/liveliness", None),
     "bifrost": (bifrost, 8080, "/openai", False, "http://127.0.0.1:8080/health",
-                ("http://127.0.0.1:8080/metrics", r"^bifrost_(?:input|output)_tokens_total(?:\{[^}]*\})? (\S+)$")),
+                ("http://127.0.0.1:8080/metrics", series(r"bifrost_(?:input|output)_tokens_total"),
+                 series("bifrost_cost_total"))),
     # aigw's admin health answers before Envoy listens: its model list is the readiness check
-    "envoy-ai-gateway": (envoy_ai_gateway, 1975, "", False, "http://127.0.0.1:1975/v1/models",
-                         ("http://127.0.0.1:1064/metrics",
-                          r'^gen_ai_client_token_usage_sum\{[^}]*gen_ai_token_type="(?:input|output)"[^}]*\} (\S+)$')),
+    "agent-router": (agent_router, 1975, "", False, "http://127.0.0.1:1975/v1/models",
+                     ("http://127.0.0.1:1064/metrics", oh.genai_tokens, None)),
 }
-NAMES = {"litellm": "LiteLLM", "bifrost": "Bifrost", "envoy-ai-gateway": "Envoy AI Gateway"}
+NAMES = {"litellm": "LiteLLM", "litellm-no-callback": "LiteLLM without its Prometheus callback", "bifrost": "Bifrost",
+         "agent-router": "Agent Router (formerly Envoy AI Gateway)"}
+# OpenAI's list price for gpt-4o-mini, USD per token (input, output): what a gateway's spend should come to
+GPT_4O_MINI_PRICE = (0.15e-6, 0.60e-6)
 
 
 def version(name, binary):
     if name == "bifrost":  # bifrost-http prints no version
         return "?"
-    if name == "litellm":
+    if name.startswith("litellm"):
         out = subprocess.run([str(Path(binary).parent / "pip"), "show", "litellm"], capture_output=True, text=True).stdout
         return next((v.split()[1] for v in out.splitlines() if v.startswith("Version:")), "?")
     out = subprocess.run([binary, "version"], capture_output=True, text=True)
@@ -97,7 +122,7 @@ def version(name, binary):
 
 class Gateway:
     def __init__(self, args, tmp):
-        start, self.port, self.prefix, self.keyed, self.health, self.tokens = GATEWAYS[args.gateway]
+        start, self.port, self.prefix, self.keyed, self.health, self.metrics = GATEWAYS[args.gateway]
         cmd, env = start(tmp, args.binary)
         self.log = tmp / f"{args.gateway}.log"
         t0 = time.perf_counter()
@@ -121,12 +146,13 @@ class Gateway:
         except OSError:
             return False
 
+    def auth(self):
+        return {"Authorization": "Bearer " + os.environ["HB_GATEWAY_KEY"]} if self.keyed else {}
+
     def call(self, stream):
         body = {"model": "gpt-4o-mini", "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}],
                 "stream": stream}
-        headers = {"Content-Type": "application/json"}
-        if self.keyed:
-            headers["Authorization"] = "Bearer " + os.environ["HB_GATEWAY_KEY"]
+        headers = {"Content-Type": "application/json", **self.auth()}
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{self.prefix}/v1/chat/completions",
                                      json.dumps(body).encode(), headers)
         urllib.request.urlopen(req, timeout=30).read()
@@ -148,12 +174,15 @@ class Gateway:
             t.join()
 
     def counted(self):
-        """Tokens the gateway's metrics count so far, or None when it exports none."""
-        if not self.tokens:
-            return None
-        url, series = self.tokens
-        text = urllib.request.urlopen(url, timeout=10).read().decode()
-        return sum(float(v) for v in re.findall(series, text, re.M))
+        """(tokens, USD) the gateway's metrics count so far; None for what it does not export (yet)."""
+        if not self.metrics:
+            return None, None
+        url, tokens, spend = self.metrics
+        text = urllib.request.urlopen(urllib.request.Request(url, headers=self.auth()), timeout=10).read().decode()
+        # The token series names it exports, in the log: which metric names the counts came from
+        print("token series:", sorted({re.split(r"[{ ]", s)[0] for s in text.splitlines()
+                                       if "token" in s and not s.startswith("#")}), file=sys.stderr)
+        return tokens(text), spend(text) if spend else None
 
     def pids(self):
         """The gateway and every process it started: its session."""
@@ -215,13 +244,15 @@ def run_case(args, tmp, case, via, seed, duration=None):
     res = [json.loads(o.read_text()) for o in outs]
     lat = [x for r in res for x in r["lat"]]
     n = len(lat)
+    cost = sum(r["prompt"] * GPT_4O_MINI_PRICE[0] + r["completion"] * GPT_4O_MINI_PRICE[1] for r in res)
     row = {"n": n, "rps": n / max(r["wall"] for r in res), "p50": statistics.median(lat) * 1e3,
-           "p99": statistics.quantiles(lat, n=100)[98] * 1e3, "sent": sum(r["tokens"] for r in res)}
+           "p99": statistics.quantiles(lat, n=100)[98] * 1e3, "sent": sum(r["tokens"] for r in res), "cost": cost}
     if gw:
         time.sleep(2)  # metrics catch up with the last calls
-        counted = gw.counted()
+        (tokens, spend), (tokens0, spend0) = gw.counted(), gw.base
         row |= {"cpu": (gw.cpu() - c0) / n * 1000, "mem": gw.mem(), "startup": gw.startup,
-                "recorded": None if counted is None else counted - gw.base}
+                "recorded": None if None in (tokens, tokens0) else tokens - tokens0,
+                "spent": None if None in (spend, spend0) else spend - spend0}
         gw.stop()
     return row
 
@@ -229,7 +260,7 @@ def run_case(args, tmp, case, via, seed, duration=None):
 def report(args, rows, ver):
     med = lambda case, on, key: statistics.median(r[key] for r in rows[case, on])
     name = NAMES[args.gateway]
-    env = oh.environment(argparse.Namespace(agent=None, obi=False, agentsight=False, workers=args.workers,
+    env = oh.environment(argparse.Namespace(agent=None, obi=False, beyla=False, agentsight=False, workers=args.workers,
                                             rate=args.rate, duration=args.duration, reps=args.reps, seed=args.seed,
                                             client_delay=0))
     lines = [f"# {name} gateway ({time.strftime('%Y-%m-%d')})", "", *env[:3],
@@ -241,14 +272,19 @@ def report(args, rows, ver):
         cell = lambda key: f"{med(case, False, key):.2f} | {med(case, True, key):.2f}"
         lines.append(f"| {case} | {cell('rps')} | {cell('p50')} | {cell('p99')} |")
     lines += ["", "## Gateway cost (the gateway and every process it starts)", "",
-              "| case | CPU s / 1k req | RSS anon MB | PSS MB | processes | tokens counted / returned |",
-              "|---|---|---|---|---|---|"]
+              "| case | CPU s / 1k req | RSS anon MB | PSS MB | processes | tokens counted / returned | "
+              "USD counted / at list price |",
+              "|---|---|---|---|---|---|---|"]
     for case in args.cases:
         mem = [statistics.median(r["mem"][i] for r in rows[case, True]) for i in range(3)]
-        got = [r["recorded"] for r in rows[case, True]]
-        sent = sum(r["sent"] for r in rows[case, True])
-        acc = "not exported" if None in got else f"{sum(got) / sent:.2%}"
-        lines.append(f"| {case} | {med(case, True, 'cpu'):.3f} | {mem[0]:.1f} | {mem[1]:.1f} | {mem[2]:.0f} | {acc} |")
+        ratio = lambda got, want: "not exported" if None in got else f"{sum(got) / want:.2%}" if want else "no usage returned"
+        acc = ratio([r["recorded"] for r in rows[case, True]], sum(r["sent"] for r in rows[case, True]))
+        metrics = GATEWAYS[args.gateway][5]
+        usd = ("not read" if metrics and metrics[2] is None  # it may export one; this script reads none
+               else ratio([r["spent"] for r in rows[case, True]], sum(r["cost"] for r in rows[case, True])))
+        lines.append(f"| {case} | {med(case, True, 'cpu'):.3f} | {mem[0]:.1f} | {mem[1]:.1f} | {mem[2]:.0f} | {acc} | {usd} |")
+    lines += ["", "List price: OpenAI's gpt-4o-mini, $0.15 input and $0.60 output per 1M tokens, on the usage the "
+              "clients received."]
     start = statistics.median(r["startup"] for c in args.cases for r in rows[c, True])
     lines += ["", f"Start to its health check answering: {start:.1f} s (median)"]
     return "\n".join(lines) + "\n"

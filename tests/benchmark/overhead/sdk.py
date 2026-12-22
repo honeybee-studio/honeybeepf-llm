@@ -137,7 +137,7 @@ def versions(python, name):
 def report(args, rows, ver):
     med = lambda case, on, key: statistics.median(r[key] for r in rows[case, on])
     name = NAMES[args.instrument]
-    env = oh.environment(argparse.Namespace(agent=None, obi=False, agentsight=False, workers=args.workers,
+    env = oh.environment(argparse.Namespace(agent=None, obi=False, beyla=False, agentsight=False, workers=args.workers,
                                             rate=args.rate, duration=args.duration, reps=args.reps, seed=args.seed,
                                             client_delay=0))
     lines = [f"# {name} in the app ({time.strftime('%Y-%m-%d')})", "", *env[:2], f"- {ver}",
