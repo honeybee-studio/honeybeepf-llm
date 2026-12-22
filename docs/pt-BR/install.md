@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
+<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
 
 # Instalação { #install }
 
@@ -9,20 +9,13 @@ O [Início rápido](quickstart.md) instala só o agente e lê as chamadas no log
 
 ## Agente, Collector e Prometheus { #agent-collector-and-prometheus }
 
-Requer um cluster Kubernetes cujos nós rodem um kernel Linux 5.10+ ou RHEL 8.10 / 9.6 / 9.7, `kubectl` e Helm 3. Estes passos instalam a versão mais recente, v0.7.0, com um Prometheus e um OpenTelemetry Collector incluídos. Os charts são usados a partir da tag da versão, porque os de `main` podem exigir um agente mais novo do que a imagem dessa versão.
+Requer um cluster Kubernetes cujos nós rodem um kernel Linux 5.10+ ou RHEL 8.10 / 9.6 / 9.7, `kubectl` e Helm 3. Estes passos instalam a versão mais recente, v0.7.0, com um Prometheus e um OpenTelemetry Collector incluídos. Cada versão publica os três charts em `oci://ghcr.io/honeybee-studio/charts` com o seu próprio número de versão, então use o mesmo `--version` em todos.
 
 ```bash
-git clone --branch v0.7.0 https://github.com/honeybee-studio/honeybeepf-llm.git
-cd honeybeepf-llm
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
-helm dependency build charts/honeybeepf-llm-prometheus
-helm dependency build charts/honeybeepf-llm-otel-collector
-
 kubectl create namespace honeybeepf
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317
 ```
 
@@ -44,29 +37,44 @@ Ele carrega as [regras de alerta](alerts.md) do ConfigMap `honeybeepf-llm-alert-
 
 ### Ver o custo por namespace { #see-the-cost-per-namespace }
 
-Alguns minutos depois das primeiras chamadas (o agente exporta a cada 30 segundos e o Prometheus coleta a cada minuto), consulte no Prometheus incluído o custo estimado em USD por namespace chamador na última hora:
+Alguns minutos depois das primeiras chamadas (o agente exporta a cada 30 segundos e o Prometheus coleta a cada minuto), consulte no Prometheus incluído o custo estimado em USD por namespace chamador na última hora. Encaminhe a porta dele e deixe este comando rodando:
 
 ```bash
-kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
-curl -s localhost:9090/api/v1/query --data-urlencode \
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
+```
+
+Quando ele mostrar `Forwarding from`, rode a consulta em um segundo terminal (ela usa `jq`):
+
+```bash
+curl -sS localhost:9090/api/v1/query --data-urlencode \
   'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
   | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
 ```
 
-Cada linha é um namespace e o seu gasto em USD pelos preços de tabela da [tabela de preços](cost.md). Chamadas a modelos sem preço são contadas, em vez disso, em `honeybeepf_llm_unpriced_tokens_total`.
+Cada linha é um namespace e o seu gasto em USD pelos preços de tabela da [tabela de preços](cost.md), por exemplo:
+
+```
+team-b  $0.7763023104070405
+team-a  $0.3274003639177544
+team-c  $0.06609820396581687
+```
+
+Se nada aparecer, nenhuma chamada com preço chegou ao Prometheus ainda; tente de novo em um minuto. Chamadas a modelos sem preço são contadas, em vez disso, em `honeybeepf_llm_unpriced_tokens_total`.
 
 ### Por quanto tempo o Prometheus incluído guarda os dados { #how-long-the-bundled-prometheus-keeps-data }
 
 O Prometheus incluído guarda 35 dias de métricas, no máximo 7 GB, em um volume de 8Gi da StorageClass padrão do cluster, então um mês de gastos sobrevive a uma reinicialização do Prometheus. Com a coleta a cada minuto, uma série ocupa cerca de 100 KB em 35 dias, então 10.000 séries precisam de cerca de 1 GB; `target_pod_name` faz o número crescer à medida que pods surgem e somem.
 
-Em um cluster sem StorageClass padrão, o volume fica em `Pending` e o Prometheus não inicia. Informe uma classe ou, em um cluster de testes, guarde os dados só até o pod reiniciar:
+Em um cluster sem StorageClass padrão, o volume fica em `Pending` e o Prometheus não inicia. Informe uma classe ou, em um cluster de testes, guarde os dados só até o pod reiniciar. O comando funciona tanto em uma primeira instalação quanto em uma cujo volume já está em `Pending`:
 
 ```bash
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+helm upgrade --install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf \
   --set prometheus.server.persistentVolume.storageClass=<class>
 # ou, dados perdidos quando o pod reinicia:
 #   --set prometheus.server.persistentVolume.enabled=false
 ```
+
+Se ele falhar com `spec is immutable`, o volume foi criado com outra classe. Rode `helm uninstall honeybeepf-llm-prometheus -n honeybeepf`, que apaga esse volume e todos os dados nele, e depois rode o comando de novo.
 
 Para guardar mais de um mês, aumente juntos `prometheus.server.retention`, `prometheus.server.retentionSize` e `prometheus.server.persistentVolume.size`, ou envie as métricas para um armazenamento de longo prazo (Thanos, Mimir, VictoriaMetrics) com o `remote_write` do Prometheus.
 
@@ -87,7 +95,7 @@ Para enviar métricas a um coletor fora do cluster, use TLS e, se o coletor exig
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
+helm upgrade --install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
@@ -102,10 +110,10 @@ Um endpoint `https://` é validado com a CA definida em `caSecret` ou, se ela n�
 O Prometheus Operator coleta o que um ServiceMonitor indica e carrega regras de um PrometheusRule, ambos selecionados pelo rótulo `release` do seu release do kube-prometheus-stack. Deixe de fora o Prometheus incluído e ative os dois (charts posteriores à 0.6.0):
 
 ```bash
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf \
   --set opentelemetry-collector.serviceMonitor.enabled=true \
   --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
   --set alerts.prometheusRule.enabled=true \
   --set alerts.prometheusRule.labels.release=kube-prometheus-stack
