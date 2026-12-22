@@ -702,6 +702,31 @@ fn a_null_finish_reason_does_not_end_a_stream_with_usage_on_every_chunk() {
 }
 
 #[test]
+fn events_are_merged_within_the_event_limit() {
+    let event = |&(key, blocks, completion): &(&str, usize, u64)| {
+        let content = vec![r#"{"type":"text"}"#; blocks].join(",");
+        format!(
+            "data: {{\"model\":\"m\",\"{key}\":[{content}],\"usage\":{{\"prompt_tokens\":11,\"completion_tokens\":{completion}}}}}\n\n"
+        )
+    };
+    // Each block takes at least 640 bytes of the 1 MiB one event may keep.
+    let half = 1024 * 1024 / 640 / 2;
+    let first = ("content", half, 4);
+    for (last, want) in [
+        (("content", half, 5), Some((11, 5))), // replaces the first event's member
+        (("content", 2 * half, 5), Some((11, 4))),
+        (("agent", half, 5), None), // the merged body is over: no part of it is recorded
+    ] {
+        let body = format!("{}{}data: [DONE]\n\n", event(&first), event(&last));
+        let usage = Http11Parser.parse_response(&http11_sse(&body));
+        assert_eq!(tokens(usage), want, "{last:?}");
+    }
+    let escaped = event(&first).replace("\"usage", "\"\\u0075sage") + "data: [DONE]\n\n";
+    let usage = Http11Parser.parse_response(&http11_sse(&escaped));
+    assert_eq!(tokens(usage), Some((11, 4)));
+}
+
+#[test]
 fn ends_stream_takes_a_finish_reason_only_with_a_value() {
     for (line, ends) in [
         (r#"data: {"choices":[{"finish_reason":null}]}"#, false),

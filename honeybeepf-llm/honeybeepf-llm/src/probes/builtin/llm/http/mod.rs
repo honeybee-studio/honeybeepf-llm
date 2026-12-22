@@ -11,6 +11,7 @@ mod encoding;
 mod eventstream;
 mod h1;
 mod h2;
+mod json;
 mod json_ends;
 pub(crate) mod output_cap;
 mod provider_report;

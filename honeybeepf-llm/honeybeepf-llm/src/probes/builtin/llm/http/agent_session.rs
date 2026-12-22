@@ -7,6 +7,7 @@ use honeybeepf_llm_core::types::MAX_MODEL_LEN;
 
 use super::encoding::SseDecoder;
 use super::h1::{self, Framing};
+use super::json;
 use super::json_ends::BodyWalk;
 use super::registry::PROVIDER_REGISTRY;
 use crate::probes::builtin::llm::agent_sessions::Totals;
@@ -58,7 +59,7 @@ pub fn stream_event(line: &[u8]) -> Option<SessionEvent> {
     if !(contains(data, b"\"session.usage\"") || contains(data, b"\"session.updated\"")) {
         return None;
     }
-    let event: Value = serde_json::from_slice(data).ok()?;
+    let event = json::parse(data, json::EVENT_LIMIT)?;
     match event.get("type")?.as_str()? {
         "session.usage" => Totals::from_usage(event.get("usage")?).map(SessionEvent::Usage),
         "session.updated" => agent_model(&event).map(SessionEvent::Model),
@@ -151,7 +152,7 @@ pub fn creates_session(path: &str) -> bool {
 
 /// The session a create call's 2xx response body names.
 pub fn created_body(body: &[u8]) -> Option<Created> {
-    let session: Value = serde_json::from_slice(body).ok()?;
+    let session = json::parse(body, json::BODY_LIMIT)?;
     if session.get("type").and_then(Value::as_str) != Some("session") {
         return None;
     }

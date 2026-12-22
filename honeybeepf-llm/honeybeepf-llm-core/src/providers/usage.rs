@@ -7,6 +7,13 @@ use super::request::{RequestExtractor, get_extractor};
 use crate::byte_utils::get_nested_value;
 use crate::types::{ModalityTokens, UsageInfo, model_name};
 
+/// Keys looked up here by name, whatever the configured paths are.
+#[rustfmt::skip]
+pub(super) const FIXED_KEYS: [&str; 12] = [
+    "audio_tokens", "category", "content", "from", "image_tokens", "modality", "model", "object",
+    "tokenCount", "tokens", "trigger", "type",
+];
+
 /// A provider instance created from configuration
 pub struct ConfigurableProvider {
     config: ProviderConfig,

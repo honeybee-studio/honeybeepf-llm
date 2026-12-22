@@ -1,5 +1,7 @@
 use serde::Deserialize;
 
+use super::usage::FIXED_KEYS;
+
 /// Built-in providers in the `LLM_PROVIDERS_CONFIG` format; serde skips their `note` fields.
 const DEFAULT_PROVIDERS: &str = include_str!("default_providers.json");
 
@@ -29,6 +31,61 @@ pub struct ResponseConfig {
     pub pricing: PricingConfig,
     pub identity: IdentityConfig,
     pub modalities: ModalityConfig,
+}
+
+impl ResponseConfig {
+    /// Every JSON object key `parse_usage` may look up with this config, so a reader can skip all others.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        // No `..`: a new path field must be added to the list.
+        let TokenConfig {
+            usage_path,
+            prompt_tokens,
+            completion_tokens,
+            completion_optional: _,
+            extra_prompt_tokens,
+            thoughts_tokens,
+            completion_excludes_thoughts: _,
+        } = &self.tokens;
+        let CacheConfig {
+            cache_read_tokens,
+            cache_write_tokens,
+            cache_write_long_ttl_tokens,
+            prompt_excludes_cache: _,
+        } = &self.cache;
+        let PricingConfig {
+            service_tier_path,
+            speed,
+            inference_geo,
+            billed_categories: _,
+        } = &self.pricing;
+        let IdentityConfig {
+            model_path,
+            required_field,
+            iterations_path,
+            root_object: _,
+            required_root_field,
+        } = &self.identity;
+        let ModalityConfig {
+            input_details,
+            output_details,
+            cache_read_details,
+            input_array,
+            output_array,
+            cache_read_array,
+        } = &self.modalities;
+        #[rustfmt::skip]
+        let optional = [
+            extra_prompt_tokens, thoughts_tokens, cache_read_tokens, cache_write_tokens,
+            cache_write_long_ttl_tokens, service_tier_path, speed, inference_geo, required_field,
+            iterations_path, required_root_field, input_details, output_details, cache_read_details,
+            input_array, output_array, cache_read_array,
+        ];
+        [usage_path, prompt_tokens, completion_tokens, model_path]
+            .into_iter()
+            .chain(optional.into_iter().flatten())
+            .flat_map(|path| path.split('.'))
+            .chain(FIXED_KEYS)
+    }
 }
 
 /// Where a response splits its input/output tokens by modality, for providers that report it.
