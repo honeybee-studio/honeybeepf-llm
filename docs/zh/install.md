@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
+<!-- translated from docs/en/install.md, git blob e8eef8b9f13d -->
 
 # 安装 { #install }
 
@@ -37,7 +37,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### 查看每个命名空间的成本 { #see-the-cost-per-namespace }
 
-首次调用几分钟后（agent 每 30 秒导出一次，Prometheus 每分钟抓取一次），向随附的 Prometheus 查询每个调用方命名空间最近一小时的估算 USD 成本。先转发它的端口，并让该命令保持运行：
+首次调用约 3 分钟后（每个新序列在前 90 秒内[从 0 开始](metrics.md#a-new-series-starts-at-0)，agent 每 30 秒导出一次，Prometheus 每分钟抓取一次），向随附的 Prometheus 查询每个调用方命名空间最近一小时的估算 USD 成本。先转发它的端口，并让该命令保持运行：
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

@@ -7,6 +7,8 @@ use opentelemetry_sdk::metrics::reader::MetricReader;
 use opentelemetry_sdk::metrics::{InstrumentKind, ManualReader, Pipeline, Temporality};
 use serial_test::serial;
 
+const HOLD: Duration = Duration::from_secs(90);
+
 #[cfg(feature = "k8s")]
 #[test]
 fn test_pod_attrs_never_leave_workload_empty() {
@@ -1292,7 +1294,6 @@ fn series_budget_is_spent_by_distinct_sets_only() {
     assert!(budget.due());
 }
 
-#[cfg(feature = "k8s")]
 fn manual_provider() -> (SdkMeterProvider, SharedReader) {
     let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
     let provider = SdkMeterProvider::builder()
@@ -1414,6 +1415,114 @@ fn a_rebuild_carries_active_totals_so_no_series_goes_backwards() -> Result<()> {
     Ok(())
 }
 
+/// Metrics that hold a new series at 0 for `HOLD`.
+fn holding() -> (HoneyBeeMetrics, SharedReader, SdkMeterProvider) {
+    let (provider, reader) = manual_provider();
+    let mut metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(None));
+    metrics.budget = rotate::SeriesBudget::new(HOLD);
+    (metrics, reader, provider)
+}
+
+#[test]
+fn a_new_series_is_exported_at_0_first_and_each_call_is_counted_once() -> Result<()> {
+    // a, b, c: a call of that pod · `.` half a hold passes · `!` a whole one does
+    // `|` the provider is replaced · `>` its totals are carried over
+    for (steps, exported) in [
+        ("aa.a", "a=0"),
+        ("aa.a!", "a=3"),
+        ("aa!!", "a=2"),
+        ("aa!ab", "a=3 b=0"),
+        ("a|>!", "a=1"),
+        ("a|a!>", "a=2"),
+        ("aa!b|abc>", "a=3 b=0 c=0"),
+        ("aa!b|abc>|abc>", "a=4 b=0 c=0"),
+        ("aa!b|abc>|abc>!", "a=4 b=3 c=2"),
+    ] {
+        let (mut now, mut old) = (holding(), holding());
+        for step in steps.chars() {
+            match step {
+                '.' => now.0.release(Instant::now() + HOLD / 2),
+                '!' => now.0.release(Instant::now() + HOLD),
+                '|' => old = std::mem::replace(&mut now, holding()),
+                '>' => _ = old.0.budget.carry_over(&now.0, HOLD),
+                pod => now
+                    .0
+                    .record_over_cap(vec![KeyValue::new("pod", pod.to_string())]),
+            }
+        }
+        let rm = collect(&now.1)?;
+        let sum = rm.sum_u64("honeybeepf_llm_usage_over_cap_total");
+        let point = |p: &Point<u64>| format!("{}={}", p.attributes[0].value, p.value);
+        let mut got: Vec<_> = sum.context(steps)?.data_points.iter().map(point).collect();
+        got.sort();
+        assert_eq!(got.join(" "), exported, "{steps}");
+    }
+    Ok(())
+}
+
+#[test]
+fn every_counter_starts_its_series_at_0() -> Result<()> {
+    use crate::probes::builtin::llm::agent_sessions::{AgentSessions, Totals};
+    let (m, reader, _provider) = holding();
+    for model in ["gpt-5", "no-such-model"] {
+        let usage = UsageInfo {
+            prompt_tokens: 100,
+            completion_tokens: 50,
+            cache_read_tokens: Some(10),
+            cache_write_tokens: Some(0),
+            thoughts_tokens: Some(5),
+            model: Some(model.into()),
+            ..UsageInfo::default()
+        };
+        m.record_llm(&usage, 1.0, false, Transport::Tls, vec![]);
+    }
+    let session = serde_json::json!({"input_tokens": 10, "active_seconds": 420,
+        "server_tool_use": {"web_search_requests": 3}, "list_cost": {"amount": "31", "currency": "USD"}});
+    let t = Totals::from_usage(&session).context("usage")?;
+    let (growth, _) = (AgentSessions::default().created("s".into(), None, t)).context("grew")?;
+    m.record_agent_session(&growth, "m", Transport::Tls, vec![], vec![]);
+    m.record_agent_session_baseline(&[]);
+    m.record_agent_session_dropped("gap", vec![]);
+    m.record_unparsed("capture_lost", vec![]);
+    m.record_resynced(vec![]);
+    m.record_midjoin(vec![]);
+    m.record_over_cap(vec![]);
+
+    let rm = collect(&reader)?;
+    assert_eq!((rm.sums_u64.len(), rm.sums_f64.len()), (13, 3));
+    let zero_u64 = |s: &Series<Point<u64>>| s.data_points.iter().all(|p| p.value == 0);
+    let zero_f64 = |s: &Series<Point<f64>>| s.data_points.iter().all(|p| p.value == 0.0);
+    assert!(rm.sums_u64.values().all(zero_u64) && rm.sums_f64.values().all(zero_f64));
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn shutdown_exports_first_values_still_held() -> Result<()> {
+    // Held by the current metrics, or by those a rebuild has just replaced.
+    for in_drain in [false, true] {
+        let ((metrics, reader, _provider), (old, _, old_provider)) = (holding(), holding());
+        let holder = if in_drain { &old } else { &metrics };
+        holder.record_midjoin(vec![]);
+        let metrics = Arc::new(metrics);
+        METRICS.store(Some(metrics.clone()));
+        *rotate::REPLACED.lock().expect("lock") =
+            in_drain.then(|| (old_provider.clone(), Arc::new(old)));
+        shutdown_metrics();
+        // Recorded between the release and the last export.
+        metrics.record_resynced(vec![]);
+        METRICS.store(None);
+        assert_eq!(old_provider.shutdown().is_err(), in_drain, "closed once");
+        let rm = collect(&reader)?;
+        for name in ["midjoin_recorded", "resynced"] {
+            let sum = rm.sum_u64(&format!("honeybeepf_llm_h2_{name}_total"));
+            let points = &sum.context(name)?.data_points;
+            assert!(points.iter().any(|p| p.value >= 1), "{name}: {points:?}");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn shape_matched_calls_carry_match_shape_and_host_matched_calls_no_match_label() {
     let has_match = |matched| {
@@ -1510,6 +1619,18 @@ fn export_interval_is_the_variable_in_milliseconds_or_30_seconds() {
     for bad in ["0", "15s", "-5"] {
         assert_eq!(export_interval(Some(bad)), Duration::from_secs(30), "{bad}");
     }
+}
+
+#[test]
+fn first_value_hold_is_a_scrape_and_an_export_interval() {
+    for (export, scrape, secs) in [
+        (None, None, 90),
+        (Some("15000"), Some("30000"), 45),
+        (None, Some("86400000"), 600),
+    ] {
+        assert_eq!(first_value_hold(export, scrape).as_secs(), secs);
+    }
+    assert!(MAX_FIRST_VALUE_HOLD.as_secs() < rotate::ACTIVE_WINDOW_SECS);
 }
 
 #[test]

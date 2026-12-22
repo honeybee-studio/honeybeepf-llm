@@ -73,6 +73,8 @@ The bundled cost dashboard does this in its totals and its per-model, per-modali
 
 All three carry the per-call labels (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), but not `transport` or `operation`. The USD counters carry no unit, so the exporter does not append one to the name.
 
+A new series starts at 0, so that `increase()` counts its first call too. The cost of that call shows about 3 minutes later; see [A new series starts at 0](metrics.md#a-new-series-starts-at-0).
+
 ### `cost_type`: how the cost is split
 
 Like a provider's bill. A part that is zero is not added, so a call only has the series it used.

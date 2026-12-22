@@ -247,6 +247,7 @@ impl HoneyBeeEngine {
             let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
             self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         }
+        telemetry::shutdown_metrics();
 
         info!("Exiting...");
         Ok(())
@@ -361,7 +362,6 @@ impl HoneyBeeEngine {
         }
 
         crate::probes::builtin::llm::log_event_stats();
-        telemetry::shutdown_metrics();
 
         Ok(())
     }
