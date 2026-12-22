@@ -18,6 +18,14 @@ cosign verify ghcr.io/honeybee-studio/charts/$CHART:$V \
 
 How to install them, in which order and with which values: [Install](https://honeybee-studio.github.io/honeybeepf-llm/install/). Every agent value: [chart values](https://honeybee-studio.github.io/honeybeepf-llm/reference-values/). Running the agent without Kubernetes: [Run the binary](https://honeybee-studio.github.io/honeybeepf-llm/run-binary/).
 
+## Changing the collector's configuration
+
+Charts after 0.7.0 keep it under `opentelemetry-collector.alternateConfig`, for example `--set opentelemetry-collector.alternateConfig.exporters.prometheus.metric_expiration=10m`. If you set your own values on 0.7.0 or earlier, change them when you upgrade:
+
+- Move values under `opentelemetry-collector.config` to the same keys under `alternateConfig`. Left there, they are ignored without an error. A `null` under `alternateConfig` does not remove a key this chart sets.
+- Define every component your pipelines name, such as `batch`: the subchart's defaults are no longer merged in. Keep `health_check` in `service.extensions`, or the pod does not become Ready.
+- `internalTelemetryViaOTLP` and `telemetry.resourceAttributes` are ignored too. Write those settings, and `metrics.readers` if you turn on the collector's own metrics, under `alternateConfig.service.telemetry`.
+
 ## Upgrading the collector chart from 0.6.0
 
-Charts after 0.6.0 run Collector 0.167.0, whose `prometheus` exporter no longer accepts `resource_to_telemetry_conversion`. If your own values set `opentelemetry-collector.config.exporters.prometheus.resource_to_telemetry_conversion`, replace it with `resource_constant_labels: {included: ["*"]}`, or the collector does not start. The same applies if you pin `opentelemetry-collector.image.tag` to a release older than 0.160.0, which does not know `resource_constant_labels`: leave the tag unset or pick 0.160.0 or later.
+Charts after 0.6.0 run Collector 0.167.0, whose `prometheus` exporter no longer accepts `resource_to_telemetry_conversion`. If your own values set `opentelemetry-collector.config.exporters.prometheus.resource_to_telemetry_conversion`, replace it with `resource_constant_labels: {included: ["*"]}` (after 0.7.0, under `alternateConfig` as above), or the collector does not start. The same applies if you pin `opentelemetry-collector.image.tag` to a release older than 0.160.0, which does not know `resource_constant_labels`: leave the tag unset or pick 0.160.0 or later.
