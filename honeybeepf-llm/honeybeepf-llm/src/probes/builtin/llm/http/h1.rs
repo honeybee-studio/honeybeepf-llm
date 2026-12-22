@@ -12,8 +12,13 @@ use super::sse::{SseCursor, parse_sse_body};
 use super::{Detected, ProtocolParser};
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
-/// Bytes one response may spend on reading its whole body again before its framing says it ended: a
-/// body whose end is unknown is re-read on each read that may complete it, which a sender can repeat.
+/// Bytes the response heads, interim ones included, may take together, since each read parses them again.
+pub(crate) const MAX_HEADS_LEN: usize = 64 * 1024;
+/// Interim (1xx) responses read before the final one; a server may repeat `102 Processing` while it works.
+const MAX_INTERIM: usize = 100;
+
+/// Bytes one response may spend on reading its whole body again, a coded one at its decoded size, before its
+/// framing says it ended: a body whose end is unknown is re-read on each read that may complete it.
 const RESCAN_BUDGET: usize = 4 * MAX_RESPONSE_BUFFER_SIZE;
 
 /// What earlier reads of one response already decoded, so each read costs only its new bytes.
@@ -25,6 +30,8 @@ pub struct ResponseProgress {
     background: Option<BackgroundState>,
     /// Bytes spent re-reading the whole body, against `RESCAN_BUDGET`.
     rescanned: usize,
+    /// The body was read at its framed end; reads after it are budgeted like any other.
+    framed_read: bool,
 }
 
 /// Whether a whole-body pass over `len` bytes may run: always at the framed end, else within the budget.
@@ -43,6 +50,15 @@ impl ResponseProgress {
     /// Where the background call this response belongs to stands, once parsing has seen it.
     pub fn take_background(&mut self) -> Option<BackgroundState> {
         self.background.take()
+    }
+
+    /// Allow one more whole-body read of a response whose budget ran out; false if it did not.
+    pub fn renew_budget(&mut self) -> bool {
+        let spent = self.rescanned > RESCAN_BUDGET;
+        if spent {
+            self.rescanned = 0;
+        }
+        spent
     }
 
     /// The response's SSE stream ended on a provider error event, so a call left unrecorded is a
@@ -74,6 +90,10 @@ impl ResponseProgress {
 
 #[cfg(test)]
 impl ResponseProgress {
+    pub fn use_up_budget(&mut self) {
+        self.rescanned = RESCAN_BUDGET + 1;
+    }
+
     /// Bytes of an unfinished SSE line held for the next read.
     pub fn held_line_len(&self) -> usize {
         self.sse.partial_len()
@@ -204,6 +224,13 @@ impl Http11Parser {
             .filter(|&s| s != 0)
     }
 
+    /// Whether the response's heads passed their limits before a final one ended, so none will be read.
+    pub fn heads_past_limits(buffer: &[u8]) -> bool {
+        // Below the byte limit only interim heads (`HTTP/1.1 1xx`) can pass one.
+        (buffer.len() > MAX_HEADS_LEN || buffer.get(9) == Some(&b'1'))
+            && matches!(parse_final_head(buffer), Err(NoHead::PastLimits))
+    }
+
     /// Whether the buffer starts with a final response head that has headers; body text that merely starts with
     /// `HTTP/1.` parses with none, since SSE and JSON bodies have raw newlines only between events.
     pub fn starts_with_response_head(buffer: &[u8]) -> bool {
@@ -248,14 +275,29 @@ impl<'b> Head<'b> {
     }
 }
 
-/// Parse the final response head once, past any complete 1xx interim responses.
+/// Why a buffer holds no final response head.
+enum NoHead {
+    NotYet,
+    PastLimits,
+}
+
+/// The final response head, past any complete 1xx interim responses; None past the head limits.
 fn final_head(buffer: &[u8]) -> Option<Head<'_>> {
+    parse_final_head(buffer).ok()
+}
+
+fn parse_final_head(buffer: &[u8]) -> Result<Head<'_>, NoHead> {
     let mut rest = buffer;
-    loop {
+    for _ in 0..=MAX_INTERIM {
         let mut headers = [httparse::EMPTY_HEADER; 64];
         let mut resp = httparse::Response::new(&mut headers);
-        let Ok(httparse::Status::Complete(n)) = resp.parse(rest) else {
-            return None;
+        let room = MAX_HEADS_LEN.saturating_sub(buffer.len() - rest.len());
+        let Ok(httparse::Status::Complete(n)) = resp.parse(&rest[..rest.len().min(room)]) else {
+            return Err(if buffer.len() > MAX_HEADS_LEN {
+                NoHead::PastLimits
+            } else {
+                NoHead::NotYet
+            });
         };
         // `100 Continue` (large uploads) and `103 Early Hints` carry none of the final response's framing.
         if resp.code.is_some_and(|c| (100..200).contains(&c)) {
@@ -277,7 +319,7 @@ fn final_head(buffer: &[u8]) -> Option<Head<'_>> {
         // httparse fills the array from the front and shrinks `resp.headers` to the parsed ones.
         let header_count = resp.headers.len();
         let status = resp.code.unwrap_or(0);
-        return Some(Head {
+        return Ok(Head {
             header_slots: headers,
             header_count,
             body: &rest[n..],
@@ -287,6 +329,7 @@ fn final_head(buffer: &[u8]) -> Option<Head<'_>> {
             status,
         });
     }
+    Err(NoHead::PastLimits)
 }
 
 /// Framing and body of a final response sent as is: not a stream and not content-encoded.
@@ -395,6 +438,7 @@ impl ProtocolParser for Http11Parser {
             events,
             background,
             rescanned,
+            framed_read,
         } = progress;
         let feed_sse = head.is_sse && !is_encoded;
         let feed_events = head.is_eventstream && !is_encoded;
@@ -416,6 +460,7 @@ impl ProtocolParser for Http11Parser {
             Framing::Chunked => !chunks.raw && chunks.walk.state() == ChunkState::Ended,
             Framing::UntilClose => false,
         };
+        let framed_end = framed_end && !std::mem::replace(framed_read, true);
         // A close-delimited body has no end to wait for, so it is decoded as it stands.
         // A chunked body can only have ended once the walk stopped or it ends in the terminator.
         let ended = |rescanned: &mut usize| match head.framing {
@@ -454,7 +499,12 @@ impl ProtocolParser for Http11Parser {
         } else {
             std::borrow::Cow::Borrowed(body)
         };
-        let decompressed = encoding::decode(dechunked, head.headers())?;
+        let mut decoded = 0;
+        let decompressed = encoding::decode_counted(dechunked, head.headers(), &mut decoded);
+        if !framed_end {
+            *rescanned += decoded;
+        }
+        let decompressed = decompressed?;
 
         if head.is_sse {
             return stream_end(parse_sse_body(&decompressed), background);
@@ -468,12 +518,14 @@ impl ProtocolParser for Http11Parser {
         // Streamed JSON arrays (Gemini streamGenerateContent without alt=sse): usage is in the last
         // element, read the same way as past the buffer limit.
         let is_json_array = trimmed.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'[');
-        if is_json_array {
-            return super::json_ends::array_tail_usage(trimmed);
-        }
-        if !trimmed.ends_with(b"}") || !whole_pass && !may_rescan(rescanned, body.len(), framed_end)
+        let close = if is_json_array { b']' } else { b'}' };
+        if trimmed.last() != Some(&close)
+            || !whole_pass && !may_rescan(rescanned, body.len(), framed_end)
         {
             return None;
+        }
+        if is_json_array {
+            return super::json_ends::array_tail_usage(trimmed);
         }
 
         let s = String::from_utf8_lossy(trimmed);

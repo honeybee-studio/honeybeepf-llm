@@ -1094,6 +1094,12 @@ fn over_stream_limit(streams: &HashMap<StreamKey, StreamProcessor>, pid: u32) ->
             && streams.keys().filter(|(p, _)| *p == pid).count() >= MAX_STREAMS_PER_PROCESS
 }
 
+/// Run parser code for one connection; None if it panicked. A parser bug must not stop the reader for the whole
+/// node: the caller drops this one connection instead.
+fn guarded(parse: impl FnOnce() -> Outcome) -> Option<Outcome> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse)).ok()
+}
+
 /// Feed one ringbuf event to its connection's stream, or end the stream on SSL_free. A stream left unread is
 /// forgotten, and with `filter` the kernel drops its connection's later calls.
 fn route_event(
@@ -1109,12 +1115,17 @@ fn route_event(
     let key = (header.metadata.pid, header.ssl_ptr);
     if header.closed != 0 {
         return match streams.remove(&key) {
-            Some(mut stream) if stream.is_llm() => stream.close(&CallContext {
-                pid: header.metadata.pid,
-                #[cfg(feature = "k8s")]
-                pod_info: pod_info(),
-                matched: MatchedBy::Host,
-            }),
+            Some(mut stream) if stream.is_llm() => {
+                let ctx = CallContext {
+                    pid: header.metadata.pid,
+                    #[cfg(feature = "k8s")]
+                    pod_info: pod_info(),
+                    matched: MatchedBy::Host,
+                };
+                guarded(|| stream.close(&ctx)).unwrap_or_else(|| {
+                    StreamProcessor::count_unparsed(UnparsedReason::ParserFailed, &ctx)
+                })
+            }
             _ => Outcome::Pending,
         };
     }
@@ -1129,8 +1140,7 @@ fn route_event(
         pod_info: pod_info(),
         matched: MatchedBy::Host,
     };
-    // A parser bug must not stop the reader for the whole node: drop this one connection instead.
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let outcome = guarded(|| {
         stream.handle_fragment(
             LlmDirection::from(header.rw),
             data,
@@ -1140,8 +1150,8 @@ fn route_event(
             background,
             &ctx,
         )
-    }));
-    let Ok(outcome) = outcome else {
+    });
+    let Some(outcome) = outcome else {
         streams.remove(&key);
         if let Some(filter) = filter {
             filter.skip_connection(header);
@@ -1328,7 +1338,7 @@ fn start_cleanup_task(state: StreamMap, background: BackgroundMap) {
             );
             // Counted after both locks are released: the ringbuf handler waits on them.
             for ((pid, _), mut stream) in idle {
-                stream.close_idle(pid);
+                guarded(|| stream.close_idle(pid));
             }
             let expired: Vec<_> = background
                 .lock()
