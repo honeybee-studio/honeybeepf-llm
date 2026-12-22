@@ -151,6 +151,31 @@ fn gpt_6_3_astra_has_the_gpt_6_2_astra_prices() {
 }
 
 #[test]
+fn claude_5_6_has_the_5_5_prices_on_every_platform_id() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let million = |model: &str| call(model, 1_000_000, 0);
+    #[rustfmt::skip]
+    let cases = [
+        // 10000×$4 + 500×$5 + 1500×$8 + 2000×$20; Fast (Google Cloud only) doubles it, US adds 1.1×.
+        (call("claude-opus-5-6", 12000, 2000).write(2000).long(1500), Ok(0.0945)),
+        (call("claude-opus-5-6", 12000, 2000).write(2000).long(1500).speed("fast").geo("us"), Ok(0.2079)),
+        // 6000×$2 + 4000×$0.10 + 2000×$10.
+        (call("claude-sonnet-5-6", 10000, 2000).read(4000), Ok(0.0324)),
+        (million("claude-sonnet-5-6").geo("us"), Ok(2.2)),
+        (million("claude-sonnet-5-6").speed("fast"), UNSUPPORTED),
+        // No long-context surcharge from Claude 4.6 on.
+        (million("claude-opus-5-6"), Ok(4.0)),
+        // Vertex AI and Bedrock IDs.
+        (million("claude-opus-5-6@20261221"), Ok(4.0)),
+        (million("anthropic.claude-opus-5-6-v1:0"), Ok(4.0)),
+        (million("us.anthropic.claude-sonnet-5-6"), Ok(2.0)),
+    ];
+    for (call, want) in cases {
+        assert_eq!(table.cost_on(&call, DEC_31).map(total), want, "{call:?}");
+    }
+}
+
+#[test]
 fn a_fine_tuned_model_has_its_base_snapshots_fine_tuning_prices() {
     let table = PriceTable::builtin().expect("built-in table loads");
     let mini = |id: &str| call(id, 1_000_000, 200_000);
