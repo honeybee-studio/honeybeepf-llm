@@ -63,16 +63,16 @@ The tools count tokens in three ways, which cost in different places: an **agent
 | AgentSight v1.0.36 | agent | 1.462 | 201 MB | 2.18 → 2.05 | 100% · 0.01% |
 | Bifrost v2.9.2 | gateway | 1.774 | 621 MB | 1.83 → 3.17 | 100% · 100% |
 | Agent Router v1.3.0 (formerly Envoy AI Gateway) | gateway | 1.546 | 296 MB | 2.22 → 7.85 | 100% · 100% |
-| LiteLLM 1.114.2, Prometheus callback off | gateway | 14.82 | 3,003 MB | 2.40 → 23.70 (fell behind in 2 of 5 rounds) | none (no metrics) |
 | LiteLLM 1.114.2, Prometheus callback on | gateway | 16.09 | 3,045 MB | 1.97 → 25.39 (fell behind in 1 of 5 rounds) | 100% · 100% |
 | OpenTelemetry openai-v2 2.4b0 | library | 0.307 | 10 MB per app process | 7.49 → 9.48 | 100% · 100% |
 | OpenLIT 1.45.0 | library | 0.900 | 56 MB per app process | 8.27 → 12.09 | 100% · 100% |
 | OpenLLMetry 0.64.1 | library | 1.906 | 28 MB per app process | 6.73 → 10.48 | 100% · 100% |
 
 - Every row is what counting adds, and nothing the app spends anyway: for an agent or a gateway, its own processes (CPU, and PSS of all of them); for a library, the app's CPU and each app process's maximum RSS with the library on, minus the same with it off. With many app processes on a node, a library's memory adds up per process.
+- LiteLLM is shown with the Prometheus callback it needs to count tokens; most of its cost is the proxy itself (14.82 of the 16.09 s, see the gateway table below).
 - OBI and Beyla came up in one of two states on each start; their rows give the median of each (see Agents on the node).
 - The library rows on their own: the app's CPU with the `openai` SDK alone was 2.702, 2.755 and 2.402 s per 1,000 calls (openai-v2, OpenLIT, OpenLLMetry), and 3.010, 3.654 and 4.307 s with the library on; max RSS per app process went from 82, 100 and 82 MB to 92, 155 and 111 MB. Their p99 moves more between runs than the library adds.
-- Each row is its own run, so the p99 without the tool differs between rows (1.4 to 2.4 ms for the same load in the agent and gateway rows; the SDK's own client is slower): compare a row's two values, not one row's with another's.
+- Each row is its own run, so the p99 without the tool differs between rows (1.4 to 2.3 ms for the same load in the agent and gateway rows; the SDK's own client is slower): compare a row's two values, not one row's with another's.
 - A gateway does more than count: keys, routing, retries, budgets and caching. A library also builds traces. The agents only record.
 
 ### Agents on the node
