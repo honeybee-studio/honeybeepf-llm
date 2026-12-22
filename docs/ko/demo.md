@@ -1,4 +1,4 @@
-<!-- translated from docs/en/demo.md, git blob ce4c0052953b -->
+<!-- translated from docs/en/demo.md, git blob fc28dcf3ceed -->
 
 # 데모 실행 { #try-the-demo }
 
@@ -20,6 +20,8 @@
 ## 실행 { #run-it }
 
 Kubernetes 클러스터(kind, k3d, minikube, k3s 또는 클라우드 클러스터), `kubectl`, Helm 3, `openssl`이 필요합니다.
+
+클러스터에 위의 네임스페이스가 이미 있거나, 이름이 `honeybeepf-llm`, `honeybeepf-llm-otel-collector`, `honeybeepf-llm-prometheus`, `grafana`인 Helm 릴리스가 어느 네임스페이스에든 이미 있으면 안 됩니다([빠른 시작](quickstart.md)으로 설치한 것 등). 데모의 것으로 표시되지 않은 것이 하나라도 있으면 `up`은 그 이름을 알려 주고 아무것도 바꾸지 않은 채 멈춥니다. 이때는 로컬 kind나 k3d 클러스터 같은 다른 클러스터를 사용하세요.
 
 ```bash
 git clone https://github.com/honeybee-studio/honeybeepf-llm.git
@@ -50,5 +52,15 @@ kubectl -n llm-demo port-forward svc/grafana 3000:80
 ```bash
 examples/demo/demo.sh down
 ```
+
+`up`은 자신이 만드는 각 네임스페이스에 `honeybeepf-llm-demo` 라벨을 붙입니다. `down`은 이 라벨이 있는 네임스페이스만 그 안의 모든 것과 함께 지우고, 남겨 두는 네임스페이스의 이름을 알려 줍니다.
+
+v0.7.0 이하 버전의 스크립트로 시작한 데모에는 라벨이 없으므로 `down`이 그대로 둡니다. 다섯 네임스페이스가 모두 그 데모의 것이면, 라벨을 붙이고 `down`을 다시 실행하세요.
+
+```bash
+kubectl label namespace llm-demo honeybeepf team-a team-b team-c honeybeepf-llm-demo=true
+```
+
+v0.6.0까지의 데모는 Grafana를 `monitoring` 네임스페이스에도 설치했습니다. `down`은 이 Grafana를 건드리지 않고, `up`은 이것이 있는 동안 멈춥니다. 데모가 설치한 것이면 `helm uninstall grafana -n monitoring`으로 제거하세요.
 
 `HB_DEMO_CHART=local examples/demo/demo.sh up`은 릴리스 차트 대신 체크아웃한 소스의 차트를 `main`에서 빌드한 이미지와 함께 설치합니다.
