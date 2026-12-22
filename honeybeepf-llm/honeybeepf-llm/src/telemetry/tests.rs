@@ -303,6 +303,39 @@ fn node_series_carry_the_resource_node_name() -> Result<()> {
 }
 
 #[test]
+#[serial]
+fn the_resource_has_the_node_as_instance_id_unless_one_is_set() {
+    let id = |attributes: &str| {
+        // SAFETY: #[serial] keeps the tests that read or write these variables from running at the same time.
+        unsafe {
+            std::env::set_var("OTEL_RESOURCE_ATTRIBUTES", attributes);
+            std::env::set_var("K8S_NODE_NAME", "node-1");
+        }
+        let resource = resource();
+        // SAFETY: as above.
+        unsafe {
+            std::env::remove_var("OTEL_RESOURCE_ATTRIBUTES");
+            std::env::remove_var("K8S_NODE_NAME");
+        }
+        let get = |k: &'static str| {
+            resource
+                .get(&Key::from_static_str(k))
+                .map(|v| v.to_string())
+        };
+        assert_eq!(get("service.name").as_deref(), Some("honeybeepf-llm"));
+        (get("service.instance.id"), get("k8s.pod.name"))
+    };
+    let of = |id: &str, pod: &str| (Some(id.to_string()), Some(pod.to_string()));
+    // A restarted agent is a new pod on the same node.
+    assert_eq!(id("k8s.pod.name=agent-a"), of("node-1", "agent-a"));
+    assert_eq!(id("k8s.pod.name=agent-b"), of("node-1", "agent-b"));
+    let set = "service.instance.id=mine,k8s.pod.name=agent-a";
+    assert_eq!(id(set), of("mine", "agent-a"));
+    let empty = "service.instance.id=,k8s.pod.name=agent-a";
+    assert_eq!(id(empty), of("node-1", "agent-a"));
+}
+
+#[test]
 fn llm_latency_uses_second_scale_buckets() -> Result<()> {
     let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
     let provider = SdkMeterProvider::builder()
