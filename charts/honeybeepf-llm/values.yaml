@@ -75,24 +75,29 @@ builtinProbes:
     providers: []
     # Example:
     # providers:
-    #   - name: "ollama"
-    #     hosts: ["localhost", "ollama.internal"]  # substring match; one "*" must cover the whole host (e.g. "llm.*.internal")
-    #     paths: ["/api/generate", "/api/chat"]  # substring match; a trailing "$" anchors the end (query and one trailing "/" ignored)
-    #     response:
-    #       usage_path: "usage"               # JSON path to usage object
-    #       prompt_tokens: "prompt_eval_count" # Field name for input tokens
-    #       completion_tokens: "eval_count"    # Field name for output tokens
+    #   - name: "my-llm"
+    #     hosts: ["llm.example.com"]  # substring match; one "*" must cover the whole host (e.g. "llm.*.internal")
+    #     paths: ["/generate"]        # substring match; a trailing "$" anchors the end (query and one trailing "/" ignored)
+    #     response:                   # only for an API that is not OpenAI-, Anthropic- or Gemini-shaped
+    #       usage_path: "usage"              # JSON path to the object with the token counts
+    #       prompt_tokens: "tokens_in"       # Field name for input tokens
+    #       completion_tokens: "tokens_out"  # Field name for output tokens
     #       model_path: "model"
     # In-cluster plaintext (non-TLS) capture: add `plaintext: { port }` to a provider whose hosts are
     # Services the app calls over HTTP. The agent captures those calls at the socket layer (no proxy)
     # and records them with transport="plain". It needs cgroup v2 and kernel 5.10+, and the chart then
     # grants get/list/watch on services and endpointslices (only when a provider sets plaintext). The
     # app's request Host header must match one of the provider's hosts. OpenAI-compatible (e.g. vLLM)
-    # servers need no response block.
+    # servers need no response block. Ollama is read through its /v1 API, not its native API:
+    # /api/chat and /api/generate return no usage object, so no response block can read them.
     #   - name: "vllm"
     #     hosts: ["vllm.default.svc.cluster.local"]
     #     paths: ["/v1/chat/completions"]
     #     plaintext: { port: 8000 }
+    #   - name: "ollama"
+    #     hosts: ["ollama.ai-platform.svc"]
+    #     paths: ["/v1/chat/completions"]
+    #     plaintext: { port: 11434 }
     # Price overrides (optional), in the format of honeybeepf-llm-core/src/prices.json, merged per model.
     # "price_multiplier" multiplies the provider's built-in prices (0.8 = pay 80%), not models listed here.
     # A rejected file is logged and ignored. Changes reach the agent without a restart, within about a minute.

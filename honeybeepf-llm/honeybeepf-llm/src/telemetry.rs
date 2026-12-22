@@ -704,10 +704,25 @@ fn build_provider(endpoint: &str) -> Result<SdkMeterProvider> {
 
 /// The default detectors keep the SDK attributes and OTEL_RESOURCE_ATTRIBUTES (node and pod names).
 fn resource() -> Resource {
-    Resource::builder()
+    let detected = Resource::builder()
         .with_service_name("honeybeepf-llm")
         .with_attribute(KeyValue::new("telemetry.sdk.language", "rust"))
+        .build();
+    let instance = instance_attr(&detected, crate::local_node_name());
+    let detected = detected
+        .iter()
+        .map(|(k, v)| KeyValue::new(k.clone(), v.clone()));
+    Resource::builder_empty()
+        .with_attributes(detected.chain(instance))
         .build()
+}
+
+/// `service.instance.id`, the node or host name unless OTEL_RESOURCE_ATTRIBUTES sets it. By default a
+/// collector's Prometheus exporter tells agents apart by it alone: without it, nodes overwrite each other's series.
+fn instance_attr(resource: &Resource, node: Option<String>) -> Option<KeyValue> {
+    let key = Key::from_static_str("service.instance.id");
+    let set = resource.get(&key).is_some_and(|v| !v.as_str().is_empty());
+    node.filter(|_| !set).map(|node| KeyValue::new(key, node))
 }
 
 /// The resource's `k8s.node.name`, for the node's own series: a Prometheus exporter that drops resource

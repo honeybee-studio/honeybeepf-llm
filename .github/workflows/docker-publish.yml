@@ -354,3 +354,6 @@ jobs:
 
       - name: Test that price sync is opt-in and scoped to one ConfigMap
         run: bash ci/test-chart-price-sync.sh
+
+      - name: Test that the demo changes only what it created
+        run: bash ci/test-demo.sh

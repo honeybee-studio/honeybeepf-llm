@@ -166,13 +166,7 @@ impl HoneyBeeEngine {
             use std::sync::Arc;
 
             let in_pod = std::env::var_os("KUBERNETES_SERVICE_HOST").is_some();
-            let resolved_node_name = node_name(std::env::var("K8S_NODE_NAME").ok(), in_pod, || {
-                std::fs::read_to_string("/proc/sys/kernel/hostname")
-                    .ok()
-                    .map(|s| s.trim().to_owned())
-            });
-
-            if let Some(node_name) = resolved_node_name {
+            if let Some(node_name) = local_node_name() {
                 info!("Starting K8s pod watcher for node: {node_name}");
                 let pod_labels = self.settings.builtin_probes.llm_pod_labels.as_deref();
                 let mut pod_resolver =
@@ -540,9 +534,18 @@ fn memlock_limits_maps(kernel: Option<KernelVersion>) -> bool {
     kernel.is_none_or(|k| k < KernelVersion::new(5, 11, 0))
 }
 
+/// The name of the node or host the agent runs on.
+fn local_node_name() -> Option<String> {
+    let in_pod = std::env::var_os("KUBERNETES_SERVICE_HOST").is_some();
+    node_name(std::env::var("K8S_NODE_NAME").ok(), in_pod, || {
+        std::fs::read_to_string("/proc/sys/kernel/hostname")
+            .ok()
+            .map(|s| s.trim().to_owned())
+    })
+}
+
 /// The node whose pods the watcher lists. In a pod only `K8S_NODE_NAME` names it: the pod's hostname is the
 /// pod name, so the hostname is used only when the agent runs on the host itself.
-#[cfg(feature = "k8s")]
 fn node_name(
     k8s_node_name: Option<String>,
     in_pod: bool,

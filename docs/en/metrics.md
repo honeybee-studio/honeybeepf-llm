@@ -52,7 +52,7 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 | `match` | `shape` for a call to an unlisted host matched by its [shape](guides/detect-by-shape.md); absent for a call matched by its host, so `{match!="shape"}` keeps only those |
 | `hop` | `gateway` for a call to a provider entry with `gateway: true`; absent otherwise, so `{hop!="gateway"}` counts a call through an in-cluster gateway once ([Calls through a gateway](cost.md#calls-through-a-gateway)) |
 
-The bundled collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those name the agent's pod and node and the collector's namespace, not the caller.
+The bundled collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those name the agent's pod and node and the collector's namespace, not the caller. `instance` and `service_instance_id` are the agent's OpenTelemetry `service.instance.id`: the node name in Kubernetes (from `K8S_NODE_NAME`), or the host name in a binary install, where `OTEL_RESOURCE_ATTRIBUTES` can set another. It keeps the series of agents that share a Collector apart, and stays the same when the agent restarts; the bundled collector's `k8s_pod_name` still changes then.
 
 ## A new series starts at 0
 

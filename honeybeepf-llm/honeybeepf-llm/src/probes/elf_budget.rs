@@ -1,4 +1,4 @@
-//! A size budget on the bytes `object` reads of one ELF file. A crafted file, often sparse so it costs no
+//! A size budget on the bytes read of one ELF file. A crafted file, often sparse so it costs no
 //! disk, can name a symbol or section header table of gigabytes, which `ReadCache` would allocate whole and
 //! the agent would run out of memory on every restart.
 
@@ -27,14 +27,24 @@ impl Budget {
     pub fn over<'a, R: ReadCacheOps>(&'a self, cache: &'a ReadCache<R>) -> Capped<'a, R> {
         Capped {
             cache,
-            left: &self.0,
+            budget: self,
         }
+    }
+
+    /// Take a read of `size` bytes from the budget; an error if it is too large or more than is left.
+    pub(crate) fn spend(&self, size: u64) -> Result<(), ()> {
+        let left = self.0.get().checked_sub(size).ok_or(())?;
+        if size > MAX_READ {
+            return Err(());
+        }
+        self.0.set(left);
+        Ok(())
     }
 }
 
 pub struct Capped<'a, R: ReadCacheOps> {
     cache: &'a ReadCache<R>,
-    left: &'a Cell<u64>,
+    budget: &'a Budget,
 }
 
 // Manual impls: a derive would require `R: Copy`, which a file is not.
@@ -46,31 +56,20 @@ impl<R: ReadCacheOps> Clone for Capped<'_, R> {
 
 impl<R: ReadCacheOps> Copy for Capped<'_, R> {}
 
-impl<R: ReadCacheOps> Capped<'_, R> {
-    fn spend(&self, size: u64) -> Result<(), ()> {
-        let left = self.left.get().checked_sub(size).ok_or(())?;
-        if size > MAX_READ {
-            return Err(());
-        }
-        self.left.set(left);
-        Ok(())
-    }
-}
-
 impl<'a, R: ReadCacheOps> ReadRef<'a> for Capped<'a, R> {
     fn len(self) -> Result<u64, ()> {
         self.cache.len()
     }
 
     fn read_bytes_at(self, offset: u64, size: u64) -> Result<&'a [u8], ()> {
-        self.spend(size)?;
+        self.budget.spend(size)?;
         self.cache.read_bytes_at(offset, size)
     }
 
     // `ReadCache` reads at most 4 KB past `range.start` looking for the delimiter.
     fn read_bytes_at_until(self, range: Range<u64>, delimiter: u8) -> Result<&'a [u8], ()> {
         let bytes = self.cache.read_bytes_at_until(range, delimiter)?;
-        self.spend(bytes.len() as u64)?;
+        self.budget.spend(bytes.len() as u64)?;
         Ok(bytes)
     }
 }
