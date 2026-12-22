@@ -51,6 +51,9 @@ impl StreamProcessor {
         let ProcessorState::Http2(conn) = &mut self.state else {
             return Outcome::Pending;
         };
+        if direction == LlmDirection::Read {
+            conn.note_client_gap(self.h2_gap_client);
+        }
         let mut outcome = Outcome::Pending;
         conn.feed(direction, data, gap, |event| match event {
             http::H2Event::Detected { path } => {

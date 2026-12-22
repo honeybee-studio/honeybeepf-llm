@@ -2016,6 +2016,28 @@ fn h2_a_write_between_the_fragments_of_a_read_loses_nothing() {
     assert_eq!(run(Some((3, 2))), 1);
 }
 
+#[test]
+fn h2_a_call_whose_head_was_lost_is_recorded_before_the_next_client_write() {
+    use LlmDirection::{Read, Write};
+    let mut head = h2_req(b"POST", b"api.openai.com", b"/v1/chat/completions", 1);
+    head[4] = 0x4;
+    let write = [
+        head,
+        h2_frame(0, 0, 1, &[b'p'; 16_384]),
+        h2_frame(0, 0x1, 1, &[b'p'; 100]),
+        h2_req(b"POST", b"api.openai.com", b"/v1/chat/completions", 3),
+    ]
+    .concat();
+    let body = br#"{"model":"gpt-4o","usage":{"prompt_tokens":11,"completion_tokens":4}}"#;
+    let mut p = StreamProcessor::new();
+    let mut out = send(&mut p, Write, honeybeepf_llm_core::h2::frame::PREFACE, None);
+    out.extend(send(&mut p, Write, &write, None));
+    for stream in [3, 1] {
+        out.extend(send(&mut p, Read, &h2_json_response(stream, body), None));
+    }
+    assert_eq!(count(&out, Outcome::Recorded), 2, "{out:?}");
+}
+
 /// A minimal HTTP/2 frame (9-byte header + payload), for mid-stream-join detection tests.
 fn h2_frame(kind: u8, flags: u8, stream: u32, payload: &[u8]) -> Vec<u8> {
     let len = (payload.len() as u32).to_be_bytes();

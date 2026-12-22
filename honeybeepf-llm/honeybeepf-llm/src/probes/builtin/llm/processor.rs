@@ -90,7 +90,7 @@ pub(crate) enum H2Gap {
     /// No gap; read the bytes as a continuation.
     None,
     /// A known count of lost bytes to skip inside the current frame before reading; if they do not fall
-    /// within it, the reader re-anchors instead.
+    /// within it, the reader goes on at the client's next write or re-anchors.
     Skip(usize),
     /// A gap of unknown size or structure; re-anchor the reader.
     Resync,
