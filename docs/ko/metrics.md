@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 1458da291dd8 -->
+<!-- translated from docs/en/metrics.md, git blob 0765f829ef8e -->
 
 # 메트릭 { #metrics }
 
@@ -57,7 +57,7 @@
 | `match` | 목록에 없는 호스트로 가는 호출을 [형태](guides/detect-by-shape.md)로 매칭했으면 `shape`. 호스트로 매칭한 호출에는 없으므로, `{match!="shape"}`는 호스트로 매칭한 호출만 남김 |
 | `hop` | `gateway: true`인 프로바이더 항목으로 가는 호출이면 `gateway`. 그 외에는 없으므로, `{hop!="gateway"}`는 클러스터 안의 게이트웨이를 거치는 호출을 한 번만 셈([게이트웨이를 거치는 호출](cost.md#calls-through-a-gateway)) |
 
-함께 제공되는 Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 자체 레이블을 붙입니다. 이 레이블은 호출한 쪽이 아니라 에이전트의 파드와 노드, Collector의 네임스페이스를 가리킵니다.
+함께 제공되는 Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 자체 레이블을 붙입니다. 이 레이블은 호출한 쪽이 아니라 에이전트의 파드와 노드, Collector의 네임스페이스를 가리킵니다. `instance`와 `service_instance_id`는 에이전트의 OpenTelemetry `service.instance.id`입니다. Kubernetes에서는 노드 이름(`K8S_NODE_NAME`)이고, 바이너리 설치에서는 호스트 이름이며 `OTEL_RESOURCE_ATTRIBUTES`로 다른 값을 정할 수 있습니다. 한 Collector를 함께 쓰는 에이전트들의 시리즈를 서로 구분해 주며, 에이전트를 다시 시작해도 바뀌지 않습니다. 다만 함께 제공되는 Collector가 붙이는 `k8s_pod_name`은 이때 바뀝니다.
 
 ## Managed Agents 세션 { #managed-agents-sessions }
 

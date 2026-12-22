@@ -44,9 +44,10 @@ opentelemetry-collector:
     hostMetrics:
       enabled: false
 
-  # CRITICAL: Use complete config replacement, not merge
-  # Set unused receivers to null to prevent Helm from merging defaults
-  config:
+  # Change the collector's config here, not under `config`: the subchart ignores `config` while this is set.
+  # Subchart defaults are not merged in: define every component a pipeline names, and keep health_check for the probes.
+  # Under `config`, a null that drops a subchart default warns on Helm 3 and is not always applied on Helm 4.
+  alternateConfig:
     receivers:
       otlp:
         protocols:
@@ -54,9 +55,6 @@ opentelemetry-collector:
             endpoint: 0.0.0.0:4317
           http:
             endpoint: 0.0.0.0:4318
-      jaeger: null
-      zipkin: null
-      prometheus: null
 
     processors:
       memory_limiter:
@@ -90,8 +88,6 @@ opentelemetry-collector:
         metrics:
           level: none  
       pipelines:
-        traces: null
-        logs: null
         metrics:
           receivers: [otlp]
           # No batch (deprecated upstream): Prometheus scrapes the exporter, so batching would only delay samples.
