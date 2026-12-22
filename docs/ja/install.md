@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
+<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
 
 # インストール { #install }
 
@@ -9,20 +9,13 @@
 
 ## エージェント、Collector、Prometheus { #agent-collector-and-prometheus }
 
-ノードで Linux 5.10 以降、または RHEL 8.10 / 9.6 / 9.7 のカーネルが動いている Kubernetes クラスター、`kubectl`、Helm 3 が必要です。以下の手順では、最新リリースの v0.7.0 を、同梱の Prometheus および OpenTelemetry Collector と一緒にインストールします。`main` のチャートはリリースイメージより新しいエージェントを前提にしている場合があるため、チャートはリリースタグでチェックアウトします。
+ノードで Linux 5.10 以降、または RHEL 8.10 / 9.6 / 9.7 のカーネルが動いている Kubernetes クラスター、`kubectl`、Helm 3 が必要です。以下の手順では、最新リリースの v0.7.0 を、同梱の Prometheus および OpenTelemetry Collector と一緒にインストールします。リリースごとに 3 つのチャートがそのリリースのバージョンで `oci://ghcr.io/honeybee-studio/charts` に公開されるため、3 つすべてに同じ `--version` を指定してください。
 
 ```bash
-git clone --branch v0.7.0 https://github.com/honeybee-studio/honeybeepf-llm.git
-cd honeybeepf-llm
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
-helm dependency build charts/honeybeepf-llm-prometheus
-helm dependency build charts/honeybeepf-llm-otel-collector
-
 kubectl create namespace honeybeepf
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317
 ```
 
@@ -44,29 +37,44 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### Namespace ごとのコストを見る { #see-the-cost-per-namespace }
 
-最初の呼び出しから数分後 (エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。
+最初の呼び出しから数分後 (エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。ポートを転送し、実行したままにしておきます。
 
 ```bash
-kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
-curl -s localhost:9090/api/v1/query --data-urlencode \
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
+```
+
+`Forwarding from` と表示されたら、別のターミナルでクエリを実行します (`jq` を使います)。
+
+```bash
+curl -sS localhost:9090/api/v1/query --data-urlencode \
   'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
   | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
 ```
 
-各行は Namespace と、[価格表](cost.md)の定価で計算した USD の支出です。価格のないモデルへの呼び出しは、代わりに `honeybeepf_llm_unpriced_tokens_total` に数えられます。
+各行は Namespace と、[価格表](cost.md)の定価で計算した USD の支出です。例:
+
+```
+team-b  $0.7763023104070405
+team-a  $0.3274003639177544
+team-c  $0.06609820396581687
+```
+
+何も出力されない場合は、価格のある呼び出しがまだ Prometheus に届いていません。1 分後にもう一度実行してください。価格のないモデルへの呼び出しは、代わりに `honeybeepf_llm_unpriced_tokens_total` に数えられます。
 
 ### 同梱の Prometheus がデータを保持する期間 { #how-long-the-bundled-prometheus-keeps-data }
 
 同梱の Prometheus は、クラスターのデフォルト StorageClass の 8Gi ボリュームに、最大 7 GB までメトリクスを 35 日間保持します。そのため、1 か月分の支出は Prometheus が再起動しても残ります。1 分ごとのスクレイプでは 1 つの系列が 35 日間で約 100 KB を使うので、10,000 系列で約 1 GB が必要です。`target_pod_name` があるため、Pod の作成と削除に応じて系列の数が増えます。
 
-デフォルト StorageClass がないクラスターでは、ボリュームが `Pending` のままになり、Prometheus は起動しません。クラスを指定するか、テスト用クラスターでは Pod が再起動するまでだけデータを保持してください。
+デフォルト StorageClass がないクラスターでは、ボリュームが `Pending` のままになり、Prometheus は起動しません。クラスを指定するか、テスト用クラスターでは Pod が再起動するまでだけデータを保持してください。このコマンドは、初回のインストールでも、すでにインストール済みでボリュームが `Pending` のままの場合でも使えます。
 
 ```bash
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+helm upgrade --install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf \
   --set prometheus.server.persistentVolume.storageClass=<class>
 # または、Pod の再起動でデータが失われる設定:
 #   --set prometheus.server.persistentVolume.enabled=false
 ```
+
+`spec is immutable` で失敗する場合、ボリュームは別のクラスで作成されています。`helm uninstall honeybeepf-llm-prometheus -n honeybeepf` を実行してそのボリュームと中のデータをすべて削除してから、もう一度コマンドを実行してください。
 
 1 か月より長く保持するには、`prometheus.server.retention`、`prometheus.server.retentionSize`、`prometheus.server.persistentVolume.size` を一緒に増やすか、Prometheus の `remote_write` で長期保存先 (Thanos、Mimir、VictoriaMetrics) にメトリクスを送ってください。
 
@@ -87,7 +95,7 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
+helm upgrade --install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
@@ -102,10 +110,10 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --rese
 Prometheus Operator は ServiceMonitor が指す対象を収集し、PrometheusRule からルールを読み込みます。どちらも kube-prometheus-stack リリースの `release` ラベルで選ばれます。同梱の Prometheus は入れずに、この 2 つを有効にします (0.6.0 より後のチャート)。
 
 ```bash
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf \
   --set opentelemetry-collector.serviceMonitor.enabled=true \
   --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
   --set alerts.prometheusRule.enabled=true \
   --set alerts.prometheusRule.labels.release=kube-prometheus-stack

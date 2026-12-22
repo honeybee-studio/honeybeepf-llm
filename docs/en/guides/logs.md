@@ -38,7 +38,7 @@ A JSON audit event:
 To keep only warnings and audit events:
 
 ```bash
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
+helm upgrade --install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values \
   --set rustLog=warn --set logFormat=json
 ```
 

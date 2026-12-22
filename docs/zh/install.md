@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 5e81aa44aed4 -->
+<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
 
 # 安装 { #install }
 
@@ -9,20 +9,13 @@
 
 ## Agent、Collector 和 Prometheus { #agent-collector-and-prometheus }
 
-需要一个节点运行 Linux 5.10+ 或 RHEL 8.10 / 9.6 / 9.7 内核的 Kubernetes 集群、`kubectl` 和 Helm 3。以下步骤安装最新版本 v0.7.0，并附带 Prometheus 和 OpenTelemetry Collector。chart 要从发布标签检出，因为 `main` 分支上的 chart 可能依赖比发布镜像更新的 agent。
+需要一个节点运行 Linux 5.10+ 或 RHEL 8.10 / 9.6 / 9.7 内核的 Kubernetes 集群、`kubectl` 和 Helm 3。以下步骤安装最新版本 v0.7.0，并附带 Prometheus 和 OpenTelemetry Collector。每次发布都会把这三个 chart 以该发布的版本号发布到 `oci://ghcr.io/honeybee-studio/charts`，因此请为它们指定相同的 `--version`。
 
 ```bash
-git clone --branch v0.7.0 https://github.com/honeybee-studio/honeybeepf-llm.git
-cd honeybeepf-llm
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
-helm dependency build charts/honeybeepf-llm-prometheus
-helm dependency build charts/honeybeepf-llm-otel-collector
-
 kubectl create namespace honeybeepf
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317
 ```
 
@@ -44,29 +37,44 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### 查看每个命名空间的成本 { #see-the-cost-per-namespace }
 
-首次调用几分钟后（agent 每 30 秒导出一次，Prometheus 每分钟抓取一次），向随附的 Prometheus 查询每个调用方命名空间最近一小时的估算 USD 成本：
+首次调用几分钟后（agent 每 30 秒导出一次，Prometheus 每分钟抓取一次），向随附的 Prometheus 查询每个调用方命名空间最近一小时的估算 USD 成本。先转发它的端口，并让该命令保持运行：
 
 ```bash
-kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
-curl -s localhost:9090/api/v1/query --data-urlencode \
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
+```
+
+看到 `Forwarding from` 后，在第二个终端中运行查询（需要 `jq`）：
+
+```bash
+curl -sS localhost:9090/api/v1/query --data-urlencode \
   'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
   | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
 ```
 
-每行是一个命名空间及其按[价格表](cost.md)标价计算的 USD 支出。调用无价格模型的 token 改为计入 `honeybeepf_llm_unpriced_tokens_total`。
+每行是一个命名空间及其按[价格表](cost.md)标价计算的 USD 支出，例如：
+
+```
+team-b  $0.7763023104070405
+team-a  $0.3274003639177544
+team-c  $0.06609820396581687
+```
+
+没有输出表示还没有带价格的调用到达 Prometheus，请一分钟后再试。调用无价格模型的 token 改为计入 `honeybeepf_llm_unpriced_tokens_total`。
 
 ### 随附的 Prometheus 保留数据的时间 { #how-long-the-bundled-prometheus-keeps-data }
 
 随附的 Prometheus 将指标保留 35 天，最多 7 GB，存放在集群默认 StorageClass 提供的 8Gi 卷上，因此一个自然月的支出在 Prometheus 重启后仍然保留。按每分钟一次的抓取，一个序列 35 天约占 100 KB，因此 10,000 个序列约需 1 GB；`target_pod_name` 会让序列数随 Pod 的创建和删除而增长。
 
-在没有默认 StorageClass 的集群中，卷会停留在 `Pending`，Prometheus 不会启动。请指定一个存储类；在测试集群中，也可以只把数据保留到 Pod 重启为止：
+在没有默认 StorageClass 的集群中，卷会停留在 `Pending`，Prometheus 不会启动。请指定一个存储类；在测试集群中，也可以只把数据保留到 Pod 重启为止。无论是首次安装，还是已安装但卷处于 `Pending`，都可以使用这条命令：
 
 ```bash
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+helm upgrade --install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf \
   --set prometheus.server.persistentVolume.storageClass=<class>
 # 或者，Pod 重启时数据会丢失：
 #   --set prometheus.server.persistentVolume.enabled=false
 ```
+
+如果命令因 `spec is immutable` 失败，说明该卷是用另一个存储类创建的。请运行 `helm uninstall honeybeepf-llm-prometheus -n honeybeepf`（会删除该卷及其中的所有数据），然后重新运行上面的命令。
 
 要保留超过一个月，请同时调大 `prometheus.server.retention`、`prometheus.server.retentionSize` 和 `prometheus.server.persistentVolume.size`，或者用 Prometheus 的 `remote_write` 把指标发送到长期存储（Thanos、Mimir、VictoriaMetrics）。
 
@@ -87,7 +95,7 @@ helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honey
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
+helm upgrade --install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
@@ -102,10 +110,10 @@ helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --rese
 Prometheus Operator 抓取 ServiceMonitor 指定的目标，并从 PrometheusRule 加载规则，二者都按你的 kube-prometheus-stack 发布的 `release` 标签选取。不要安装随附的 Prometheus，并开启这两项（0.6.0 之后的 chart）：
 
 ```bash
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf \
   --set opentelemetry-collector.serviceMonitor.enabled=true \
   --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
   --set alerts.prometheusRule.enabled=true \
   --set alerts.prometheusRule.labels.release=kube-prometheus-stack

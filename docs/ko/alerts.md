@@ -1,4 +1,4 @@
-<!-- translated from docs/en/alerts.md, git blob f31206e6b9ea -->
+<!-- translated from docs/en/alerts.md, git blob 15ccdfe9dae6 -->
 
 # 알림 { #alerts }
 
@@ -12,7 +12,7 @@
 - **그 밖의 Prometheus**: 규칙을 렌더링하고 그 파일을 `rule_files`에 추가합니다.
 
   ```bash
-  helm template x charts/honeybeepf-llm --set alerts.prometheusRule.enabled=true \
+  helm template x oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 --set alerts.prometheusRule.enabled=true \
     --show-only templates/prometheusrule.yaml | yq '{"groups": .spec.groups}' > honeybeepf-llm-rules.yml
   ```
 
@@ -36,7 +36,7 @@ alerts:
   defaultDailyBudgetUSD: 20   # every other namespace that spends anything; 0 (the default) sets none
 ```
 
-예산은 에이전트 차트에 설정합니다. 예: `helm upgrade honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. 예산은 `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}` 시리즈가 되고, 두 예산 알림은 이 시리즈와 비교합니다. 따라서 예산을 직접 만든 recording rule에서 가져올 수도 있습니다. 예산이 없으면 두 알림은 발생하지 않습니다. "하루"는 달력의 하루가 아니라 최근 24시간입니다. `LLMSpendPaceOverBudget`은 조기 경고입니다. 예산이 아직 남아 있을 때, 프로바이더의 사용량 데이터에 지출이 나타나기 몇 시간 전에 발생합니다. `LLMSpendSpike`는 어제와 비교하므로, 평일에서 주말로 넘어가는 평범한 변화로도 발생할 수 있습니다. 이 때문에 심각도가 `info`입니다.
+예산은 에이전트 차트에 설정합니다. 예: `helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. 예산은 `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}` 시리즈가 되고, 두 예산 알림은 이 시리즈와 비교합니다. 따라서 예산을 직접 만든 recording rule에서 가져올 수도 있습니다. 예산이 없으면 두 알림은 발생하지 않습니다. "하루"는 달력의 하루가 아니라 최근 24시간입니다. `LLMSpendPaceOverBudget`은 조기 경고입니다. 예산이 아직 남아 있을 때, 프로바이더의 사용량 데이터에 지출이 나타나기 몇 시간 전에 발생합니다. `LLMSpendSpike`는 어제와 비교하므로, 평일에서 주말로 넘어가는 평범한 변화로도 발생할 수 있습니다. 이 때문에 심각도가 `info`입니다.
 
 ## 숫자를 믿을 수 있는가 { #can-the-numbers-be-trusted }
 

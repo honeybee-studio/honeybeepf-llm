@@ -4,20 +4,13 @@ The [Quickstart](quickstart.md) installs the agent alone and reads calls from it
 
 ## Agent, Collector and Prometheus
 
-Requires a Kubernetes cluster whose nodes run a Linux 5.10+ or RHEL 8.10 / 9.6 / 9.7 kernel, `kubectl` and Helm 3. These steps install the latest release, v0.7.0, with a bundled Prometheus and OpenTelemetry Collector. The charts are checked out at the release tag because the charts on `main` can expect a newer agent than the release image.
+Requires a Kubernetes cluster whose nodes run a Linux 5.10+ or RHEL 8.10 / 9.6 / 9.7 kernel, `kubectl` and Helm 3. These steps install the latest release, v0.7.0, with a bundled Prometheus and OpenTelemetry Collector. Each release publishes the three charts to `oci://ghcr.io/honeybee-studio/charts` at its own version, so give all of them the same `--version`.
 
 ```bash
-git clone --branch v0.7.0 https://github.com/honeybee-studio/honeybeepf-llm.git
-cd honeybeepf-llm
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
-helm dependency build charts/honeybeepf-llm-prometheus
-helm dependency build charts/honeybeepf-llm-otel-collector
-
 kubectl create namespace honeybeepf
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317
 ```
 
@@ -39,29 +32,44 @@ It loads the [alert rules](alerts.md) from the agent chart's ConfigMap `honeybee
 
 ### See the cost per namespace
 
-A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour:
+A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour. Forward its port and leave this running:
 
 ```bash
-kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80 &
-curl -s localhost:9090/api/v1/query --data-urlencode \
+kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
+```
+
+When it prints `Forwarding from`, run the query in a second terminal (it uses `jq`):
+
+```bash
+curl -sS localhost:9090/api/v1/query --data-urlencode \
   'query=sum by (target_namespace) (increase(honeybeepf_llm_cost_usd_total[1h]))' \
   | jq -r '.data.result[] | "\(.metric.target_namespace)\t$\(.value[1])"'
 ```
 
-Each line is a namespace and its spend in USD at the list prices of the [price table](cost.md). Calls to models with no price are counted in `honeybeepf_llm_unpriced_tokens_total` instead.
+Each line is a namespace and its spend in USD at the list prices of the [price table](cost.md), for example:
+
+```
+team-b  $0.7763023104070405
+team-a  $0.3274003639177544
+team-c  $0.06609820396581687
+```
+
+No output means no priced call has reached Prometheus yet; try again in a minute. Calls to models with no price are counted in `honeybeepf_llm_unpriced_tokens_total` instead.
 
 ### How long the bundled Prometheus keeps data
 
 The bundled Prometheus keeps 35 days of metrics, at most 7 GB, on an 8Gi volume from the cluster's default StorageClass, so a calendar month of spend survives a Prometheus restart. At its 1-minute scrape a series takes about 100 KB over 35 days, so 10,000 series need about 1 GB; `target_pod_name` makes the count grow as pods come and go.
 
-On a cluster with no default StorageClass the volume stays `Pending` and Prometheus does not start. Name a class, or, on a test cluster, keep the data only until the pod restarts:
+On a cluster with no default StorageClass the volume stays `Pending` and Prometheus does not start. Name a class, or, on a test cluster, keep the data only until the pod restarts. The command works for a first install and for one whose volume is already `Pending`:
 
 ```bash
-helm install honeybeepf-llm-prometheus charts/honeybeepf-llm-prometheus -n honeybeepf \
+helm upgrade --install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf \
   --set prometheus.server.persistentVolume.storageClass=<class>
 # or, data lost when the pod restarts:
 #   --set prometheus.server.persistentVolume.enabled=false
 ```
+
+If it fails with `spec is immutable`, the volume was created with another class. Run `helm uninstall honeybeepf-llm-prometheus -n honeybeepf`, which deletes that volume and any data on it, then run the command again.
 
 To keep more than a month, raise `prometheus.server.retention`, `prometheus.server.retentionSize` and `prometheus.server.persistentVolume.size` together, or send the metrics to a long-term store (Thanos, Mimir, VictoriaMetrics) with Prometheus `remote_write`.
 
@@ -82,7 +90,7 @@ To send metrics to a collector outside the cluster, use TLS and, if the collecto
 ```bash
 kubectl -n honeybeepf create secret generic otel-ca --from-file=ca.crt=./collector-ca.crt   # only for a private CA
 kubectl -n honeybeepf create secret generic otel-auth --from-literal=headers='authorization=Bearer <token>'
-helm upgrade --install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values \
+helm upgrade --install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values \
   --set output.otlp.endpoint=https://otel.example.com:4317 \
   --set output.otlp.caSecret=otel-ca \
   --set output.otlp.headersSecret.name=otel-auth --set output.otlp.headersSecret.key=headers
@@ -97,10 +105,10 @@ An `https://` endpoint is verified against the CA in `caSecret` if set, else the
 The Prometheus Operator scrapes what a ServiceMonitor names and loads rules from a PrometheusRule, each selected by the `release` label of your kube-prometheus-stack release. Leave out the bundled Prometheus and turn both on (charts after 0.6.0):
 
 ```bash
-helm install honeybeepf-llm-otel-collector charts/honeybeepf-llm-otel-collector -n honeybeepf \
+helm install honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf \
   --set opentelemetry-collector.serviceMonitor.enabled=true \
   --set opentelemetry-collector.serviceMonitor.extraLabels.release=kube-prometheus-stack
-helm install honeybeepf-llm charts/honeybeepf-llm -n honeybeepf \
+helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf \
   --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 \
   --set alerts.prometheusRule.enabled=true \
   --set alerts.prometheusRule.labels.release=kube-prometheus-stack

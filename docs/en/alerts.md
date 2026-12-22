@@ -7,7 +7,7 @@ The chart ships Prometheus alert rules for two questions: is a team spending mor
 - **Any other Prometheus**: render them and add the file to `rule_files`:
 
   ```bash
-  helm template x charts/honeybeepf-llm --set alerts.prometheusRule.enabled=true \
+  helm template x oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 --set alerts.prometheusRule.enabled=true \
     --show-only templates/prometheusrule.yaml | yq '{"groups": .spec.groups}' > honeybeepf-llm-rules.yml
   ```
 
@@ -31,7 +31,7 @@ alerts:
   defaultDailyBudgetUSD: 20   # every other namespace that spends anything; 0 (the default) sets none
 ```
 
-Set them on the agent chart, for example `helm upgrade honeybeepf-llm charts/honeybeepf-llm -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. They become the series `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}`, which the two budget alerts compare against, so a budget can also come from your own recording rule. With no budget the two alerts never fire. A "day" is the last 24 hours, not a calendar day. `LLMSpendPaceOverBudget` is the early warning: it fires while there is still budget left, hours before a provider's usage data would show the spend. `LLMSpendSpike` compares with yesterday, so a normal weekday-to-weekend change can trigger it; it is `info` for that reason.
+Set them on the agent chart, for example `helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. They become the series `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}`, which the two budget alerts compare against, so a budget can also come from your own recording rule. With no budget the two alerts never fire. A "day" is the last 24 hours, not a calendar day. `LLMSpendPaceOverBudget` is the early warning: it fires while there is still budget left, hours before a provider's usage data would show the spend. `LLMSpendSpike` compares with yesterday, so a normal weekday-to-weekend change can trigger it; it is `info` for that reason.
 
 ## Can the numbers be trusted
 

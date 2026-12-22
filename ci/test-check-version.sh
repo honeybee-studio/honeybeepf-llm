@@ -149,6 +149,28 @@ echo 'These steps install the latest release, v0.0.9, with a bundled Prometheus.
 expect "install guide names another latest release" fail "file=docs/en/install.md::pins release 0.0.9"
 
 setup
+mkdir -p "$root/docs/es"
+echo 'Estos pasos instalan la última versión, v0.0.9, con un Prometheus incluido.' >"$root/docs/es/install.md"
+expect "translated install guide names another latest release" fail "file=docs/es/install.md::pins release 0.0.9"
+
+oci=oci://ghcr.io/honeybee-studio/charts
+for page in en/install en/alerts ko/alerts en/guides/logs; do
+  for chart in honeybeepf-llm honeybeepf-llm-otel-collector honeybeepf-llm-prometheus; do
+    setup
+    doc=docs/$page.md
+    mkdir -p "$(dirname "$root/$doc")"
+    echo "helm install x $oci/$chart --version 0.1.0 -n x" >"$root/$doc"
+    expect "$page pins $chart" pass "0.1.0"
+    echo "helm install x $oci/$chart --version 0.0.9 -n x" >"$root/$doc"
+    expect "$page pins another $chart" fail "file=$doc::pins release 0.0.9"
+    echo "helm install x $oci/$chart -n x" >"$root/$doc"
+    expect "$page leaves $chart unpinned" fail "file=$doc::line 1: helm command without"
+    echo "Run \`helm upgrade x charts/$chart -n x\`." >"$root/$doc"
+    expect "$page uses a local $chart" fail "file=$doc::line 1: helm command without"
+  done
+done
+
+setup
 mkdir -p "$root/docs/en/grafana"
 echo 'Upload [it](https://github.com/honeybee-studio/honeybeepf-llm/blob/v0.0.9/docs/grafana/honeybeepf-cost.json).' >"$root/docs/en/grafana/README.md"
 expect "dashboard link at another tag" fail "file=docs/en/grafana/README.md::pins release 0.0.9"

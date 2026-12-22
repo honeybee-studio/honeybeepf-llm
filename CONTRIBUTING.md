@@ -139,8 +139,8 @@ The agent, its image and the three charts share one version.
 
 1. In a PR, set the same `X.Y.Z` in `honeybeepf-llm/honeybeepf-llm/Cargo.toml` (`version`) and the `Chart.yaml`
    of `charts/honeybeepf-llm`, `charts/honeybeepf-llm-otel-collector` and `charts/honeybeepf-llm-prometheus`
-   (`version` and `appVersion`), and in the install commands of `README.md` and
-   every `docs/*/install.md` (`--version X.Y.Z`, `--branch vX.Y.Z`, "latest release, vX.Y.Z"), and the dashboard links in `docs/en/grafana/README.md` (`blob/vX.Y.Z`). CI runs `ci/check-version.sh` on every PR.
+   (`version` and `appVersion`), and in the helm commands of `README.md`, `docs/en/guides/logs.md` and
+   every `docs/*/install.md` and `docs/*/alerts.md` (`--version X.Y.Z`), the release each install guide names (`vX.Y.Z`), and the dashboard links in `docs/en/grafana/README.md` (`blob/vX.Y.Z`). CI runs `ci/check-version.sh` on every PR.
 2. Right after it merges, tag that commit on `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
    Until the tag's image exists, the chart on `main` points at an image tag that is not there yet.
 3. `release.yml` checks that the tag matches these files and that neither the image nor a chart version exists,
