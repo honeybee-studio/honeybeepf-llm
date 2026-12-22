@@ -13,6 +13,7 @@ use regex::Regex;
 use crate::k8s::{PodInfo, UNATTRIBUTED};
 use crate::probes::IdentityResolver;
 use crate::probes::discovery::{DELETED, FileId, get_process_exe, resolve_host_path};
+use crate::probes::maps;
 use crate::probes::pinned::Pinned;
 
 /// How often every process on the node is classified again.
@@ -98,7 +99,7 @@ fn scan(
         if pods.get(&key).is_some_and(|(_, t)| *t == Tls::Hooked) {
             continue;
         }
-        let tls = classify(&process, attached, &ssl, go_exes);
+        let tls = classify(pid, attached, &ssl, go_exes);
         pods.entry(key)
             .and_modify(|(_, best)| *best = (*best).min(tls))
             .or_insert((pod, tls));
@@ -123,32 +124,28 @@ fn scan(
 }
 
 fn classify(
-    process: &procfs::process::Process,
+    pid: u32,
     attached: &HashSet<FileId>,
     ssl: &Regex,
     go_exes: &mut HashMap<FileId, bool>,
 ) -> Tls {
     // The host path through /proc/<pid>/root, as the probes attached it, so the identities compare.
-    let exe_path = get_process_exe(process.pid as u32);
+    let exe_path = get_process_exe(pid);
     let exe = exe_path.as_deref().and_then(identity);
     if exe.as_ref().is_some_and(|id| attached.contains(id)) {
         return Tls::Hooked;
     }
     let mut best = Tls::Other;
-    for map in process.maps().into_iter().flatten() {
-        let procfs::process::MMapPath::Path(path) = map.pathname else {
-            continue;
-        };
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+    for map in maps::of(pid).into_iter().flatten() {
+        let Some(name) = map.file_name() else {
             continue;
         };
         if ssl.is_match(name) {
             // A deleted library (netty-tcnative) still opens through its mapping.
-            let host = if path.to_string_lossy().ends_with(DELETED) {
-                let (start, end) = map.address;
-                format!("/proc/{}/map_files/{start:x}-{end:x}", process.pid).into()
+            let host = if name.ends_with(DELETED) {
+                map.link(pid).into()
             } else {
-                resolve_host_path(process.pid, &path)
+                resolve_host_path(pid as i32, &map.name)
             };
             if identity(&host.to_string_lossy()).is_some_and(|id| attached.contains(&id)) {
                 return Tls::Hooked;

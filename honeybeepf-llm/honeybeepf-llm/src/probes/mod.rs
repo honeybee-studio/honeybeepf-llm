@@ -38,6 +38,7 @@ pub mod builtin;
 pub mod custom;
 pub mod discovery;
 pub mod elf_budget;
+pub mod maps;
 pub mod pinned;
 
 /// Process identity resolver. Wraps optional K8s PodResolver.
@@ -98,6 +99,16 @@ pub struct ProcessInfo {
     pub libs: std::collections::HashSet<String>,
     /// Host path of the main executable; only exec events carry it.
     pub exe: Option<String>,
+}
+
+impl ProcessInfo {
+    /// What discovery reads of `pid`; `None` if it has ended or is a kernel thread.
+    pub fn of(pid: u32) -> Option<Self> {
+        let libs = discovery::get_process_libraries(pid, builtin::llm::uses_library);
+        let exe = discovery::get_process_exe(pid);
+        // A program with its TLS library built in maps none, but its executable is a target itself.
+        (!libs.is_empty() || exe.is_some()).then_some(Self { pid, libs, exe })
+    }
 }
 
 /// A probe that needs to react to new process execution events (e.g. uprobes on lazy-loaded libs).
@@ -462,6 +473,15 @@ mod tests {
     use honeybeepf_llm_common::LlmEvent;
 
     const H: usize = std::mem::size_of::<LlmEventHeader>();
+
+    /// This test binary stands in for a program with its TLS library built in.
+    #[test]
+    fn a_process_that_maps_no_tls_library_is_offered_by_its_executable() {
+        let info = ProcessInfo::of(std::process::id()).expect("a running process");
+        assert!(info.libs.is_empty(), "{:?}", info.libs);
+        assert!(info.exe.is_some());
+        assert!(ProcessInfo::of(1 << 23).is_none(), "above any pid_max");
+    }
 
     #[test]
     fn a_full_batch_is_read_again_at_once_so_a_busy_reader_keeps_beating() {

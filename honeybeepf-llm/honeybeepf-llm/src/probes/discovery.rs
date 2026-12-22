@@ -10,6 +10,8 @@ use log::{debug, warn};
 use object::{Object, ObjectSection, ObjectSymbol, read::ReadCache};
 use regex::Regex;
 
+use super::maps;
+
 /// What the kernel appends to the target of a `/proc/<pid>/exe` link whose file is gone.
 pub const DELETED: &str = " (deleted)";
 
@@ -179,16 +181,13 @@ pub fn find_libraries_all(
                 continue;
             };
 
-            let Ok(maps) = process.maps() else {
+            let Ok(maps) = maps::of(process.pid as u32) else {
                 continue;
             };
 
             for map in maps {
-                if let procfs::process::MMapPath::Path(path_buf) = map.pathname
-                    && let Some(file_name) = path_buf.file_name().and_then(|n| n.to_str())
-                    && pattern.is_match(file_name)
-                {
-                    let host_path = resolve_host_path(process.pid, &path_buf);
+                if map.file_name().is_some_and(|name| pattern.is_match(name)) {
+                    let host_path = resolve_host_path(process.pid, &map.name);
 
                     if host_path.exists() {
                         let path_str = host_path.to_string_lossy().to_string();
@@ -386,41 +385,28 @@ pub fn find_process_executables() -> Vec<(u32, String)> {
         .collect()
 }
 
-/// Get all shared libraries loaded by a specific process.
-/// This avoids rescanning /proc/PID/maps multiple times for different probes.
-pub fn get_process_libraries(pid: u32) -> Result<HashSet<String>> {
+/// The files a process maps whose name is `wanted`; no other file is looked at.
+pub fn get_process_libraries(pid: u32, wanted: impl Fn(&str) -> bool) -> HashSet<String> {
     let mut paths = HashSet::new();
-
-    let process = match procfs::process::Process::new(pid as i32) {
-        Ok(p) => p,
-        Err(e) => {
-            debug!("Failed to open process {pid}: {e}");
-            return Ok(paths);
-        }
-    };
-
-    let maps = match process.maps() {
+    let maps = match maps::of(pid) {
         Ok(m) => m,
         Err(e) => {
             debug!("Failed to read maps for process {pid}: {e}");
-            return Ok(paths);
+            return paths;
         }
     };
 
-    for map in maps {
-        if let procfs::process::MMapPath::Path(path_buf) = map.pathname {
-            let host_path = resolve_host_path(process.pid, &path_buf);
-            if host_path.exists() {
-                paths.insert(host_path.to_string_lossy().to_string());
-            } else if deleted_tcnative(&path_buf) {
-                // Netty deletes the library it unpacked once it is loaded; the mapping still opens it.
-                let (start, end) = map.address;
-                paths.insert(format!("/proc/{pid}/map_files/{start:x}-{end:x}"));
-            }
+    for map in maps.filter(|m| m.file_name().is_some_and(&wanted)) {
+        let host_path = resolve_host_path(pid as i32, &map.name);
+        if host_path.exists() {
+            paths.insert(host_path.to_string_lossy().to_string());
+        } else if deleted_tcnative(&map.name) {
+            // Netty deletes the library it unpacked once it is loaded; the mapping still opens it.
+            paths.insert(map.link(pid));
         }
     }
 
-    Ok(paths)
+    paths
 }
 
 /// Whether `path` names a deleted netty-tcnative library, as a process's maps show it.
@@ -494,6 +480,37 @@ pub(crate) mod tests {
         let via_root = format!("/proc/{}/root/proc/cpuinfo", std::process::id());
         assert_eq!(fs_type(&via_root).as_deref(), Some("proc"));
         assert_eq!(fs_type("/proc/cpuinfo").as_deref(), Some("proc"));
+    }
+
+    /// A process whose maps are not all UTF-8, by the directory its program is in, has its libraries found.
+    #[test]
+    fn libraries_are_found_next_to_a_path_that_is_not_utf8() -> Result<()> {
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut dir = std::env::temp_dir().into_os_string().into_vec();
+        dir.extend(format!("/hb-maps-{}-", std::process::id()).bytes());
+        dir.push(0xff);
+        let dir = PathBuf::from(OsString::from_vec(dir));
+        std::fs::create_dir_all(&dir)?;
+        let exe = dir.join("sleep");
+        // Copied by another process: this one would hold the file open for writing across a fork.
+        let copied = Command::new("cp").arg("/bin/sleep").arg(&exe).status()?;
+        assert!(copied.success());
+        // `libc.so.6`, or `libc-2.31.so` before glibc 2.34.
+        let libc = Regex::new(r"^libc[.-]")?;
+        let mut child = Command::new(&exe).arg("30").spawn()?;
+        let root = format!("/proc/{}/root/", child.id());
+        // The loader maps libc only after exec.
+        let found = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            find_libraries_all(&libc, None)
+                .is_ok_and(|paths| paths.iter().any(|p| p.starts_with(&root)))
+        });
+        child.kill()?;
+        child.wait()?;
+        std::fs::remove_dir_all(&dir)?;
+        assert!(found, "no libc found for the process");
+        Ok(())
     }
 
     /// The offset of libc's `malloc` is where this process has that function mapped from the file.

@@ -329,23 +329,9 @@ impl HoneyBeeEngine {
 
                     if !self.nested_pidns && !pids.is_empty() {
                         for pid in pids {
-                            // Pre-fetch libraries once per process to avoid redundant I/O
-                            let libs = match crate::probes::discovery::get_process_libraries(pid) {
-                                Ok(l) => l,
-                                Err(e) => {
-                                    // Debug level because this can happen for short-lived processes
-                                    log::debug!("Failed to get libraries for PID {pid}: {e}");
-                                    continue;
-                                }
-                            };
-
-                            // Check if useful
-                            if libs.is_empty() {
-                                continue;
+                            if let Some(info) = ProcessInfo::of(pid) {
+                                self.notify_probes(&info);
                             }
-
-                            let exe = crate::probes::discovery::get_process_exe(pid);
-                            self.notify_probes(&ProcessInfo { pid, libs, exe });
                         }
                     }
                 }
@@ -372,15 +358,9 @@ impl HoneyBeeEngine {
             return;
         };
         for process in procs.flatten() {
-            let pid = process.pid as u32;
-            let Ok(libs) = crate::probes::discovery::get_process_libraries(pid) else {
-                continue;
-            };
-            if libs.is_empty() {
-                continue;
+            if let Some(info) = ProcessInfo::of(process.pid as u32) {
+                self.notify_probes(&info);
             }
-            let exe = crate::probes::discovery::get_process_exe(pid);
-            self.notify_probes(&ProcessInfo { pid, libs, exe });
         }
     }
 
