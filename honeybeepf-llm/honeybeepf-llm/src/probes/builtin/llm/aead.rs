@@ -6,7 +6,8 @@ use std::{fs::File, os::unix::fs::FileExt};
 
 use anyhow::{Context, Result};
 use object::{Object, ObjectSection, read::ReadCache};
-use procfs::process::{MMPermissions, MMapPath, MemoryMap, Process};
+
+use crate::probes::maps::{self, Mapping};
 
 /// Nonce, overhead and tag sizes of the AEADs TLS 1.3 uses, after a key size of 16 or 32.
 const SIZES: [u8; 3] = [12, 16, 16];
@@ -230,19 +231,21 @@ fn has_marker(data: &[u8]) -> bool {
 
 /// The code ranges of the executable with inode `ino`, and the memory to scan: the file's data and the
 /// one zero-filled mapping right after it, as (start, end, writable). The heap and other memory are not read.
-fn regions_of(maps: &[MemoryMap], ino: u64) -> (Vec<ExecRange>, Vec<(u64, u64, bool)>) {
+fn regions_of(
+    maps: impl Iterator<Item = Mapping>,
+    ino: u64,
+) -> (Vec<ExecRange>, Vec<(u64, u64, bool)>) {
     let (mut execs, mut regions) = (Vec::new(), Vec::new());
     let mut file_end = None;
     for map in maps {
-        let (start, end) = map.address;
-        let writable = map.perms.contains(MMPermissions::WRITE);
-        let of_file = matches!(map.pathname, MMapPath::Path(_)) && map.inode == ino;
-        if of_file && map.perms.contains(MMPermissions::EXECUTE) {
+        let (start, end) = (map.start, map.end);
+        let writable = map.perms[1] == b'w';
+        let of_file = map.file().is_some() && map.inode == ino;
+        if of_file && map.perms[2] == b'x' {
             execs.push((start, end, map.offset));
-        } else if of_file && map.perms.contains(MMPermissions::READ) {
+        } else if of_file && map.perms[0] == b'r' {
             regions.push((start, end, writable));
-        } else if writable && file_end == Some(start) && matches!(map.pathname, MMapPath::Anonymous)
-        {
+        } else if writable && file_end == Some(start) && map.name.as_os_str().is_empty() {
             regions.push((start, end, true));
         }
         file_end = of_file.then_some(end);
@@ -253,7 +256,7 @@ fn regions_of(maps: &[MemoryMap], ino: u64) -> (Vec<ExecRange>, Vec<(u64, u64, b
 /// The tables in the memory of `pid` that belongs to the executable with inode `ino` (see `regions_of`).
 /// With `written_only`, only the pages the process has written, where it fills a table at run time.
 pub fn scan(pid: u32, ino: u64, written_only: bool) -> Result<Vec<Table>> {
-    let (execs, mut regions) = regions_of(&Process::new(pid as i32)?.maps()?.0, ino);
+    let (execs, mut regions) = regions_of(maps::of(pid)?, ino);
     let mem = Memory::of(pid, &regions)?;
     let exe = File::open(format!("/proc/{pid}/exe")).context("executable not readable")?;
     if written_only {
@@ -360,17 +363,15 @@ fn read_at(file: &File, buf: &mut [u8], pos: u64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use procfs::FromBufRead;
 
     const EXECS: [ExecRange; 1] = [(0x40_0000, 0x50_0000, 0x1000)];
 
     /// The end of a mapping of this process that is followed by unmapped memory.
     fn end_before_a_gap() -> u64 {
-        let maps = Process::myself().and_then(|p| p.maps()).expect("own maps");
-        maps.0
-            .windows(2)
-            .find(|w| w[0].address.1 < w[1].address.0 && w[0].perms.contains(MMPermissions::READ))
-            .map(|w| w[0].address.1)
+        let maps: Vec<Mapping> = maps::of(std::process::id()).expect("own maps").collect();
+        maps.windows(2)
+            .find(|w| w[0].end < w[1].start && w[0].perms[0] == b'r')
+            .map(|w| w[0].end)
             .expect("a gap after a readable mapping")
     }
 
@@ -564,8 +565,7 @@ mod tests {
 7f0000000000-7f0000100000 r--p 00000000 08:01 7 /usr/lib/libc.so.6
 7f0000100000-7f0000200000 rw-p 00000000 00:00 0 
 ";
-        let maps = procfs::process::MemoryMaps::from_buf_read(maps.as_bytes()).expect("maps parse");
-        let (execs, regions) = regions_of(&maps.0, 42);
+        let (execs, regions) = regions_of(maps::Maps::new(maps.as_bytes()), 42);
         assert_eq!(execs, [(0x40_0000, 0x50_0000, 0x1000)]);
         assert_eq!(
             regions,

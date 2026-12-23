@@ -39,7 +39,7 @@ use crate::probes::{
         DELETED, FileId, exe_link_target, exported_function_offsets, find_libraries_all,
         find_process_executables, resolve_host_path, static_function_offsets,
     },
-    load_uprobe,
+    load_uprobe, maps,
     pinned::Pinned,
     spawn_ringbuf_handler_var,
 };
@@ -208,7 +208,10 @@ fn tls_library(path: &str) -> Option<TlsLibrary> {
         .then(|| std::fs::read_link(path).ok())
         .flatten();
     let path = target.as_deref().unwrap_or(std::path::Path::new(path));
-    let name = path.file_name()?.to_str()?;
+    tls_library_named(path.file_name()?.to_str()?)
+}
+
+fn tls_library_named(name: &str) -> Option<TlsLibrary> {
     if name.starts_with("libssl.so") {
         Some(TlsLibrary::OpenSsl)
     } else if name.starts_with("libgnutls.so") {
@@ -218,6 +221,15 @@ fn tls_library(path: &str) -> Option<TlsLibrary> {
     } else {
         None
     }
+}
+
+fn is_jvm(name: &str) -> bool {
+    name.starts_with("libjvm.so")
+}
+
+/// Whether the probes use a mapped file of this name: a TLS library, or the JVM's, which may load one later.
+pub(crate) fn uses_library(name: &str) -> bool {
+    tls_library_named(name).is_some() || is_jvm(name)
 }
 
 /// Attach the SSL probes to `libssl_path`; `Ok(false)` if it does not export SSL_read and SSL_write.
@@ -512,7 +524,7 @@ impl LlmProbe {
             std::path::Path::new(p)
                 .file_name()
                 .and_then(|f| f.to_str())
-                .is_some_and(|f| f.starts_with("libjvm.so"))
+                .is_some_and(is_jvm)
         });
         if jvm {
             self.admit_jvm(pid, Instant::now());
@@ -546,8 +558,8 @@ impl LlmProbe {
         };
         let now = Instant::now();
         for process in procs.flatten() {
-            let jvm = std::fs::read_to_string(format!("/proc/{}/maps", process.pid))
-                .is_ok_and(|maps| maps.contains("/libjvm.so"));
+            let jvm = maps::of(process.pid as u32)
+                .is_ok_and(|mut maps| maps.any(|m| m.file_name().is_some_and(is_jvm)));
             if jvm {
                 self.admit_jvm(process.pid as u32, now);
             }
@@ -825,29 +837,24 @@ where
 /// resolved, so a process with many mappings costs one read of its maps. A deleted file is reached through
 /// `/proc/<pid>/map_files`.
 fn tcnative_mappings(pid: u32) -> Vec<String> {
-    let Ok(maps) = std::fs::read_to_string(format!("/proc/{pid}/maps")) else {
+    let Ok(maps) = maps::of(pid) else {
         return Vec::new();
     };
+    let is_tcnative = |name: &str| tls_library_named(name) == Some(TlsLibrary::Tcnative);
     let mut paths: Vec<String> = Vec::new();
     // Counted before any path is resolved, so a process naming many mappings costs no more.
-    for line in maps
-        .lines()
-        .filter(|l| l.contains("netty_tcnative"))
+    for map in maps
+        .filter(|m| m.file_name().is_some_and(is_tcnative))
         .take(TCNATIVE_MAPS_MAX)
     {
-        // "start-end perms offset dev inode path"
-        let mut fields = line.splitn(6, char::is_whitespace);
-        let (Some(range), Some(path)) = (fields.next(), fields.nth(4).map(str::trim_start)) else {
-            continue;
-        };
-        let path = if path.ends_with(DELETED) {
-            format!("/proc/{pid}/map_files/{range}")
+        let path = if map.name.to_string_lossy().ends_with(DELETED) {
+            map.link(pid)
         } else {
-            resolve_host_path(pid as i32, std::path::Path::new(path))
+            resolve_host_path(pid as i32, &map.name)
                 .to_string_lossy()
                 .into_owned()
         };
-        if tls_library(&path) == Some(TlsLibrary::Tcnative) && !paths.contains(&path) {
+        if !paths.contains(&path) {
             paths.push(path);
         }
     }
@@ -1094,6 +1101,12 @@ fn over_stream_limit(streams: &HashMap<StreamKey, StreamProcessor>, pid: u32) ->
             && streams.keys().filter(|(p, _)| *p == pid).count() >= MAX_STREAMS_PER_PROCESS
 }
 
+/// Run parser code for one connection; None if it panicked. A parser bug must not stop the reader for the whole
+/// node: the caller drops this one connection instead.
+fn guarded(parse: impl FnOnce() -> Outcome) -> Option<Outcome> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse)).ok()
+}
+
 /// Feed one ringbuf event to its connection's stream, or end the stream on SSL_free. A stream left unread is
 /// forgotten, and with `filter` the kernel drops its connection's later calls.
 fn route_event(
@@ -1109,12 +1122,17 @@ fn route_event(
     let key = (header.metadata.pid, header.ssl_ptr);
     if header.closed != 0 {
         return match streams.remove(&key) {
-            Some(mut stream) if stream.is_llm() => stream.close(&CallContext {
-                pid: header.metadata.pid,
-                #[cfg(feature = "k8s")]
-                pod_info: pod_info(),
-                matched: MatchedBy::Host,
-            }),
+            Some(mut stream) if stream.is_llm() => {
+                let ctx = CallContext {
+                    pid: header.metadata.pid,
+                    #[cfg(feature = "k8s")]
+                    pod_info: pod_info(),
+                    matched: MatchedBy::Host,
+                };
+                guarded(|| stream.close(&ctx)).unwrap_or_else(|| {
+                    StreamProcessor::count_unparsed(UnparsedReason::ParserFailed, &ctx)
+                })
+            }
             _ => Outcome::Pending,
         };
     }
@@ -1129,8 +1147,7 @@ fn route_event(
         pod_info: pod_info(),
         matched: MatchedBy::Host,
     };
-    // A parser bug must not stop the reader for the whole node: drop this one connection instead.
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let outcome = guarded(|| {
         stream.handle_fragment(
             LlmDirection::from(header.rw),
             data,
@@ -1140,8 +1157,8 @@ fn route_event(
             background,
             &ctx,
         )
-    }));
-    let Ok(outcome) = outcome else {
+    });
+    let Some(outcome) = outcome else {
         streams.remove(&key);
         if let Some(filter) = filter {
             filter.skip_connection(header);
@@ -1328,7 +1345,7 @@ fn start_cleanup_task(state: StreamMap, background: BackgroundMap) {
             );
             // Counted after both locks are released: the ringbuf handler waits on them.
             for ((pid, _), mut stream) in idle {
-                stream.close_idle(pid);
+                guarded(|| stream.close_idle(pid));
             }
             let expired: Vec<_> = background
                 .lock()

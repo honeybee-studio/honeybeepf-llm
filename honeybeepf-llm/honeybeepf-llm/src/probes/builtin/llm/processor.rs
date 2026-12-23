@@ -90,7 +90,7 @@ pub(crate) enum H2Gap {
     /// No gap; read the bytes as a continuation.
     None,
     /// A known count of lost bytes to skip inside the current frame before reading; if they do not fall
-    /// within it, the reader re-anchors instead.
+    /// within it, the reader goes on at the client's next write or re-anchors.
     Skip(usize),
     /// A gap of unknown size or structure; re-anchor the reader.
     Resync,
@@ -148,8 +148,9 @@ impl std::fmt::Display for UnparsedReason {
             ),
             Self::ResponseTooLarge => write!(
                 f,
-                "response exceeded the {}MB buffer limit",
-                MAX_RESPONSE_BUFFER_SIZE / (1024 * 1024)
+                "response exceeded the {}MB buffer limit, or its heads {}KB",
+                MAX_RESPONSE_BUFFER_SIZE / (1024 * 1024),
+                http::MAX_HEADS_LEN / 1024
             ),
             Self::BackgroundUnfinished => f.write_str("background call's usage was never seen"),
             Self::HeadersLost => {
@@ -398,7 +399,29 @@ impl StreamProcessor {
         if self.is_websocket() {
             return self.end_websocket(Some(UnparsedReason::ConnectionClosed), false, ctx);
         }
-        self.drop_response(UnparsedReason::ConnectionClosed, ctx)
+        self.read_closed(ctx)
+            .unwrap_or_else(|| self.drop_response(UnparsedReason::ConnectionClosed, ctx))
+    }
+
+    /// Read a response whose re-read budget ran out one last time: the close is the end it was waiting for.
+    fn read_closed(&mut self, ctx: &CallContext) -> Option<Outcome> {
+        let ProcessorState::ProcessingResponse { start_time, .. } = self.state else {
+            return None;
+        };
+        if self.continuation.is_some() || !self.read_progress.renew_budget() {
+            return None;
+        }
+        let usage = http::Http11Parser
+            .parse_response_from(&self.read_buf, &mut self.read_progress)
+            .map(|u| self.named_by_request(u))?;
+        let ctx = ctx.with_match(self.matched);
+        self.check_output_cap(&usage, &ctx);
+        self.state = ProcessorState::Finished;
+        let status = http::Http11Parser::response_status(&self.read_buf);
+        // The call ended with its last read; an idle connection is closed minutes later.
+        let start_time = start_time + self.last_activity.elapsed();
+        background::record_usage(&usage, start_time, status, self.transport, &ctx);
+        Some(Outcome::Recorded)
     }
 
     /// End a connection swept as idle (its process killed before SSL_free): a call still waiting for usage
@@ -709,7 +732,14 @@ impl StreamProcessor {
                 .then_some(true)
                 .ok_or(UnparsedReason::ResponseTooLarge)
         } else {
+            let before = self.read_buf.len();
             self.read_buf.extend_from_slice(data);
+            // Checked until the buffer passes the byte limit: no final head can end after it.
+            if before <= http::MAX_HEADS_LEN
+                && http::Http11Parser::heads_past_limits(&self.read_buf)
+            {
+                return Err(UnparsedReason::ResponseTooLarge);
+            }
             Ok(true)
         }
     }

@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use super::body::parse_response_json_value;
 use super::h1::{self, Framing};
+use super::json;
 
 /// Body bytes kept from the start, where chat, messages and Responses bodies put `model`.
 const HEAD_KEEP: usize = 64 * 1024;
@@ -155,7 +156,12 @@ fn last_array_object(bytes: &[u8]) -> Option<Map<String, Value>> {
             _ => {}
         }
     }
-    object_lossy(&bytes[start?..=end])
+    // Unlike the kept ends, the element can be as long as the whole buffered body.
+    let object = String::from_utf8_lossy(&bytes[start?..=end]);
+    match json::parse(object.as_bytes(), json::BODY_LIMIT)? {
+        Value::Object(object) => Some(object),
+        _ => None,
+    }
 }
 
 /// Chunk rules for a body followed past the buffer: strict, so any framing doubt breaks the walk.

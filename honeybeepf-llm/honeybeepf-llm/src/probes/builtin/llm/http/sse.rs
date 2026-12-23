@@ -1,10 +1,12 @@
 //! Server-sent event bodies: end of stream and usage merged across events.
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use honeybeepf_llm_core::types::{SseChunkDelta, UsageInfo};
 
 use super::body::{is_responses_event, parse_response_json_value};
+use super::json;
 
 /// End-of-stream markers: OpenAI `finish_reason`, Anthropic `message_stop`, Gemini `finishReason`
 /// or prompt `blockReason`, OpenAI Responses terminal event types, Gemini Interactions completion.
@@ -18,6 +20,15 @@ const SSE_END_MARKERS: [&str; 8] = [
     "\"response.incomplete\"",
     "\"interaction.completed\"",
 ];
+
+/// Whether an event may hold usage (`usageMetadata` too), a failed status or a fallback block. OpenAI-shaped
+/// chunks carry `"usage":null` until the last one; a `message` names the model even then. `\u00` may spell any of them.
+fn may_be_used(data: &str) -> bool {
+    let marks = ["\"failed\"", "\"fallback\"", "\\u00"];
+    let mut usage = data.split("\"usage").skip(1);
+    usage.any(|rest| !rest.starts_with("\":null") || data.contains("\"message\""))
+        || marks.iter().any(|m| data.contains(m))
+}
 
 /// Cap on captured fallback blocks per stream; a real fallback chain has a handful, so this only
 /// bounds a hostile stream that sends one per event.
@@ -71,24 +82,30 @@ fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
             continue;
         };
 
-        // Rare: a server-side fallback names each declined attempt's refusal category in a
-        // content_block_start fallback block; normal deltas skip the parse on the cheap check.
+        if !may_be_used(data) {
+            continue;
+        }
+        let Some(val) = json::parse(data.as_bytes(), json::EVENT_LIMIT) else {
+            continue;
+        };
+
+        // A server-side fallback names each declined attempt's refusal category in a
+        // content_block_start fallback block.
         if cursor.fallbacks.len() < MAX_FALLBACK_BLOCKS
-            && data.contains("\"fallback\"")
-            && let Ok(v) = serde_json::from_str::<Value>(data)
-            && v.get("type").and_then(Value::as_str) == Some("content_block_start")
-            && let Some(block) = v
+            && val.get("type").and_then(Value::as_str) == Some("content_block_start")
+            && let Some(block) = val
                 .get("content_block")
                 .filter(|b| b.get("type").and_then(Value::as_str) == Some("fallback"))
+                .filter(|b| json::weight(b) <= json::EVENT_LIMIT / MAX_FALLBACK_BLOCKS)
         {
             cursor.fallbacks.push(block.clone());
         }
 
         // A failed Responses or Interactions stream may end without usage; its status still has to
         // finish the call.
-        let is_usage_event = serde_json::from_str::<SseChunkDelta>(data).is_ok_and(|chunk| {
+        let is_usage_event = SseChunkDelta::deserialize(&val).is_ok_and(|chunk| {
             chunk.has_usage()
-                || (data.contains("\"x_groq\"") && groq_usage(data))
+                || groq_usage(&val)
                 || chunk
                     .response
                     .as_ref()
@@ -98,18 +115,14 @@ fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
         if !is_usage_event {
             continue;
         }
-        let Ok(val) = serde_json::from_str::<Value>(data) else {
-            continue;
-        };
         merge_usage_event(&mut cursor.acc, val);
     }
 }
 
 /// Groq streams usage under `x_groq` in the final chunk, and at the top level only with
 /// `stream_options.include_usage`.
-fn groq_usage(data: &str) -> bool {
-    serde_json::from_str::<Value>(data)
-        .is_ok_and(|v| v.pointer("/x_groq/usage").is_some_and(|u| !u.is_null()))
+fn groq_usage(event: &Value) -> bool {
+    event.pointer("/x_groq/usage").is_some_and(|u| !u.is_null())
 }
 
 /// A failed interaction ends the call with no usage, as a failed Responses stream does; its status
@@ -120,7 +133,7 @@ fn interaction_failed(interaction: &Value) -> bool {
 
 /// Merge a usage-bearing event into `acc`, unwrapping Anthropic `message_start`, a Responses event,
 /// a Gemini Interactions event or Groq's `x_groq` so the merged body carries usage and model at its
-/// top level.
+/// top level. Past the event limit the merged body stays null, so part of the usage is not taken for all of it.
 pub(super) fn merge_usage_event(acc: &mut Option<Value>, mut val: Value) {
     if val.get("usage").is_none_or(Value::is_null)
         && let Some(usage) = val
@@ -142,6 +155,9 @@ pub(super) fn merge_usage_event(acc: &mut Option<Value>, mut val: Value) {
     match acc.as_mut() {
         Some(prev) => merge_sse_event(prev, val),
         None => *acc = Some(val),
+    }
+    if acc.as_ref().map_or(0, json::weight) > json::EVENT_LIMIT {
+        *acc = Some(Value::Null);
     }
 }
 

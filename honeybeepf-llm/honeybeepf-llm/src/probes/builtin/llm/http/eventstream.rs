@@ -9,6 +9,7 @@ use honeybeepf_llm_core::byte_utils;
 use honeybeepf_llm_core::types::UsageInfo;
 
 use super::body::parse_response_json_value;
+use super::json;
 use super::sse::merge_usage_event;
 
 /// Total length, headers length and prelude CRC, each a big-endian u32.
@@ -18,7 +19,7 @@ const CRC_LEN: usize = 4;
 const MAX_MESSAGE_LEN: usize = 16 * 1024 * 1024;
 const HEADER_STRING: u8 = 7;
 /// On the last `chunk` of an invoke stream, for every model.
-const INVOCATION_METRICS: &str = "amazon-bedrock-invocationMetrics";
+pub(super) const INVOCATION_METRICS: &str = "amazon-bedrock-invocationMetrics";
 
 /// Where the stream stands after the messages read so far.
 #[derive(Default, PartialEq, Eq)]
@@ -127,7 +128,7 @@ impl EventStreamCursor {
             Some(b"chunk") => self.read_chunk(payload),
             // converse-stream: the last event, and the only one with usage.
             Some(b"metadata") => {
-                if let Ok(event) = serde_json::from_slice::<Value>(payload) {
+                if let Some(event) = json::parse(payload, json::EVENT_LIMIT) {
                     merge_usage_event(&mut self.acc, event);
                 }
                 self.progress = Progress::Ended;
@@ -149,7 +150,7 @@ impl EventStreamCursor {
         {
             return;
         }
-        let Ok(mut event) = serde_json::from_slice::<Value>(&self.decoded) else {
+        let Some(mut event) = json::parse(&self.decoded, json::EVENT_LIMIT) else {
             return;
         };
         let metrics = event

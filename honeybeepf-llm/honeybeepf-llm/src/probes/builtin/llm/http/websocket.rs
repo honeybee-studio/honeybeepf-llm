@@ -6,6 +6,7 @@ use flate2::{Decompress, FlushDecompress, Status};
 use honeybeepf_llm_core::types::UsageInfo;
 use serde_json::Value;
 
+use super::json;
 use super::{MatchedBy, body::parse_response_json_value, matched_by, registry::PROVIDER_REGISTRY};
 
 /// Longest 101 answer read; real ones are under 1 KB.
@@ -370,7 +371,7 @@ impl ServerFrames {
         if self.turn_open && !bytes.windows(14).any(|w| w == b"\"turnComplete\"") {
             return;
         }
-        let Ok(message) = serde_json::from_slice::<Value>(bytes) else {
+        let Some(message) = json::parse(bytes, json::EVENT_LIMIT) else {
             return;
         };
         let Some(content) = message.get("serverContent") else {
@@ -456,13 +457,13 @@ impl Sink {
     fn finish_typed(self) -> Option<WsEvent> {
         match self {
             Self::Started(bytes) => {
-                let event: Value = serde_json::from_slice(&bytes).ok()?;
+                let event = json::parse(&bytes, json::EVENT_LIMIT)?;
                 Some(WsEvent::Started(
                     event.pointer("/response/id")?.as_str()?.into(),
                 ))
             }
             Self::Usage(bytes) => {
-                let mut event: Value = serde_json::from_slice(&bytes).ok()?;
+                let mut event = json::parse(&bytes, json::EVENT_LIMIT)?;
                 let response = event.get_mut("response")?.take();
                 let id = response.get("id").and_then(Value::as_str).map(Into::into);
                 let usage = parse_response_json_value(&response)?;

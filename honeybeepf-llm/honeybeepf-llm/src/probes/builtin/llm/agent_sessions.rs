@@ -68,6 +68,14 @@ impl Totals {
     }
 }
 
+/// Every key `Totals::from_usage` looks up.
+pub fn usage_keys() -> impl Iterator<Item = &'static str> {
+    COUNTS
+        .into_iter()
+        .flat_map(|(_, path)| path.split('/').skip(1))
+        .chain(["active_seconds", "list_cost", "currency", "amount"])
+}
+
 /// A monetary amount in US cents: an integer string of minor units ("2500" is $25.00).
 fn usd_cents(amount: &Value) -> Option<u64> {
     (amount.get("currency")?.as_str()? == "USD")

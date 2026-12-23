@@ -358,6 +358,36 @@ fn skip_gap_refuses_outside_a_data_payload_or_past_its_end() {
 }
 
 #[test]
+fn skip_to_head_goes_on_only_at_a_frame_head_and_outside_a_header_block() {
+    let data = [&frame_head(0, 0, 1, 10)[..], b"AA"].concat();
+    let next = frame(0, 0x1, 1, b"cc");
+    let text = b"POST /v1/chat/completions";
+    let cut_head = &data[..4];
+    let headers = frame_head(1, 0x4, 1, 20);
+    #[rustfmt::skip]
+    let rows: [(&str, &[u8], &[u8], bool); 8] = [
+        ("inside DATA", &data, &next, true),
+        ("inside a frame head", cut_head, &next, true),
+        ("between frames", b"", &next, true),
+        ("inside a header block", &headers, &next, false),
+        ("next is not a head", &data, text, false),
+        ("next is too short to tell", &data, &next[..8], false),
+        ("next is over the max frame size", &data, &frame_head(0, 0, 1, 16_385), false),
+        ("next is on a stream past the newest", &data, &frame(0, 0x1, 5, b"cc"), false),
+    ];
+    for (name, before, next, want) in rows {
+        let mut r = FrameReader::server();
+        r.read(before, |_| {});
+        assert_eq!(r.skip_to_head(next, 3), want, "{name}");
+        if want {
+            let read = (vec![Ev::Data(1, b"cc".to_vec()), Ev::End(1)], None);
+            assert_eq!(read_pieces(r, [next]), read, "{name}");
+        }
+    }
+    assert!(!FrameReader::client().skip_to_head(&next, 3), "preface due");
+}
+
+#[test]
 fn resync_recovers_a_reader_that_broke_on_a_gap() {
     let d = |s: &[u8]| s.to_vec();
     // A CONTINUATION with no HEADERS breaks the reader; resync then re-anchors on a valid run.
