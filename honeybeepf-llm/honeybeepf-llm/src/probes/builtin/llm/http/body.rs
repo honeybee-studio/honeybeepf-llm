@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use honeybeepf_llm_core::types::UsageInfo;
 
+use super::json;
 use super::registry::get_providers;
 
 /// OpenAI Responses events nest the response, with its usage and status, under a `response` object.
@@ -27,7 +28,7 @@ pub(super) fn parse_response_json(
     json_str: &str,
     background: &mut Option<BackgroundState>,
 ) -> Option<UsageInfo> {
-    let val: Value = serde_json::from_str(json_str).ok()?;
+    let val = json::parse(json_str.as_bytes(), json::BODY_LIMIT)?;
     *background = background_state(&val);
     parse_response_json_value(&val)
 }
