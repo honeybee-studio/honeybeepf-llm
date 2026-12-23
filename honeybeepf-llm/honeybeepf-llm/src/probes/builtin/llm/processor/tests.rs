@@ -836,6 +836,59 @@ fn test_unparsed_response_after_100_continue_frees_next_request() {
 }
 
 #[test]
+fn response_heads_past_their_limit_cost_one_call() {
+    // Past the byte limit, then past the count alone.
+    for (pad, heads) in [(8000, 9), (1, 101)] {
+        let hint = format!(
+            "HTTP/1.1 103 Early Hints\r\nLink: {}\r\n\r\n",
+            "x".repeat(pad)
+        );
+        let mut p = StreamProcessor::new();
+        let mut out = send(&mut p, LlmDirection::Write, REQUEST, None);
+        for _ in 0..heads {
+            assert_eq!(unparsed(&out), []);
+            out.extend(send(&mut p, LlmDirection::Read, hint.as_bytes(), None));
+        }
+        assert_eq!(unparsed(&out), [UnparsedReason::ResponseTooLarge]);
+        assert!(p.read_buf.is_empty());
+
+        let next = exchange(
+            &mut p,
+            MESSAGES_REQUEST,
+            &h1("application/json", MESSAGES_RESPONSE),
+        );
+        assert_eq!(next.last(), Some(&Outcome::Recorded), "{next:?}");
+    }
+}
+
+#[test]
+fn a_coded_response_past_its_reread_budget_is_read_at_the_close() {
+    use std::io::Write as _;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(MESSAGES_RESPONSE.as_bytes()).expect("gzip");
+    let body = gz.finish().expect("gzip");
+    let head =
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\n\r\n";
+    // Whole or cut short, the call is counted once.
+    for (body, want) in [
+        (&body[..], Outcome::Recorded),
+        (
+            &body[..body.len() / 2],
+            Outcome::Unparsed(UnparsedReason::ConnectionClosed),
+        ),
+    ] {
+        let mut p = StreamProcessor::new();
+        let mut out = send(&mut p, LlmDirection::Write, MESSAGES_REQUEST, None);
+        out.extend(send(&mut p, LlmDirection::Read, head, None));
+        p.read_progress.use_up_budget();
+        out.extend(send(&mut p, LlmDirection::Read, body, None));
+        assert_eq!(count(&out, Outcome::Pending), out.len(), "{out:?}");
+        assert_eq!(p.close(&ctx()), want);
+        assert_eq!(p.close(&ctx()), Outcome::Pending);
+    }
+}
+
+#[test]
 fn test_sse_stream_ending_on_error_counts_stream_error() {
     // An OpenAI-style stream that aborts with `event: error` after a delta, carrying no usage; the
     // connection then closes. The call is counted once as stream_error, not connection_closed, and

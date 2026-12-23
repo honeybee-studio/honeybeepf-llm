@@ -23,6 +23,7 @@ pub(crate) mod websocket;
 
 // Re-export main types
 pub use body::BackgroundState;
+pub(crate) use h1::MAX_HEADS_LEN;
 pub use h1::{Http11Parser, ResponseProgress};
 pub use h2::Http2Parser;
 pub(crate) use h2::{H2Conn, H2Event, looks_like_http2, starts_preface};

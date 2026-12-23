@@ -539,6 +539,67 @@ fn response_status_is_the_final_head_past_any_1xx() {
     assert_eq!(Http11Parser::response_status(b"data: {}\n\n"), None);
 }
 
+#[test]
+fn the_final_head_is_read_within_the_head_limits() {
+    let last = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+    let status = |interim: usize, pad: usize| {
+        let head = format!(
+            "HTTP/1.1 103 Early Hints\r\nLink: {}\r\n\r\n",
+            "x".repeat(pad)
+        );
+        let response = format!("{}{last}", head.repeat(interim));
+        (
+            Http11Parser::response_status(response.as_bytes()),
+            response.len(),
+        )
+    };
+    assert_eq!(status(MAX_INTERIM, 1).0, Some(200));
+    assert_eq!(status(MAX_INTERIM + 1, 1).0, None);
+    // The heads share one byte limit, however few they are.
+    let fixed = status(1, 0).1;
+    assert_eq!(status(1, MAX_HEADS_LEN - fixed), (Some(200), MAX_HEADS_LEN));
+    assert_eq!(status(1, MAX_HEADS_LEN - fixed + 1).0, None);
+}
+
+#[test]
+fn a_coded_body_with_no_framed_end_is_budgeted_at_its_decoded_size() {
+    use std::io::Write;
+    let text = "x".repeat(100_000);
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(text.as_bytes()).expect("gzip");
+    let body = gz.finish().expect("gzip");
+    let head = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n";
+    let spent = |body: &[u8]| {
+        let response = [head.as_bytes(), b"\r\n", body].concat();
+        let mut progress = ResponseProgress::default();
+        let _ = Http11Parser.parse_response_from(&response, &mut progress);
+        progress.rescanned
+    };
+    assert_eq!(spent(&body), body.len() + text.len());
+    // A body cut before its coding ends costs what was decoded of it.
+    assert!(spent(&body[..body.len() - 4]) > text.len());
+    // The framed end is read once outside the budget, and within it from then on.
+    let framed = format!("{head}Content-Length: {}\r\n\r\n", body.len());
+    let response = [framed.as_bytes(), &body].concat();
+    let mut progress = ResponseProgress::default();
+    for want in [0, body.len() + text.len()] {
+        let _ = Http11Parser.parse_response_from(&response, &mut progress);
+        assert_eq!(progress.rescanned, want);
+    }
+}
+
+#[test]
+fn a_json_array_is_budgeted_like_an_object() {
+    let object = r#"{"model":"m","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":4}}"#;
+    for body in [object.to_string(), format!("[{object}]")] {
+        let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{body}");
+        let mut progress = ResponseProgress::default();
+        let info = Http11Parser.parse_response_from(response.as_bytes(), &mut progress);
+        assert_eq!(tokens(info), Some((11, 4)), "{body}");
+        assert_eq!(progress.rescanned, body.len(), "{body}");
+    }
+}
+
 /// A chunked SSE body whose framing broke is read again whole on each read ending in the terminator; a
 /// response spends at most its budget on that, while a body whose framing ends is still read.
 #[test]

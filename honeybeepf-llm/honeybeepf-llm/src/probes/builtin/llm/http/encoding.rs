@@ -52,38 +52,47 @@ pub(super) fn decode<'a>(
     body: Cow<'a, [u8]>,
     headers: &[httparse::Header<'_>],
 ) -> Option<Cow<'a, [u8]>> {
+    decode_counted(body, headers, &mut 0)
+}
+
+/// `decode` that adds the bytes every stage wrote to `spent`, also when it fails.
+pub(super) fn decode_counted<'a>(
+    body: Cow<'a, [u8]>,
+    headers: &[httparse::Header<'_>],
+    spent: &mut usize,
+) -> Option<Cow<'a, [u8]>> {
     if codings(headers).nth(MAX_CODINGS).is_some() {
         return None;
     }
     let mut data = body;
     for coding in codings(headers).rev() {
-        data = Cow::Owned(decode_one(&data, coding)?);
+        data = Cow::Owned(decode_one(&data, coding, spent)?);
     }
     Some(data)
 }
 
-fn decode_one(data: &[u8], coding: &[u8]) -> Option<Vec<u8>> {
+fn decode_one(data: &[u8], coding: &[u8], spent: &mut usize) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     if coding.eq_ignore_ascii_case(b"gzip") || coding.eq_ignore_ascii_case(b"x-gzip") {
         // A body may be several gzip members, e.g. one per flushed event.
-        read_capped(MultiGzDecoder::new(data), &mut out)?;
+        read_capped(MultiGzDecoder::new(data), &mut out, spent)?;
     } else if coding.eq_ignore_ascii_case(b"deflate") {
         // RFC 9110 deflate is zlib-wrapped, but some servers send raw deflate under the same name.
-        if read_capped(ZlibDecoder::new(data), &mut out).is_none() {
+        if read_capped(ZlibDecoder::new(data), &mut out, spent).is_none() {
             out.clear();
-            read_capped(DeflateDecoder::new(data), &mut out)?;
+            read_capped(DeflateDecoder::new(data), &mut out, spent)?;
         }
     } else if coding.eq_ignore_ascii_case(b"br") {
         let mut decoder = Decompressor::new(data, 4096);
         // On by default; a large-window header alone can demand a 1 GiB window (RUSTSEC-2026-0348).
         decoder.set_parameter(BrotliDecoderParameter::BROTLI_DECODER_PARAM_LARGE_WINDOW, 0);
-        read_capped(decoder, &mut out)?;
+        read_capped(decoder, &mut out, spent)?;
     } else if coding.eq_ignore_ascii_case(b"zstd") {
         let mut rest = data;
         while !rest.is_empty() {
             let decoder =
                 StreamingDecoder::new_with_max_window_size(&mut rest, ZSTD_MAX_WINDOW).ok()?;
-            read_capped(decoder, &mut out)?;
+            read_capped(decoder, &mut out, spent)?;
         }
     } else {
         return None;
@@ -92,9 +101,12 @@ fn decode_one(data: &[u8], coding: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Append the decoder's output; None on a decode error or once the output passes the response cap.
-fn read_capped(decoder: impl Read, out: &mut Vec<u8>) -> Option<()> {
-    let room = MAX_RESPONSE_BUFFER_SIZE.saturating_sub(out.len()) as u64;
-    decoder.take(room + 1).read_to_end(out).ok()?;
+fn read_capped(decoder: impl Read, out: &mut Vec<u8>, spent: &mut usize) -> Option<()> {
+    let before = out.len();
+    let room = MAX_RESPONSE_BUFFER_SIZE.saturating_sub(before) as u64;
+    let read = decoder.take(room + 1).read_to_end(out);
+    *spent += out.len() - before;
+    read.ok()?;
     (out.len() <= MAX_RESPONSE_BUFFER_SIZE).then_some(())
 }
 
@@ -438,10 +450,10 @@ mod tests {
         let at_cap = vec![b'a'; MAX_RESPONSE_BUFFER_SIZE];
         let over_cap = vec![b'a'; MAX_RESPONSE_BUFFER_SIZE + 1];
         for (coding, encode) in CODINGS {
-            let decoded = decode_one(&encode(&at_cap), coding.as_bytes());
+            let decoded = decode_one(&encode(&at_cap), coding.as_bytes(), &mut 0);
             assert_eq!(decoded.map(|d| d.len()), Some(at_cap.len()), "{coding}");
             assert!(
-                decode_one(&encode(&over_cap), coding.as_bytes()).is_none(),
+                decode_one(&encode(&over_cap), coding.as_bytes(), &mut 0).is_none(),
                 "{coding}"
             );
         }
@@ -453,11 +465,14 @@ mod tests {
         for (coding, encode) in checked {
             let data = encode(SSE.as_bytes());
             let half = &data[..data.len() / 2];
-            assert!(decode_one(half, coding.as_bytes()).is_none(), "{coding}");
+            assert!(
+                decode_one(half, coding.as_bytes(), &mut 0).is_none(),
+                "{coding}"
+            );
         }
         for coding in ["gzip", "deflate", "zstd"] {
             assert!(
-                decode_one(b"\xff\xff\xff\xff", coding.as_bytes()).is_none(),
+                decode_one(b"\xff\xff\xff\xff", coding.as_bytes(), &mut 0).is_none(),
                 "{coding}"
             );
         }
@@ -471,6 +486,6 @@ mod tests {
             .read_to_end(&mut default)
             .expect("default decoder accepts large windows");
         assert_eq!(default, JSON.as_bytes());
-        assert_eq!(decode_one(data, b"br"), None);
+        assert_eq!(decode_one(data, b"br", &mut 0), None);
     }
 }
