@@ -203,16 +203,34 @@ impl FrameReader {
     /// (its body just has a hole). Returns false — so the caller resyncs — when the gap is not safely inside
     /// a DATA payload (a header block, or an unknown frame boundary).
     pub fn skip_gap(&mut self, n: usize) -> bool {
-        if matches!(self.state, State::Payload)
+        let held = self.holds_gap(n);
+        if held {
+            self.left -= n;
+        }
+        held
+    }
+
+    /// Whether `n` lost bytes fall inside the current DATA frame's payload, so `skip_gap` can skip them.
+    pub fn holds_gap(&self, n: usize) -> bool {
+        matches!(self.state, State::Payload)
             && self.kind == FrameType::DATA
             && self.front == 0
             && n <= self.left.saturating_sub(self.pad)
-        {
-            self.left -= n;
-            true
-        } else {
-            false
+    }
+
+    /// Go on at `next` after losing bytes past the current frame, perhaps whole header blocks. Returns false,
+    /// so the caller resyncs, when a header block was cut or `next` does not open with a frame head of a
+    /// stream up to `newest` (bytes from inside a head read as a far larger id).
+    pub fn skip_to_head(&mut self, next: &[u8], newest: u32) -> bool {
+        let between_blocks =
+            matches!(self.state, State::Head | State::Payload) && self.block.is_none();
+        let found = between_blocks
+            && matches!(self.head_scan(next, 0), HeadScan::Ok(_))
+            && u32::from_be_bytes([next[5], next[6], next[7], next[8]]) & 0x7fff_ffff <= newest;
+        if found {
+            (self.state, self.head_len) = (State::Head, 0);
         }
+        found
     }
 
     /// Reads all of `input`, passing what it completes to `on` and keeping a cut frame for the next call.
@@ -475,7 +493,7 @@ impl FrameReader {
     fn chain_at(&self, off: usize) -> Candidate {
         let mut at = off;
         for _ in 0..3 {
-            match self.head_scan(at) {
+            match self.head_scan(&self.scan, at) {
                 HeadScan::Bad => return Candidate::Rejected,
                 HeadScan::Short => return Candidate::NeedMore,
                 HeadScan::Ok(len) => at += 9 + len,
@@ -484,9 +502,9 @@ impl FrameReader {
         Candidate::Anchored
     }
 
-    /// A frame head at `off`: its payload length if it is self-consistent, or whether bytes run short.
-    fn head_scan(&self, off: usize) -> HeadScan {
-        let Some(h) = self.scan.get(off..off + 9) else {
+    /// A frame head at `off` of `bytes`: its payload length if it is self-consistent, or whether bytes run short.
+    fn head_scan(&self, bytes: &[u8], off: usize) -> HeadScan {
+        let Some(h) = bytes.get(off..off + 9) else {
             return HeadScan::Short;
         };
         let len = (usize::from(h[0]) << 16) | (usize::from(h[1]) << 8) | usize::from(h[2]);

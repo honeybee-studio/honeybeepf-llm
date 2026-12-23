@@ -797,6 +797,145 @@ fn a_forgotten_client_tracks_later_responses_and_counts_the_unrecordable() {
     assert_eq!((rec, headers_lost), (1, 1));
 }
 
+/// A request head that adds `:authority` to the HPACK table when `host` is given and names the newest entry if not.
+fn indexed_req(stream: u32, host: Option<&[u8]>) -> Vec<u8> {
+    let mut block = [
+        lit(b":method", b"POST"),
+        lit(b":path", b"/v1/chat/completions"),
+    ]
+    .concat();
+    match host {
+        Some(host) => {
+            let mut authority = lit(b":authority", host);
+            authority[0] = 0x40;
+            block.extend(authority);
+        }
+        None => block.push(0x80 | 62),
+    }
+    frame(1, 0x4, stream, &block)
+}
+
+/// A prompt of `size` bytes as DATA frames, all in one write as Node sends them.
+fn prompt(stream: u32, size: usize) -> Vec<u8> {
+    let body = vec![b'p'; size];
+    let last = size.div_ceil(16_384) - 1;
+    body.chunks(16_384)
+        .enumerate()
+        .flat_map(|(i, part)| frame(0, u8::from(i == last), stream, part))
+        .collect()
+}
+
+/// Feeds client writes captured to 4,096 bytes, each answered on `answer`'s stream, if it has one, with a
+/// body of `content_type`; returns the mid-join flag of each recorded call, then the resyncs.
+fn after_cut_writes(
+    writes: &[(Vec<u8>, Option<u32>)],
+    content_type: &[u8],
+    body: &[u8],
+) -> (Vec<bool>, usize) {
+    let (mut recorded, mut resynced) = (Vec::new(), 0);
+    let mut on = |e| match e {
+        H2Event::Recorded { midjoin, .. } => recorded.push(midjoin),
+        H2Event::Resynced => resynced += 1,
+        _ => {}
+    };
+    let mut conn = H2Conn::new();
+    conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, &mut on);
+    let mut gap = H2Gap::None;
+    for (write, answer) in writes {
+        let kept = write.len().min(4096);
+        conn.feed(LlmDirection::Write, &write[..kept], gap, &mut on);
+        gap = match write.len() - kept {
+            0 => H2Gap::None,
+            lost => H2Gap::Skip(lost),
+        };
+        if let Some(stream) = *answer {
+            let head = [lit(b":status", b"200"), lit(b"content-type", content_type)].concat();
+            let answer = [frame(1, 0x4, stream, &head), frame(0, 0x1, stream, body)].concat();
+            conn.note_client_gap(gap);
+            conn.feed(LlmDirection::Read, &answer, H2Gap::None, &mut on);
+        }
+    }
+    (recorded, resynced)
+}
+
+#[test]
+fn calls_after_a_prompt_of_several_frames_in_one_write_are_still_matched() {
+    let sse = [b"data: ", JSON, b"\n\ndata: [DONE]\n\n"].concat();
+    let window_update = frame(8, 0, 0, &[0, 0, 1, 0]);
+    for size in [10_000, 16_384, 16_385, 20_000, 100_000] {
+        let mut writes = Vec::new();
+        for stream in [1, 3, 5] {
+            let host = (stream == 1).then_some(&b"api.openai.com"[..]);
+            writes.push((indexed_req(stream, host), None));
+            writes.push((prompt(stream, size), Some(stream)));
+            writes.push((window_update.clone(), None));
+        }
+        for (content_type, body) in [
+            (&b"text/event-stream"[..], &sse[..]),
+            (b"application/json", JSON),
+        ] {
+            let got = after_cut_writes(&writes, content_type, body);
+            assert_eq!(got, (vec![false; 3], 0), "{size}");
+        }
+        // The same calls to a host no provider lists stay unrecorded.
+        writes[0].0 = indexed_req(1, Some(b"gw.internal"));
+        let got = after_cut_writes(&writes, b"application/json", JSON);
+        assert_eq!(got, (vec![], 0), "{size}");
+    }
+}
+
+#[test]
+fn a_request_head_lost_with_a_prompt_forgets_the_request_table() {
+    // Stream 3's head changes what index 62 names, so stream 5 must not be matched by the old entry.
+    let lost = indexed_req(3, Some(b"gw.internal"));
+    let first = [
+        indexed_req(1, Some(b"api.openai.com")),
+        prompt(1, 20_000),
+        lost,
+    ]
+    .concat();
+    let window_update = frame(8, 0, 0, &[0, 0, 1, 0]);
+    // The loss shows in the next request, in the lost request's body or in its answer, whichever comes first.
+    for (next, answer) in [
+        (window_update.clone(), None),
+        (prompt(3, 10), Some(3)),
+        (window_update, Some(3)),
+    ] {
+        let writes = [
+            (first.clone(), Some(1)),
+            (next, answer),
+            (indexed_req(5, None), None),
+            (prompt(5, 10), Some(5)),
+        ];
+        let mut want = vec![false, true];
+        want.extend(answer.map(|_| true));
+        let got = after_cut_writes(&writes, b"application/json", JSON);
+        assert_eq!(got, (want, 0));
+    }
+}
+
+#[test]
+fn calls_after_a_write_that_starts_inside_a_frame_head_are_still_recorded() {
+    // A client that cuts its writes at a fixed size, so the lost bytes end `cut` bytes into the next head.
+    for body in [&b"{pp"[..], b"{qq"] {
+        for cut in 0..9 {
+            let last = frame(0, 0x1, 1, body);
+            let first = [&frame(0, 0, 1, &[b'p'; 6_000])[..], &last[..cut]].concat();
+            let mut writes = vec![
+                (indexed_req(1, Some(b"api.openai.com")), None),
+                (first, None),
+                (last[cut..].to_vec(), Some(1)),
+            ];
+            for stream in [3, 5, 7] {
+                writes.push((indexed_req(stream, None), None));
+                writes.push((prompt(stream, 10), Some(stream)));
+            }
+            let (recorded, _) = after_cut_writes(&writes, b"application/json", JSON);
+            assert_eq!(recorded.len(), 4, "cut {cut}: {recorded:?}");
+        }
+    }
+}
+
 #[test]
 fn a_completed_success_stream_without_usage_counts_usage_absent() {
     let head = frame(1, 0x4, 1, &lit(b":status", b"200"));

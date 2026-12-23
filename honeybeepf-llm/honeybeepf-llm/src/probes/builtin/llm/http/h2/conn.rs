@@ -89,9 +89,13 @@ pub(crate) struct H2Conn {
     streams: BTreeMap<u32, H2Stream>,
     /// Response body bytes buffered across all streams, capped at `CONN_BUFFER_CAP`.
     buffered: usize,
-    /// Joined mid-stream (no preface seen): the HPACK tables are unknown, so requests cannot be matched;
-    /// any response stream is tracked and its usage read from DATA, with the host unknown.
+    /// Joined mid-stream or a request head was lost: the client's HPACK table is unknown, so requests cannot
+    /// be matched; any response stream is tracked and its usage read from DATA, with the host unknown.
     midjoin: bool,
+    /// The newest request's stream id.
+    last_request: u32,
+    /// Whole client frames were lost since the newest request, perhaps another request's head among them.
+    frames_lost: bool,
 }
 
 impl H2Conn {
@@ -108,6 +112,8 @@ impl H2Conn {
             streams: BTreeMap::new(),
             buffered: 0,
             midjoin: false,
+            last_request: 0,
+            frames_lost: false,
         }
     }
 
@@ -118,6 +124,11 @@ impl H2Conn {
         conn.client.reader = FrameReader::server();
         conn.midjoin = true;
         conn
+    }
+
+    /// Take note of a client gap the next client write will act on, since an answer may come before it.
+    pub(crate) fn note_client_gap(&mut self, gap: H2Gap) {
+        self.frames_lost |= matches!(gap, H2Gap::Skip(n) if !self.client.reader.holds_gap(n));
     }
 
     /// Read one direction's bytes, emitting an event as each matched stream is detected and finished.
@@ -134,6 +145,8 @@ impl H2Conn {
             streams,
             buffered,
             midjoin,
+            last_request,
+            frames_lost,
         } = self;
         let request = direction == LlmDirection::Write;
         // Disjoint borrows: the reader walks frames while the callback holds the decoder, the stream map and
@@ -144,11 +157,16 @@ impl H2Conn {
             (server, client)
         };
         // A gap whose exact size fits inside the current DATA frame is skipped, keeping framing and the HPACK
-        // table; anything else re-anchors and forgets the table.
+        // table; so is the rest of a client write that lost whole frames, since the next write starts a frame
+        // (Node sends a prompt's DATA frames in one write). Anything else re-anchors and forgets the table.
         let resync = match gap {
             H2Gap::None => false,
-            H2Gap::Skip(n) => !reader.skip_gap(n),
-            H2Gap::Resync => true,
+            H2Gap::Skip(n) if reader.skip_gap(n) => false,
+            H2Gap::Skip(_) if request && reader.skip_to_head(data, *last_request + 2) => {
+                *frames_lost = true;
+                false
+            }
+            H2Gap::Skip(_) | H2Gap::Resync => true,
         };
         if resync {
             reader.resync();
@@ -160,11 +178,11 @@ impl H2Conn {
                 *midjoin = true;
             }
         }
-        let midjoin = *midjoin;
+        let joined = *midjoin;
         // A normal connection buffers up to the full budget; a mid-join one is held to a small per-connection
         // cap and the node-wide speculative budget, so unmatched (possibly non-LLM) joins cannot pile up.
         let before = *buffered;
-        let cap = if midjoin {
+        let cap = if joined {
             let node_room =
                 MIDJOIN_NODE_CAP.saturating_sub(MIDJOIN_NODE_BYTES.load(Ordering::Relaxed));
             MIDJOIN_CONN_CAP.min(before.saturating_add(node_room))
@@ -191,16 +209,27 @@ impl H2Conn {
                 other.reader.set_max_frame_size(size);
                 return;
             }
+            // The lost head may have changed the client's table, so its later indexes cannot be trusted.
+            if shows_lost_head(&frame, request, last_request, frames_lost) {
+                let table = if request {
+                    &mut *decoder
+                } else {
+                    &mut other.decoder
+                };
+                table.forget();
+                *midjoin = true;
+            }
             on_frame(
-                frame, request, midjoin, cap, decoder, streams, buffered, &mut on,
+                frame, request, *midjoin, cap, decoder, streams, buffered, &mut on,
             );
         });
         // A live connection's traffic is the only clock here, so drop idle streams as it flows.
         if !streams.is_empty() {
             sweep_idle(streams, buffered, Instant::now(), &mut on);
         }
-        if midjoin {
-            reconcile_node_bytes(before, *buffered);
+        if *midjoin {
+            // A connection that became mid-join in this read had no share in the node-wide count.
+            reconcile_node_bytes(if joined { before } else { 0 }, *buffered);
         }
     }
 
@@ -226,6 +255,32 @@ impl Drop for H2Conn {
             MIDJOIN_NODE_BYTES.fetch_sub(self.buffered, Ordering::Relaxed);
         }
     }
+}
+
+/// Whether `frame` shows that a request head was among lost client frames: its stream was opened unseen.
+fn shows_lost_head(
+    frame: &Frame<'_>,
+    request: bool,
+    last_request: &mut u32,
+    frames_lost: &mut bool,
+) -> bool {
+    let (stream, opens) = match *frame {
+        Frame::Headers { stream, .. } => (stream, request && stream > *last_request),
+        Frame::Data { stream, .. } => (stream, false),
+        _ => return false,
+    };
+    // Clients number their requests 1, 3, 5, …, so a new one is expected at the next odd id.
+    let expected = if opens {
+        *last_request + 2
+    } else {
+        *last_request
+    };
+    let lost = *frames_lost && stream > expected;
+    if opens {
+        *last_request = stream;
+    }
+    *frames_lost &= !(opens || lost);
+    lost
 }
 
 /// Apply a mid-join connection's net buffering change over one feed to the node-wide total.
