@@ -69,7 +69,7 @@ Where in the code: the uprobe table in `honeybeepf-llm/honeybeepf-llm/src/probes
 | `BPF` | create the maps and load the programs |
 | `PERFMON` | attach uprobes, tracepoints and fentry, and read user memory |
 | `SYS_ADMIN` | the uprobe `perf_event_open`, which Ubuntu's 7.0 kernel refuses with `PERFMON` alone |
-| `SYS_PTRACE` | read other processes' `/proc/<pid>/root` and `/proc/<pid>/maps` to find their libssl; with the experimental AEAD scan on, also the memory of some processes, through `process_vm_readv` ([Data handling](#3-data-handling)) |
+| `SYS_PTRACE` | read other processes' `/proc/<pid>/root` and `/proc/<pid>/maps` to find their libssl, at most 1,048,576 lines and 128 MB of one process's maps; with the experimental AEAD scan on, also the memory of some processes, through `process_vm_readv` ([Data handling](#3-data-handling)) |
 | `NET_ADMIN` | create the plaintext sockhash at start, even with plaintext off; kernels before 6.9 only |
 | `SYS_RESOURCE` | raise `RLIMIT_MEMLOCK`; kernels before 5.11 only |
 
