@@ -9,7 +9,8 @@ use serde::{Deserialize, Deserializer};
 
 use super::Unpriced;
 
-/// Prices in USD per million tokens; a call that needs a missing price stays unpriced.
+/// Prices in USD per million tokens; a call that needs a missing price stays unpriced, except that
+/// cache writes are plain input for a model with no `cache_write`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Rates {

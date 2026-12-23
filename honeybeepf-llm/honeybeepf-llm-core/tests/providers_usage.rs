@@ -394,6 +394,39 @@ fn test_openai_chat_cached_tokens_are_part_of_prompt() {
 }
 
 #[test]
+fn test_chat_cache_writes_are_a_priced_part_of_the_prompt() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    // (model, prompt, cached, written) -> (writes, USD per million calls)
+    #[rustfmt::skip]
+    let cases = [
+        // 1000×$2 + 4000×$0.10 + 7000×$2.50.
+        ("gpt-6.1-sol", 12000, 4000, 7000, 7000, 19900.0),
+        // A cold call: 3×$2 + 1331×$2.50.
+        ("gpt-5.6-terra", 1334, 0, 1331, 1331, 3333.5),
+        // Writes that repeat the reads: 3945×$0.10 + the other 638×$2.50.
+        ("gpt-6.1-sol", 4583, 3945, 4580, 638, 1989.5),
+        // No cache-write price: all 2000 at $5.
+        ("gpt-5.5", 2000, 0, 1800, 1800, 10000.0),
+    ];
+    for (host, path) in [
+        ("api.openai.com", "/v1/chat/completions"),
+        ("api.meta.ai", "/v1/chat/completions"),
+        ("openrouter.ai", "/api/v1/chat/completions"),
+    ] {
+        for (model, prompt, cached, written, writes, usd) in cases {
+            let response = json!({"model": model, "usage": {"prompt_tokens": prompt, "completion_tokens": 0,
+                "prompt_tokens_details": {"cached_tokens": cached, "cache_write_tokens": written}}});
+            let usage = default_provider(host, path).parse_usage(&response).unwrap();
+            assert_eq!(usage.prompt_tokens, prompt, "{host} {model}");
+            assert_eq!(usage.cache_write_tokens, Some(writes), "{host} {model}");
+            let cost = table.cost(&usage).expect("priced");
+            let total = cost.input + cost.cache_read + cost.cache_write;
+            assert!((total * 1e6 - usd).abs() < 1e-6, "{host} {model}: {total}");
+        }
+    }
+}
+
+#[test]
 fn test_anthropic_prompt_adds_cache_read_and_write() {
     let provider = default_provider("api.anthropic.com", "/v1/messages");
     let response = json!({
@@ -1125,6 +1158,20 @@ fn test_openai_responses_write_count_without_ttl_details_has_no_long_ttl() {
     assert_eq!(
         (u.cache_write_tokens, u.cache_write_long_ttl_tokens),
         (Some(0), None)
+    );
+}
+
+#[test]
+fn test_openai_responses_writes_that_repeat_the_reads_count_once() {
+    let response = json!({"model": "gpt-6.1-sol", "usage": {
+        "input_tokens": 4583, "output_tokens": 9,
+        "input_tokens_details": {"cached_tokens": 3945, "cache_write_tokens": 4580,
+            "cache_write_tokens_details": {"ttl_30m_tokens": 0, "ttl_12h_tokens": 4580}}}});
+
+    let u = openai_responses_provider().parse_usage(&response).unwrap();
+    assert_eq!(
+        (u.cache_write_tokens, u.cache_write_long_ttl_tokens),
+        (Some(638), Some(638))
     );
 }
 

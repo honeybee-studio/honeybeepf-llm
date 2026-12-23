@@ -26,8 +26,11 @@ fn test_dated_prices_switch_after_their_last_day() {
     let json = one_provider(
         r#"{"gemini-4-argon": {"input": 2, "output": 10, "until": "2026-11-30", "then": {"input": 4, "output": 20}},
             "promo": {"input": 1, "until": "2026-11-30"},
-            "old": {"input": 9, "until": "2000-01-01", "then": {"input": 1}}}"#,
-        r#", "tiers": {"flex": {"promo": {"input": 0.5, "above_tokens": 10, "above": {"input": 1}}}}"#,
+            "old": {"input": 9, "until": "2000-01-01", "then": {"input": 1}},
+            "write-until": {"input": 1, "cache_write": 2, "until": "2026-11-30", "then": {"input": 1}},
+            "write-then": {"input": 1, "until": "2026-11-30", "then": {"input": 1, "cache_write": 2}}}"#,
+        r#", "tiers": {"flex": {"promo": {"input": 0.5, "above_tokens": 10, "above": {"input": 1}},
+                                "write-then": {"input": 0.5}}}"#,
     );
     let table = PriceTable::from_json(&json).expect("dated table loads");
     let nov_30 = 20_787; // 2026-11-30
@@ -42,6 +45,11 @@ fn test_dated_prices_switch_after_their_last_day() {
         (million("promo"), nov_30 + 1, MISSING),
         // A tier with its own threshold does not need the expired standard prices.
         (million("promo").tier("flex"), nov_30 + 1, Ok(1.0)),
+        // Whether a model has a cache-write price is a question for that day's rates.
+        (million("write-until").write(1_000_000), nov_30, Ok(2.0)),
+        (million("write-until").write(1_000_000), nov_30 + 1, Ok(1.0)),
+        (million("write-then").write(1_000_000).tier("flex"), nov_30, Ok(0.5)),
+        (million("write-then").write(1_000_000).tier("flex"), nov_30 + 1, MISSING),
     ];
     for (call, day, want) in cases {
         assert_eq!(table.cost_on(&call, day).map(total), want, "{call:?}");

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob e5afc6cd7b1b -->
+<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -86,7 +86,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 |---|---|
 | `input` | キャッシュから読み取られず、キャッシュにも書き込まれなかったプロンプトトークン |
 | `cache_read` | プロバイダーのキャッシュから提供されたプロンプトトークン |
-| `cache_write` | プロバイダーのキャッシュに書き込まれたプロンプトトークン |
+| `cache_write` | プロバイダーのキャッシュに書き込まれたプロンプトトークン。キャッシュ書き込み料金のないモデルでは `input` に含まれる |
 | `output` | すべての補完トークン (推論トークンを含む) |
 | `agent_session` | [Managed Agents セッション](metrics.md#managed-agents-sessions)のリスト価格で数えたコストの増分: モデルのトークン、実行時間、サーバー側ツールを Anthropic のリスト価格で計算した、セッション自身が報告する値。この行には `price_table_version` がありません |
 
@@ -120,4 +120,4 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `unknown_model` | モデル名がない、または価格表にない |
 | `missing_price` | 呼び出しに必要な価格がない、または適用期限を過ぎている |
 | `unsupported_modifier` | 呼び出しのサービスティア、速度、地域の修飾子に価格がない |
-| `inconsistent_usage` | 報告されたキャッシュのトークン数が、それを含むはずのプロンプトの合計を超えている |
+| `inconsistent_usage` | キャッシュから読み取ったと報告されたトークン数が、それを含むはずのプロンプトの合計を超えている |

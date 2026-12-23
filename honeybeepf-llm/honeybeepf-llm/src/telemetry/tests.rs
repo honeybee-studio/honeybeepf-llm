@@ -865,13 +865,14 @@ fn llm_operation_label_is_on_requests_tokens_latency_only() -> Result<()> {
         .build();
     let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(None));
 
-    // gpt-5 has no cache-write price, so this chat call is unpriced (the unpriced-tokens row) while
-    // still emitting cache and reasoning rows; the embedding call is priced and emits a cost row.
+    // gpt-5 has no `cache_write_long` price, so this chat call is unpriced (the unpriced-tokens row)
+    // while still emitting cache and reasoning rows; the embedding call is priced and emits a cost row.
     let chat = UsageInfo {
         prompt_tokens: 1200,
         completion_tokens: 800,
         cache_read_tokens: Some(1000),
         cache_write_tokens: Some(200),
+        cache_write_long_ttl_tokens: Some(200),
         thoughts_tokens: Some(50),
         model: Some("gpt-5".to_string()),
         ..UsageInfo::default()

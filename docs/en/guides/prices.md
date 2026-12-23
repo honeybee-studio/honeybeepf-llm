@@ -29,6 +29,8 @@ builtinProbes:
 | a model it does not have | adds it |
 | `price_multiplier` on a provider | scales that provider's built-in prices (`0.8` = pay 80%), not the models you list; a provider with only a multiplier still needs `source`, `checked` and `models: {}` |
 
+A model without a `cache_write` price pays its `input` price for the tokens written to the cache. Claude models, and OpenAI models from GPT-5.6 on, charge more than that, so list `cache_write` for them, in their tiers and `above` prices too: once a model has it, a call that needs it in a tier or `above` and does not find it counts as unpriced (`missing_price`). Tokens written for the longer lifetime (1 hour on Claude, 12 hours on OpenAI) always need `cache_write_long`.
+
 With the built-in table, the example above gives (USD per million tokens, input / output / cache read):
 
 | Model | Built-in | After | Why |

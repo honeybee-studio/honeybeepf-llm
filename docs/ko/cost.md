@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob e5afc6cd7b1b -->
+<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -86,7 +86,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 |---|---|
 | `input` | 캐시에서 읽지도, 캐시에 쓰지도 않은 프롬프트 토큰 |
 | `cache_read` | 프로바이더 캐시에서 제공된 프롬프트 토큰 |
-| `cache_write` | 프로바이더 캐시에 쓴 프롬프트 토큰 |
+| `cache_write` | 프로바이더 캐시에 쓴 프롬프트 토큰. 캐시 쓰기 가격이 없는 모델에서는 `input`에 포함됨 |
 | `output` | 추론 토큰을 포함한 모든 출력(completion) 토큰 |
 | `agent_session` | [Managed Agents 세션](metrics.md#managed-agents-sessions)의 정가 비용이 늘어난 만큼: 세션이 보고하는, 모델 토큰·실행 시간·서버 도구를 Anthropic 정가로 계산한 값. 이 행에는 `price_table_version`이 없습니다 |
 
@@ -120,4 +120,4 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `unknown_model` | 모델 이름이 없거나 가격표에 없음 |
 | `missing_price` | 호출에 필요한 가격이 없거나 적용 마지막 날이 지남 |
 | `unsupported_modifier` | 호출의 서비스 티어, 속도, 지역 수정자에 가격이 없음 |
-| `inconsistent_usage` | 보고된 캐시 토큰 수가 그 수를 포함하는 프롬프트 합계보다 큼 |
+| `inconsistent_usage` | 캐시에서 읽었다고 보고된 토큰 수가 그 수를 포함하는 프롬프트 합계보다 큼 |

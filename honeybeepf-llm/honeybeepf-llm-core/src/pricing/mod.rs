@@ -183,11 +183,17 @@ impl PriceTable {
 
     /// Cost of one call on `day` (days since 1970-01-01 UTC); an amount only when every price it needs is known.
     pub fn cost_on(&self, usage: &UsageInfo, day: u32) -> Result<Cost, Unpriced> {
-        let (rates, factor) = self.resolve(usage, day)?;
+        let (model, rates, factor) = self.resolve(usage, day)?;
         let read = usage.cache_read_tokens.unwrap_or(0);
         let write = usage.cache_write_tokens.unwrap_or(0);
         let long = usage.cache_write_long_ttl_tokens.unwrap_or(0).min(write);
-        let uncached = uncached_input(usage)?;
+        let (mut uncached, mut short) = (uncached_input(usage)?, write - long);
+        // Without a cache-write price a write is plain input; one absent only from a tier is a gap.
+        let listed = |rates: &Rates| rates.cache_write.is_some();
+        if !listed(rates) && !model.standard.on(day).is_ok_and(listed) {
+            uncached += short;
+            short = 0;
+        }
         let price = |tokens: u64, rate: Option<f64>| token_cost(tokens, rate, factor);
         Ok(Cost {
             // Input, cache reads and output are split by modality (text is the remainder); the uncached
@@ -210,8 +216,7 @@ impl PriceTable {
                 |rate| rate.cache_read,
                 factor,
             )?,
-            cache_write: price(write - long, rates.cache_write)?
-                + price(long, rates.cache_write_long)?,
+            cache_write: price(short, rates.cache_write)? + price(long, rates.cache_write_long)?,
             output: direction_cost(
                 usage.completion_tokens,
                 usage.output_modalities,
@@ -235,7 +240,7 @@ impl PriceTable {
         usage: &UsageInfo,
         day: u32,
     ) -> Result<(f64, bool), Unpriced> {
-        let (rates, factor) = self.resolve(usage, day)?;
+        let (_, rates, factor) = self.resolve(usage, day)?;
         let uncached = uncached_input(usage)?;
         // Split by modality like the input cost, so audio or image input is rebilled at its own rates.
         let split = usage
@@ -254,8 +259,12 @@ impl PriceTable {
         }
     }
 
-    /// The rates and price factor for a call, after service tier, the prompt-size threshold and date.
-    fn resolve(&self, usage: &UsageInfo, day: u32) -> Result<(&Rates, f64), Unpriced> {
+    /// A call's model, and its rates and price factor after service tier, prompt-size threshold and date.
+    fn resolve(
+        &self,
+        usage: &UsageInfo,
+        day: u32,
+    ) -> Result<(&ModelPrices, &Rates, f64), Unpriced> {
         let name = usage.model.as_deref().ok_or(Unpriced::UnknownModel)?;
         // A Converse path names the model by its Bedrock ID; the call is priced as the provider's own API.
         // A fine-tuned model is priced per base snapshot, apart from the base model's own rates.
@@ -291,7 +300,7 @@ impl PriceTable {
         let factor = model.price_multiplier
             * multiplier(&model.speed, usage.speed.as_deref(), "standard")?
             * multiplier(&model.geo, usage.inference_geo.as_deref(), "global")?;
-        Ok((rates, factor))
+        Ok((model, rates, factor))
     }
 }
 
