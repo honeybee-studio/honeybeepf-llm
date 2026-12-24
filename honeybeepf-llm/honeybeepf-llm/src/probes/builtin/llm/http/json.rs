@@ -68,6 +68,21 @@ pub(super) fn weight(value: &Value) -> usize {
     }
 }
 
+/// Sets a member of `members`, changing `total`, the weight of the value that holds them, by the difference.
+pub(super) fn insert(
+    members: &mut Map<String, Value>,
+    key: String,
+    value: Value,
+    total: &mut usize,
+) {
+    let index = members.len();
+    *total += weight(&value);
+    match members.insert(key, value) {
+        Some(old) => *total -= weight(&old),
+        None => *total += member(index),
+    }
+}
+
 /// Memory of an object's member at position `index`.
 fn member(index: usize) -> usize {
     [FIRST_MEMBER, NEXT_MEMBER][index.min(1)]

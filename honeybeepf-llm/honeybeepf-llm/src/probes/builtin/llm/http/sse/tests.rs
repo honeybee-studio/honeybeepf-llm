@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use super::super::test_support::{GEMINI_ZERO_USAGE, RESPONSES_CREATED, tokens};
 use super::super::{Http2Parser, Http11Parser, ProtocolParser, ResponseProgress};
 use super::*;
@@ -766,4 +768,34 @@ fn sse_fields_without_a_space_after_the_colon_are_read() {
     let mut cursor = SseCursor::default();
     read_lines(&mut cursor, b"event:error\ndata:{\"type\":\"error\"}\n\n");
     assert!(cursor.aborted);
+}
+
+#[test]
+fn the_merged_weight_stays_that_of_the_whole_body() {
+    let half = "x".repeat(json::EVENT_LIMIT / 2);
+    let events = [
+        json!({"message": {"model": "m", "usage": {"input_tokens": 25}}}),
+        json!({"usage": {"output_tokens": 1, "speed": "fast"}}),
+        json!({"usage": {"input_tokens": null, "speed": "standard"}}),
+        json!({"usage": {"iterations": [{"type": "message"}, 1]}, "id": "a"}),
+        json!({"usage": {"iterations": []}, "id": {"id": "b"}}),
+        json!({"usage": "none", "id": null}),
+        json!({"usage": {}}),
+        json!({"x_groq": {"usage": {"prompt_tokens": 3}}}),
+        json!({"response": {"status": "failed"}}),
+        json!([1, 2]),
+        json!({"usage": 1, "id": half}),
+        json!({"usage": 1, "id": half}),
+        // Over the limit from here on.
+        json!({"usage": 1, "model": half}),
+        json!({"usage": {"input_tokens": 1}}),
+    ];
+    let within = events.len() - 2;
+    let mut acc = MergedUsage::default();
+    for (i, event) in events.into_iter().enumerate() {
+        merge_usage_event(&mut acc, event);
+        let body = acc.body.as_ref().expect("merged");
+        assert_eq!(acc.weight, json::weight(body), "event {i}");
+        assert_eq!(body.is_null(), i >= within, "event {i}");
+    }
 }
