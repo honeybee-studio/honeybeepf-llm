@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob eb1e80d50ce5 -->
+<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
 
 # インストール { #install }
 
@@ -10,6 +10,8 @@
 ## エージェント、Collector、Prometheus { #agent-collector-and-prometheus }
 
 ノードで Linux 5.10 以降、または RHEL 8.10 / 9.6 / 9.7 のカーネルが動いている Kubernetes クラスター、`kubectl`、Helm 3 が必要です。以下の手順では、最新リリースの v0.7.0 を、同梱の Prometheus および OpenTelemetry Collector と一緒にインストールします。リリースごとに 3 つのチャートがそのリリースのバージョンで `oci://ghcr.io/honeybee-studio/charts` に公開されるため、3 つすべてに同じ `--version` を指定してください。
+
+GKE Autopilot と EKS Fargate はサポートしていません。Autopilot はエージェントに必要なホストへのアクセスをブロックし、Fargate は DaemonSet を実行しません。クラスターが Pod Security を強制している場合、エージェントの名前空間には `privileged` レベルが必要です。名前空間を作成したら、ラベルを付けてください: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`。
 
 ```bash
 kubectl create namespace honeybeepf

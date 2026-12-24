@@ -7,6 +7,8 @@ See the LLM calls of every pod on your cluster in a few minutes. This installs t
 - A Kubernetes cluster whose nodes run Linux 5.10 or later, or a RHEL 8.10, 9.6 or 9.7 kernel.
 - `kubectl` and Helm 3.
 - Pods that call an LLM provider over HTTPS from Python, Node.js, Go, curl or anything else that uses OpenSSL. No LLM traffic yet? Run the [demo](demo.md) instead.
+- GKE Autopilot and EKS Fargate are not supported: Autopilot blocks the host access the agent needs, and Fargate does not run DaemonSets.
+- If your cluster enforces Pod Security, the agent's namespace needs the `privileged` level. Label it after creating it: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
 
 ## 1. Install the agent
 

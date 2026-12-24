@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
+<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
 
 # Inicio rápido { #quickstart }
 
@@ -12,6 +12,8 @@ Vea en pocos minutos las llamadas al LLM de cada Pod de su clúster. Esta guía 
 - Un clúster de Kubernetes cuyos nodos ejecuten Linux 5.10 o posterior, o un kernel de RHEL 8.10, 9.6 o 9.7.
 - `kubectl` y Helm 3.
 - Pods que llamen a un proveedor de LLM por HTTPS desde Python, Node.js, Go, curl o cualquier otro programa que use OpenSSL. ¿Aún no tiene tráfico de LLM? Ejecute la [demo](demo.md) en su lugar.
+- GKE Autopilot y EKS Fargate no son compatibles: Autopilot bloquea el acceso al host que el agente necesita y Fargate no ejecuta DaemonSets.
+- Si su clúster aplica Pod Security, el espacio de nombres del agente necesita el nivel `privileged`. Etiquételo después de crearlo: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
 
 ## 1. Instalar el agente { #1-install-the-agent }
 

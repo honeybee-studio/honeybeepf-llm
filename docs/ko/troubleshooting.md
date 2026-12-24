@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob df42ed6abe5b -->
+<!-- translated from docs/en/troubleshooting.md, git blob 38319c60b910 -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -9,7 +9,19 @@
 
 **맵을 만들다가 `Operation not permitted`로 종료됩니다.** 노드의 커널이 파드에 없는 capability를 요구하는 경우입니다. Linux 6.9 이전에는 `NET_ADMIN`이, 5.11 이전에는 `SYS_RESOURCE`가 필요합니다. values에서 capability 목록을 줄였다면 다시 추가하세요. [권한과 리소스](install.md#permissions-and-resources)를 참고하세요.
 
-**파드가 pending 상태이거나 일부 노드에 스케줄되지 않습니다.** DaemonSet은 Linux 노드에서만 실행되며(`nodeSelector: kubernetes.io/os: linux`), 기본으로는 toleration이 없습니다. taint가 있는 노드에서 실행하려면 values에 `tolerations`를 설정하세요.
+**파드가 pending 상태이거나 일부 노드에 스케줄되지 않습니다.** DaemonSet은 Linux 노드에서만 실행되며(`nodeSelector: kubernetes.io/os: linux`), 기본으로는 toleration이 없습니다. taint가 있는 노드에서 실행하려면 values에 `tolerations`를 설정하세요. 조건에 맞는 노드가 하나도 없으면 `kubectl get ds -n honeybeepf`에 `DESIRED 0`이 나오며, 이때도 `kubectl rollout status`는 성공했다고 출력합니다.
+
+**`kubectl get ds -n honeybeepf`에 `DESIRED`는 1 이상인데 `CURRENT 0`이 나옵니다.** 네임스페이스가 에이전트를 거부하는 Pod Security 수준을 강제하는 경우입니다. `kubectl describe ds honeybeepf-llm -n honeybeepf`에 이벤트가 나옵니다(여기서는 줄였습니다).
+
+```
+Error creating: pods "honeybeepf-llm-w2vch" is forbidden: violates PodSecurity "baseline:latest": … host namespaces (hostPID=true), hostPath volumes (volumes "tracefs", "debugfs", "host-cgroup")
+```
+
+네임스페이스를 `privileged` 수준으로 바꾸세요. 그러면 다시 설치하지 않아도 파드가 시작됩니다.
+
+```bash
+kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged --overwrite
+```
 
 ## `LLM SUCCESS` 줄이 나오지 않음 { #no-llm-success-lines }
 

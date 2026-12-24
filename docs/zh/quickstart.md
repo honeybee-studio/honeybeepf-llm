@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
+<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
 
 # 快速开始 { #quickstart }
 
@@ -12,6 +12,8 @@
 - 一个 Kubernetes 集群，节点运行 Linux 5.10 或更高版本，或 RHEL 8.10、9.6、9.7 内核。
 - `kubectl` 和 Helm 3。
 - 通过 HTTPS 调用 LLM 服务商的 Pod，调用方可以是 Python、Node.js、Go、curl 或任何使用 OpenSSL 的程序。还没有 LLM 流量？请改为运行[演示](demo.md)。
+- 不支持 GKE Autopilot 和 EKS Fargate：Autopilot 会阻止 agent 所需的主机访问，Fargate 不运行 DaemonSet。
+- 如果集群强制执行 Pod Security，agent 所在的命名空间需要 `privileged` 级别。创建命名空间后为它加上标签：`kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`。
 
 ## 1. 安装 agent { #1-install-the-agent }
 

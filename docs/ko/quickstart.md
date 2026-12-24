@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
+<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
 
 # 빠른 시작 { #quickstart }
 
@@ -12,6 +12,8 @@
 - 노드가 Linux 5.10 이상 또는 RHEL 8.10, 9.6, 9.7 커널을 실행하는 Kubernetes 클러스터.
 - `kubectl`과 Helm 3.
 - Python, Node.js, Go, curl 또는 OpenSSL을 쓰는 다른 프로그램으로 HTTPS를 통해 LLM 프로바이더를 호출하는 파드. 아직 LLM 트래픽이 없다면 대신 [데모](demo.md)를 실행하세요.
+- GKE Autopilot과 EKS Fargate는 지원하지 않습니다. Autopilot은 에이전트에 필요한 호스트 접근을 막고, Fargate는 DaemonSet을 실행하지 않습니다.
+- 클러스터가 Pod Security를 강제하면 에이전트의 네임스페이스에 `privileged` 수준이 필요합니다. 네임스페이스를 만든 뒤 라벨을 붙이세요: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
 
 ## 1. 에이전트 설치 { #1-install-the-agent }
 

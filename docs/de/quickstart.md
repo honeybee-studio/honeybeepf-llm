@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
+<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
 
 # Schnellstart { #quickstart }
 
@@ -12,6 +12,8 @@ In wenigen Minuten sehen Sie die LLM-Aufrufe aller Pods in Ihrem Cluster. Dabei 
 - Ein Kubernetes-Cluster, dessen Nodes mit Linux 5.10 oder neuer oder mit einem RHEL-Kernel 8.10, 9.6 oder 9.7 laufen.
 - `kubectl` und Helm 3.
 - Pods, die einen LLM-Anbieter über HTTPS aus Python, Node.js, Go, curl oder einem anderen Programm, das OpenSSL nutzt, aufrufen. Noch kein LLM-Traffic? Dann stattdessen die [Demo](demo.md) ausführen.
+- GKE Autopilot und EKS Fargate werden nicht unterstützt: Autopilot blockiert den Host-Zugriff, den der Agent braucht, und Fargate führt keine DaemonSets aus.
+- Wenn Ihr Cluster Pod Security erzwingt, braucht der Namespace des Agenten die Stufe `privileged`. Versehen Sie ihn nach dem Anlegen mit dem Label: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
 
 ## 1. Agent installieren { #1-install-the-agent }
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob eb1e80d50ce5 -->
+<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
 
 # 설치 { #install }
 
@@ -10,6 +10,8 @@
 ## 에이전트, Collector, Prometheus { #agent-collector-and-prometheus }
 
 노드가 Linux 5.10+ 또는 RHEL 8.10 / 9.6 / 9.7 커널을 실행하는 Kubernetes 클러스터, `kubectl`, Helm 3이 필요합니다. 아래 단계는 최신 릴리스인 v0.7.0을 함께 제공되는 Prometheus, OpenTelemetry Collector와 같이 설치합니다. 릴리스마다 차트 세 개를 그 릴리스의 버전으로 `oci://ghcr.io/honeybee-studio/charts`에 게시하므로, 세 차트 모두에 같은 `--version`을 지정하세요.
+
+GKE Autopilot과 EKS Fargate는 지원하지 않습니다. Autopilot은 에이전트에 필요한 호스트 접근을 막고, Fargate는 DaemonSet을 실행하지 않습니다. 클러스터가 Pod Security를 강제하면 에이전트의 네임스페이스에 `privileged` 수준이 필요합니다. 네임스페이스를 만든 뒤 라벨을 붙이세요: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
 
 ```bash
 kubectl create namespace honeybeepf

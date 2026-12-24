@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob eb1e80d50ce5 -->
+<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
 
 # Instalación { #install }
 
@@ -10,6 +10,8 @@ El [Inicio rápido](quickstart.md) instala solo el agente y lee las llamadas de 
 ## Agente, Collector y Prometheus { #agent-collector-and-prometheus }
 
 Requiere un clúster de Kubernetes cuyos nodos ejecuten un kernel Linux 5.10+ o RHEL 8.10 / 9.6 / 9.7, `kubectl` y Helm 3. Estos pasos instalan la última versión, v0.7.0, con un Prometheus y un OpenTelemetry Collector incluidos. Cada versión publica los tres charts en `oci://ghcr.io/honeybee-studio/charts` con su propio número de versión, así que use el mismo `--version` en todos.
+
+GKE Autopilot y EKS Fargate no son compatibles: Autopilot bloquea el acceso al host que el agente necesita y Fargate no ejecuta DaemonSets. Si su clúster aplica Pod Security, el espacio de nombres del agente necesita el nivel `privileged`. Etiquételo después de crearlo: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
 
 ```bash
 kubectl create namespace honeybeepf
