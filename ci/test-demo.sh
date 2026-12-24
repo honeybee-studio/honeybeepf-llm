@@ -17,6 +17,7 @@ if [ "$1 $2 ${3:-}" = "get namespace -l" ]; then
 fi
 in=; case "$*" in *"-f -"*) in=$(cat) ;; esac
 [ "$1" = get ] || echo "kubectl $* $in" >>"$STATE/calls"
+case "$*" in *"rollout status ${FAIL_WAIT:-none} "*) exit 1 ;; esac
 SH
 cat >"$tmp/helm" <<'SH'
 #!/usr/bin/env bash
@@ -46,8 +47,14 @@ check "up must name the release" grep -q 'release honeybeepf-llm in namespace pr
 run up 'other\n' ''
 check "up on a free cluster must work" [ "$rc" = 0 ]
 check "up must label its five namespaces" [ "$(grep -c 'honeybeepf-llm-demo: "true"' "$tmp/calls")" = 5 ]
-check "up must install Prometheus without a volume" grep -q 'prometheus.server.persistentVolume.enabled=false' "$tmp/calls"
-check "up must wait for Prometheus" grep -q 'rollout status deploy/honeybeepf-llm-prometheus-server' "$tmp/calls"
+check "up must install Prometheus without a volume" \
+  grep -q 'install honeybeepf-llm-prometheus .*prometheus.server.persistentVolume.enabled=false' "$tmp/calls"
+
+export FAIL_WAIT=deploy/honeybeepf-llm-prometheus-server
+run up 'other\n' ''
+unset FAIL_WAIT
+check "up must fail when Prometheus is not ready" [ "$rc" = 1 ]
+check "up must say that Prometheus is not ready" grep -q 'Prometheus is not ready' "$tmp/out"
 
 run up 'llm-demo demo\nhoneybeepf demo\nteam-a demo\nteam-b demo\nteam-c demo\n' 'honeybeepf-llm honeybeepf\n'
 check "up must run again over its own install" [ "$rc" = 0 ]

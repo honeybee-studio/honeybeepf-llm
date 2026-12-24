@@ -132,7 +132,8 @@ agent() {
     --set builtinProbes.llm.enabled=true \
     --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 >/dev/null
   kubectl -n "$NS" rollout status ds/honeybeepf-llm --timeout=300s >/dev/null
-  kubectl -n "$NS" rollout status deploy/honeybeepf-llm-prometheus-server --timeout=300s >/dev/null
+  kubectl -n "$NS" rollout status deploy/honeybeepf-llm-prometheus-server --timeout=300s >/dev/null ||
+    { echo "demo: Prometheus is not ready, see: kubectl -n $NS get pods" >&2; exit 1; }
 }
 
 grafana() {
