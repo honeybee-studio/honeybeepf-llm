@@ -11,7 +11,7 @@ use serde::de::Error as _;
 
 use crate::types::{ModalityTokens, UsageInfo};
 use model_name::{from_bedrock, from_fine_tune, without_date};
-use table::{Modalities, ModalityRate, Rates, RawTable};
+use table::{Modalities, ModalityRate, NEUTRAL_GEOS, Rates, RawTable};
 
 struct ModelPrices {
     provider: String,
@@ -289,8 +289,8 @@ impl PriceTable {
             _ => rates,
         };
         let factor = model.price_multiplier
-            * multiplier(&model.speed, usage.speed.as_deref(), "standard")?
-            * multiplier(&model.geo, usage.inference_geo.as_deref(), "global")?;
+            * multiplier(&model.speed, usage.speed.as_deref(), &["standard"])?
+            * multiplier(&model.geo, usage.inference_geo.as_deref(), NEUTRAL_GEOS)?;
         Ok((rates, factor))
     }
 }
@@ -360,10 +360,14 @@ fn fnv1a(s: &str) -> u32 {
     })
 }
 
-fn multiplier(map: &HashMap<String, f64>, v: Option<&str>, neutral: &str) -> Result<f64, Unpriced> {
+fn multiplier(
+    map: &HashMap<String, f64>,
+    v: Option<&str>,
+    neutral: &[&str],
+) -> Result<f64, Unpriced> {
     match v {
         None => Ok(1.0),
-        Some(v) if v == neutral => Ok(1.0),
+        Some(v) if neutral.contains(&v) => Ok(1.0),
         Some(v) => map.get(v).copied().ok_or(Unpriced::UnsupportedModifier),
     }
 }
