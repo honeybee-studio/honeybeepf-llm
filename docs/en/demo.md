@@ -7,8 +7,8 @@ The demo runs honeybeepf-llm against a mock LLM provider inside your cluster, so
 | Namespace | What |
 |---|---|
 | `llm-demo` | a mock provider that answers OpenAI, Anthropic and Gemini calls over TLS with fixed usage, and Grafana with the LLM Cost Observability dashboard |
-| `honeybeepf` | the agent, a Prometheus and an OpenTelemetry Collector |
-| `team-a`, `team-b`, `team-c` | LLM clients: Python with the OpenAI and Anthropic SDKs (cache hits and a server-side fallback included) and the official Node.js image with Gemini |
+| `honeybeepf` | the agent, a Prometheus without a volume (its data is lost when the pod restarts) and an OpenTelemetry Collector |
+| `team-a`, `team-b`, `team-c` | LLM clients that use only the standard library: Python calling the OpenAI and Anthropic APIs (cache hits and a server-side fallback included) and the official Node.js image calling Gemini |
 
 The clients resolve `api.openai.com`, `api.anthropic.com` and `generativelanguage.googleapis.com` to the mock and trust a CA the script creates for the demo, so TLS is verified and nothing leaves the cluster. The model names are real and priced; the token counts are fixed demo values.
 

@@ -3,7 +3,7 @@
 Four questions decide whether a call is recorded: which **provider** it goes to, which **runtime** makes it, which **protocol** carries it and which **kernel** the node runs.
 
 !!! info "What ✅ means"
-    The agent recorded exactly the expected token counts on Linux 7.0, against a local TLS mock of the provider's API called by curl and by the official Python and Node.js SDKs, with recorded real responses replayed as well; the [accuracy check](accuracy.md) replays those recorded responses in CI on every kernel. A blank cell was not checked.
+    The agent recorded exactly the expected token counts on Linux 7.0, against a local TLS mock of the provider's API called by curl and by the official Python and Node.js SDKs, with recorded real responses replayed as well; the [accuracy check](accuracy.md) replays those recorded responses in CI on every x86-64 kernel [below](#kernels). A blank cell was not checked.
 
 ## Providers
 
@@ -81,7 +81,7 @@ Also checked in pods on k3s: `python:3.12-slim`, `python:3.13-alpine`, `node:24-
 | Node.js from distro packages | shared `libssl` | ✅ |
 | curl and other programs linked to `libssl` | shared `libssl` | ✅ |
 | .NET, Ruby, PHP (curl), Rust with native-tls | shared `libssl` | ✅ |
-| Go 1.20+, stripped or not, amd64 and arm64 | `crypto/tls` inside the executable | ✅ |
+| Go 1.20+, stripped or not, amd64 and arm64 (on arm64 only the parsing of the executable is tested) | `crypto/tls` inside the executable | ✅ |
 | Programs linked to GnuTLS | shared `libgnutls` | ✅ |
 | Java on Netty with netty-tcnative (Azure SDK, gRPC-Java) | BoringSSL in netty-tcnative, in its symbol table | ✅ |
 | Go before 1.20, `crypto/tls` forks (uTLS), rustls, Java (JSSE), NSS | not probed | ❌ |
@@ -107,7 +107,7 @@ To list the workloads in your cluster that are not seen, see [Find the workloads
 
 ## Kernels
 
-CI loads and attaches the probes and checks exact token counts on each of these, against a local mock:
+CI loads and attaches the probes and checks the exact token counts of four calls on each of these, against a local mock:
 
 | Architecture | Kernels |
 |---|---|

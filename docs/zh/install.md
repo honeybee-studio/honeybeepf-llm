@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
+<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
 
 # 安装 { #install }
 
@@ -11,6 +11,8 @@
 
 需要一个节点运行 Linux 5.10+ 或 RHEL 8.10 / 9.6 / 9.7 内核的 Kubernetes 集群、`kubectl` 和 Helm 3。以下步骤安装最新版本 v0.7.0，并附带 Prometheus 和 OpenTelemetry Collector。每次发布都会把这三个 chart 以该发布的版本号发布到 `oci://ghcr.io/honeybee-studio/charts`，因此请为它们指定相同的 `--version`。
 
+不支持 GKE Autopilot 和 EKS Fargate：Autopilot 会阻止 agent 所需的主机访问，Fargate 不运行 DaemonSet。如果集群强制执行 Pod Security，agent 所在的命名空间需要 `privileged` 级别。创建命名空间后为它加上标签：`kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`。
+
 ```bash
 kubectl create namespace honeybeepf
 helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
@@ -22,6 +24,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 实时查看 LLM 调用：
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 

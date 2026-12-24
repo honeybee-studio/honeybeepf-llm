@@ -4,7 +4,19 @@
 
 **It exits with `Operation not permitted` while creating a map.** The node's kernel needs a capability the pod does not have. `NET_ADMIN` is needed before Linux 6.9 and `SYS_RESOURCE` before 5.11; if you trimmed the capability list in your values, add them back. See [Permissions and resources](install.md#permissions-and-resources).
 
-**The pod is pending or not scheduled on some nodes.** The DaemonSet runs on Linux nodes only (`nodeSelector: kubernetes.io/os: linux`) and has no tolerations by default. To run on tainted nodes, set `tolerations` in the values.
+**The pod is pending or not scheduled on some nodes.** The DaemonSet runs on Linux nodes only (`nodeSelector: kubernetes.io/os: linux`) and has no tolerations by default. To run on tainted nodes, set `tolerations` in the values. If no node qualifies, `kubectl get ds -n honeybeepf` shows `DESIRED 0`, and `kubectl rollout status` still reports success.
+
+**`kubectl rollout status` keeps waiting, and `kubectl get ds -n honeybeepf` shows `CURRENT 0` with `DESIRED` 1 or more.** Most often the namespace enforces a Pod Security level that refuses the agent. `kubectl describe ds honeybeepf-llm -n honeybeepf` shows the event (shortened here):
+
+```
+Error creating: pods "honeybeepf-llm-w2vch" is forbidden: violates PodSecurity "baseline:latest": … host namespaces (hostPID=true), hostPath volumes (volumes "tracefs", "debugfs", "host-cgroup")
+```
+
+Give the namespace the `privileged` level; the pods then start without a reinstall:
+
+```bash
+kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged --overwrite
+```
 
 ## No `LLM SUCCESS` lines
 
