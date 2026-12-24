@@ -25,8 +25,11 @@ const SSE_END_MARKERS: [&str; 8] = [
 /// chunks carry `"usage":null` until the last one; a `message` names the model even then. `\u00` may spell any of them.
 fn may_be_used(data: &str) -> bool {
     let marks = ["\"failed\"", "\"fallback\"", "\\u00"];
-    let mut usage = data.split("\"usage").skip(1);
-    usage.any(|rest| !rest.starts_with("\":null") || data.contains("\"message\""))
+    let mut usage = data.split("\"usage").skip(1).peekable();
+    let has_usage = usage.peek().is_some();
+    // Outside `any`: this search covers the whole event, so it runs once, not once per `usage`.
+    usage.any(|rest| !rest.starts_with("\":null"))
+        || has_usage && data.contains("\"message\"")
         || marks.iter().any(|m| data.contains(m))
 }
 
