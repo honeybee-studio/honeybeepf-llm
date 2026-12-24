@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 160488591c9b -->
+<!-- translated from docs/en/providers.md, git blob 2d0f2aaa7023 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -86,7 +86,7 @@ k3s의 파드에서도 `python:3.12-slim`, `python:3.13-alpine`, `node:24-slim`�
 | 배포판 패키지의 Node.js | 공유 `libssl` | ✅ |
 | curl과 그 밖에 `libssl`에 링크된 프로그램 | 공유 `libssl` | ✅ |
 | .NET, Ruby, PHP (curl), native-tls를 쓰는 Rust | 공유 `libssl` | ✅ |
-| Go 1.20+, 스트립 여부 무관, amd64와 arm64 (arm64 실행 파일은 CI에서 파싱만 확인) | 실행 파일 안의 `crypto/tls` | ✅ |
+| Go 1.20+, 스트립 여부 무관, amd64와 arm64 (arm64에서는 실행 파일 파싱만 테스트) | 실행 파일 안의 `crypto/tls` | ✅ |
 | GnuTLS에 링크된 프로그램 | 공유 `libgnutls` | ✅ |
 | netty-tcnative를 쓰는 Netty 기반 Java (Azure SDK, gRPC-Java) | netty-tcnative 안의 BoringSSL, 심볼 테이블에 있음 | ✅ |
 | 1.20 이전 Go, `crypto/tls` 포크(uTLS), rustls, Java (JSSE), NSS | 프로브 없음 | ❌ |

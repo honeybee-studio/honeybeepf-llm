@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob 38319c60b910 -->
+<!-- translated from docs/en/troubleshooting.md, git blob d6d3c40b790e -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -11,7 +11,7 @@
 
 **파드가 pending 상태이거나 일부 노드에 스케줄되지 않습니다.** DaemonSet은 Linux 노드에서만 실행되며(`nodeSelector: kubernetes.io/os: linux`), 기본으로는 toleration이 없습니다. taint가 있는 노드에서 실행하려면 values에 `tolerations`를 설정하세요. 조건에 맞는 노드가 하나도 없으면 `kubectl get ds -n honeybeepf`에 `DESIRED 0`이 나오며, 이때도 `kubectl rollout status`는 성공했다고 출력합니다.
 
-**`kubectl get ds -n honeybeepf`에 `DESIRED`는 1 이상인데 `CURRENT 0`이 나옵니다.** 네임스페이스가 에이전트를 거부하는 Pod Security 수준을 강제하는 경우입니다. `kubectl describe ds honeybeepf-llm -n honeybeepf`에 이벤트가 나옵니다(여기서는 줄였습니다).
+**`kubectl rollout status`가 계속 기다리고, `kubectl get ds -n honeybeepf`에 `DESIRED`는 1 이상인데 `CURRENT 0`이 나옵니다.** 대부분 네임스페이스가 에이전트를 거부하는 Pod Security 수준을 강제하는 경우입니다. `kubectl describe ds honeybeepf-llm -n honeybeepf`에 이벤트가 나옵니다(여기서는 줄였습니다).
 
 ```
 Error creating: pods "honeybeepf-llm-w2vch" is forbidden: violates PodSecurity "baseline:latest": … host namespaces (hostPID=true), hostPath volumes (volumes "tracefs", "debugfs", "host-cgroup")

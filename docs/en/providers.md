@@ -81,7 +81,7 @@ Also checked in pods on k3s: `python:3.12-slim`, `python:3.13-alpine`, `node:24-
 | Node.js from distro packages | shared `libssl` | ✅ |
 | curl and other programs linked to `libssl` | shared `libssl` | ✅ |
 | .NET, Ruby, PHP (curl), Rust with native-tls | shared `libssl` | ✅ |
-| Go 1.20+, stripped or not, amd64 and arm64 (CI checks only the parsing of arm64 executables) | `crypto/tls` inside the executable | ✅ |
+| Go 1.20+, stripped or not, amd64 and arm64 (on arm64 only the parsing of the executable is tested) | `crypto/tls` inside the executable | ✅ |
 | Programs linked to GnuTLS | shared `libgnutls` | ✅ |
 | Java on Netty with netty-tcnative (Azure SDK, gRPC-Java) | BoringSSL in netty-tcnative, in its symbol table | ✅ |
 | Go before 1.20, `crypto/tls` forks (uTLS), rustls, Java (JSSE), NSS | not probed | ❌ |

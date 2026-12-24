@@ -37,7 +37,7 @@ Cada llamada al LLM ocupa una línea, con el modelo, los recuentos de tokens y e
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` sigue un único Pod del agente. En un clúster con varios nodos, las llamadas de cada nodo están en el Pod del agente de ese nodo: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` los sigue a todos, hasta 50 nodos.
+`ds/honeybeepf-llm` sigue un único Pod del agente. En un clúster con varios nodos, las llamadas de cada nodo están en el Pod del agente de ese nodo: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` los sigue a todos, en un máximo de 50 nodos.
 
 ¿No aparece ninguna línea? Consulte [Solución de problemas](troubleshooting.md).
 

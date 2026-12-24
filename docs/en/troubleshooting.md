@@ -6,7 +6,7 @@
 
 **The pod is pending or not scheduled on some nodes.** The DaemonSet runs on Linux nodes only (`nodeSelector: kubernetes.io/os: linux`) and has no tolerations by default. To run on tainted nodes, set `tolerations` in the values. If no node qualifies, `kubectl get ds -n honeybeepf` shows `DESIRED 0`, and `kubectl rollout status` still reports success.
 
-**`kubectl get ds -n honeybeepf` shows `CURRENT 0` with `DESIRED` 1 or more.** The namespace enforces a Pod Security level that refuses the agent. `kubectl describe ds honeybeepf-llm -n honeybeepf` shows the event (shortened here):
+**`kubectl rollout status` keeps waiting, and `kubectl get ds -n honeybeepf` shows `CURRENT 0` with `DESIRED` 1 or more.** Most often the namespace enforces a Pod Security level that refuses the agent. `kubectl describe ds honeybeepf-llm -n honeybeepf` shows the event (shortened here):
 
 ```
 Error creating: pods "honeybeepf-llm-w2vch" is forbidden: violates PodSecurity "baseline:latest": … host namespaces (hostPID=true), hostPath volumes (volumes "tracefs", "debugfs", "host-cgroup")

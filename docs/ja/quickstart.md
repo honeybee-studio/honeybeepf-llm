@@ -13,7 +13,7 @@
 - `kubectl` と Helm 3。
 - Python、Node.js、Go、curl など、OpenSSL を使うプログラムから HTTPS で LLM プロバイダーを呼び出す Pod。LLM のトラフィックがまだない場合は、代わりに[デモ](demo.md)を実行してください。
 - GKE Autopilot と EKS Fargate はサポートしていません。Autopilot はエージェントに必要なホストへのアクセスをブロックし、Fargate は DaemonSet を実行しません。
-- クラスターが Pod Security を強制している場合、エージェントの名前空間には `privileged` レベルが必要です。名前空間を作成したら、ラベルを付けてください: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`。
+- クラスターが Pod Security を強制している場合、エージェントの Namespace には `privileged` レベルが必要です。Namespace を作成したら、ラベルを付けてください: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`。
 
 ## 1. エージェントをインストールする { #1-install-the-agent }
 
