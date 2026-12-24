@@ -122,7 +122,9 @@ agent() {
   helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts >/dev/null
   helm dependency build "$repo/charts/honeybeepf-llm-prometheus" >/dev/null
   helm dependency build "$repo/charts/honeybeepf-llm-otel-collector" >/dev/null
-  helm upgrade --install honeybeepf-llm-prometheus "$repo/charts/honeybeepf-llm-prometheus" -n "$NS" >/dev/null
+  # No volume: a cluster without a default StorageClass would leave Prometheus pending.
+  helm upgrade --install honeybeepf-llm-prometheus "$repo/charts/honeybeepf-llm-prometheus" -n "$NS" \
+    --set prometheus.server.persistentVolume.enabled=false >/dev/null
   helm upgrade --install honeybeepf-llm-otel-collector "$repo/charts/honeybeepf-llm-otel-collector" -n "$NS" >/dev/null
   local chart=(oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version "$version")
   [ "${HB_DEMO_CHART:-release}" = local ] && chart=("$repo/charts/honeybeepf-llm" --set image.tag=latest)
@@ -130,6 +132,7 @@ agent() {
     --set builtinProbes.llm.enabled=true \
     --set output.otlp.endpoint=honeybeepf-llm-otel-collector-opentelemetry-collector:4317 >/dev/null
   kubectl -n "$NS" rollout status ds/honeybeepf-llm --timeout=300s >/dev/null
+  kubectl -n "$NS" rollout status deploy/honeybeepf-llm-prometheus-server --timeout=300s >/dev/null
 }
 
 grafana() {

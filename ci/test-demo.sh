@@ -46,6 +46,8 @@ check "up must name the release" grep -q 'release honeybeepf-llm in namespace pr
 run up 'other\n' ''
 check "up on a free cluster must work" [ "$rc" = 0 ]
 check "up must label its five namespaces" [ "$(grep -c 'honeybeepf-llm-demo: "true"' "$tmp/calls")" = 5 ]
+check "up must install Prometheus without a volume" grep -q 'prometheus.server.persistentVolume.enabled=false' "$tmp/calls"
+check "up must wait for Prometheus" grep -q 'rollout status deploy/honeybeepf-llm-prometheus-server' "$tmp/calls"
 
 run up 'llm-demo demo\nhoneybeepf demo\nteam-a demo\nteam-b demo\nteam-c demo\n' 'honeybeepf-llm honeybeepf\n'
 check "up must run again over its own install" [ "$rc" = 0 ]
