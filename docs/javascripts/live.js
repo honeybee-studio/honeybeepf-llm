@@ -3,8 +3,8 @@
 (function () {
   const WORKLOADS = [
     { team: "team-a", name: "team-a/chat-api", weight: 4, models: [["gpt-5.4-mini", 0.0009]] },
-    { team: "team-b", name: "team-b/support-bot", weight: 3, models: [["claude-sonnet-4-5", 0.006], ["claude-opus-5-5", 0.02]] },
-    { team: "team-c", name: "team-c/summarizer", weight: 2, models: [["gemini-2.5-flash", 0.0004]] },
+    { team: "team-b", name: "team-b/support-bot", weight: 3, models: [["claude-sonnet-4-6", 0.006], ["claude-opus-5-5", 0.02]] },
+    { team: "team-c", name: "team-c/summarizer", weight: 2, models: [["gemini-3.5-flash-lite", 0.0004]] },
   ];
   const TOTAL_WEIGHT = WORKLOADS.reduce((sum, w) => sum + w.weight, 0);
   const SHOWN = 4;

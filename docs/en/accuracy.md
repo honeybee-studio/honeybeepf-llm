@@ -1,6 +1,6 @@
 # Accuracy check (recorded responses)
 
-Every change to the agent is checked against **recorded provider responses**: 108 responses that OpenAI, Anthropic, Azure OpenAI, AWS Bedrock, Google Vertex AI and Gemini, Mistral, Groq, DeepSeek and Cohere sent to real API calls, replayed by a local mock server. The agent has to record exactly the usage the provider reported in each response, once. The check is in the repository (`tests/accuracy`), runs in CI on every kernel the agent supports, and you can run it yourself.
+Every change to the agent is checked against **recorded provider responses**: 108 responses that OpenAI, Anthropic, Azure OpenAI, AWS Bedrock, Google Vertex AI and Gemini, Mistral, Groq, DeepSeek and Cohere sent to real API calls, replayed by a local mock server. The agent has to record exactly the usage the provider reported in each response, once. The check is in the repository (`tests/accuracy`), runs in CI on every x86-64 kernel of the kernel matrix, and you can run it yourself.
 
 The provider is a mock here; everything on the client side is real: the agent binary, its eBPF probes, `curl`, the system TLS library and the provider's host name.
 
@@ -41,7 +41,7 @@ Linux 7.0, every case over HTTP/1.1 and over HTTP/2:
 | Vertex AI | JSON | 8 / 8 | 8 / 8 | |
 | **All** | | **97 / 97** | **97 / 97** | **11** |
 
-CI runs the same check on every kernel in the [kernel matrix](https://github.com/honeybee-studio/honeybeepf-llm/actions/workflows/kernel-matrix.yml) (5.10 to 7.2, RHEL 8.10, 9.6 and 9.7) and shows this table in each job's summary. A case that stops matching fails the build.
+CI runs the same check on every x86-64 kernel in the [kernel matrix](https://github.com/honeybee-studio/honeybeepf-llm/actions/workflows/kernel-matrix.yml) (5.10 to 7.2, RHEL 8.10, 9.6 and 9.7) and shows this table in each job's summary. A case that stops matching fails the build. On arm64 (5.15 and 6.1) CI checks the exact token counts of four calls instead: three to OpenAI and one to Anthropic.
 
 **Known gaps** are listed, not hidden: the build also fails when one starts to pass, so the list stays true.
 

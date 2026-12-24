@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -77,6 +77,8 @@ El dashboard de costos incluido hace esto en sus totales y en sus paneles por mo
 | `honeybeepf_llm_unpriced_tokens_total` | tokens de las llamadas a las que no se pudo asignar precio | `reason`, `price_table_version` |
 
 Las tres llevan las etiquetas por llamada (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), pero no `transport` ni `operation`. Los contadores en USD no llevan unidad, así que el exportador no añade ninguna al nombre.
+
+Una serie nueva empieza en 0 para que `increase()` cuente también su primera llamada. El costo de esa llamada aparece unos 3 minutos después; consulte [Una serie nueva empieza en 0](metrics.md#a-new-series-starts-at-0).
 
 ### `cost_type`: cómo se desglosa el costo { #cost_type-how-the-cost-is-split }
 

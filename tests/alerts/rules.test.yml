@@ -84,7 +84,10 @@ tests:
       - series: 'honeybeepf_llm_unpriced_tokens_total{target_namespace="team-j",reason="unknown_model",model="new-model"}'
         values: '0+100x90'
       - series: 'honeybeepf_llm_usage_over_cap_total{target_namespace="team-l",model="gpt-5.6"}'
-        values: '0x30 1x60'
+        values: '_x30 0 1x60'
+      # Why the agent exports a new series at 0 first: a count already in the first sample is not an increase.
+      - series: 'honeybeepf_llm_usage_over_cap_total{target_namespace="team-n",model="gpt-5.6"}'
+        values: '_x31 1x60'
       # A count from before the last hour no longer fires.
       - series: 'honeybeepf_llm_usage_over_cap_total{target_namespace="team-m",model="gpt-5.6"}'
         values: '1x90'

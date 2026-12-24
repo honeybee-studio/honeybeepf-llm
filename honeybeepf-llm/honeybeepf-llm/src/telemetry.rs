@@ -20,7 +20,7 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tonic::transport::{Certificate, ClientTlsConfig};
 
 #[cfg(feature = "k8s")]
@@ -35,6 +35,12 @@ use prices::{PriceFile, PriceInputs, inline_prices, load_prices_over, start_pric
 
 /// Metric export interval in seconds
 const METRIC_EXPORT_INTERVAL_SECS: u64 = 30;
+/// Prometheus scrape interval in seconds: the bundled one's, and Prometheus's default.
+const SCRAPE_INTERVAL_SECS: u64 = 60;
+/// Longest hold of a new series at 0. Under `rotate::ACTIVE_WINDOW_SECS`, so a held series is always carried over.
+const MAX_FIRST_VALUE_HOLD: Duration = Duration::from_secs(600);
+/// Set by `init_metrics`; unset is no hold.
+static FIRST_VALUE_HOLD: OnceLock<Duration> = OnceLock::new();
 
 /// `honeybeepf_llm_latency_seconds` bucket bounds; the SDK default is millisecond-scale (0, 5, 10, … 10000).
 const LLM_LATENCY_BOUNDARIES_SECS: [f64; 18] = [
@@ -287,21 +293,28 @@ impl HoneyBeeMetrics {
                 )
                 .build(),
             prices,
-            budget: rotate::SeriesBudget::default(),
+            budget: rotate::SeriesBudget::new(FIRST_VALUE_HOLD.get().copied().unwrap_or_default()),
         }
     }
 
-    /// Add a total carried over from the replaced provider to counter `name`; false for a histogram.
-    fn carry(&self, name: &'static str, total: rotate::Total, attrs: &[KeyValue]) -> bool {
+    /// Record `n` on counter `name`. `increase()` never counts a series' first sample, so a new one starts at 0.
+    fn count(&self, name: &'static str, n: impl Into<rotate::Total>, attrs: &[KeyValue]) {
+        self.add(name, self.budget.note(name, attrs, n.into()), attrs);
+    }
+
+    fn add(&self, name: &str, total: rotate::Total, attrs: &[KeyValue]) {
         let counted = match total {
             rotate::Total::U64(n) => self.counter_u64(name).map(|c| c.add(n, attrs)),
             rotate::Total::F64(v) => self.counter_f64(name).map(|c| c.add(v, attrs)),
             rotate::Total::Hist => None,
         };
-        if counted.is_some() {
-            self.budget.note(name, attrs, total);
-        }
-        counted.is_some()
+        debug_assert!(counted.is_some(), "no counter {name}");
+    }
+
+    /// Export the first values whose hold ends by `now`.
+    fn release(&self, now: Instant) {
+        self.budget
+            .release(now, |name, total, attrs| self.add(name, total, attrs));
     }
 
     fn counter_u64(&self, name: &str) -> Option<&Counter<u64>> {
@@ -379,8 +392,7 @@ impl HoneyBeeMetrics {
                 for (cost_type, usd) in parts {
                     if usd > 0.0 {
                         labels.push(KeyValue::new("cost_type", cost_type));
-                        self.budget.note("llm_cost_usd_total", labels, usd.into());
-                        self.llm_cost_usd_total.add(usd, labels);
+                        self.count("llm_cost_usd_total", usd, labels);
                         labels.pop();
                     }
                 }
@@ -394,18 +406,14 @@ impl HoneyBeeMetrics {
                         "cache_price",
                         if exact { "known" } else { "assumed_free" },
                     ));
-                    self.budget
-                        .note("llm_cache_savings_ceiling_usd_total", labels, usd.into());
-                    self.llm_cache_savings_ceiling_usd_total.add(usd, labels);
+                    self.count("llm_cache_savings_ceiling_usd_total", usd, labels);
                     labels.pop();
                 }
             }
             Err(why) => {
                 labels.push(KeyValue::new("reason", why.as_str()));
                 let tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
-                self.budget
-                    .note("llm_unpriced_tokens_total", labels, tokens.into());
-                self.llm_unpriced_tokens_total.add(tokens, labels);
+                self.count("llm_unpriced_tokens_total", tokens, labels);
             }
         }
         labels.truncate(base);
@@ -457,9 +465,7 @@ impl HoneyBeeMetrics {
         let mut call_attrs = attrs.clone();
         call_attrs.push(KeyValue::new("operation", usage.operation.as_str()));
         call_attrs.push(KeyValue::new("transport", transport.as_str()));
-        self.budget
-            .note("llm_requests_total", &call_attrs, 1u64.into());
-        self.llm_requests_total.add(1, &call_attrs);
+        self.count("llm_requests_total", 1u64, &call_attrs);
         self.budget
             .note("llm_latency_seconds", &call_attrs, rotate::Total::Hist);
         self.llm_latency_seconds.record(latency_secs, &call_attrs);
@@ -472,19 +478,13 @@ impl HoneyBeeMetrics {
     /// transport label.
     fn record_tokens(&self, usage: &UsageInfo, transport: Transport, mut attrs: Vec<KeyValue>) {
         if let Some(n) = usage.cache_read_tokens {
-            self.budget
-                .note("llm_cache_read_tokens_total", &attrs, n.into());
-            self.llm_cache_read_tokens_total.add(n, &attrs);
+            self.count("llm_cache_read_tokens_total", n, &attrs);
         }
         if let Some(n) = usage.cache_write_tokens {
-            self.budget
-                .note("llm_cache_write_tokens_total", &attrs, n.into());
-            self.llm_cache_write_tokens_total.add(n, &attrs);
+            self.count("llm_cache_write_tokens_total", n, &attrs);
         }
         if let Some(n) = usage.thoughts_tokens {
-            self.budget
-                .note("llm_reasoning_tokens_total", &attrs, n.into());
-            self.llm_reasoning_tokens_total.add(n, &attrs);
+            self.count("llm_reasoning_tokens_total", n, &attrs);
         }
         // A fallback attempt declined before output in a non-billed category records tokens but no cost.
         if !usage.cost_suppressed {
@@ -532,8 +532,7 @@ impl HoneyBeeMetrics {
     /// Add one `modality` label, record, and restore `attrs`, so the label vector is reused, not cloned.
     fn add_modality(&self, attrs: &mut Vec<KeyValue>, modality: &'static str, n: u64) {
         attrs.push(KeyValue::new("modality", modality));
-        self.budget.note("llm_tokens_total", attrs, n.into());
-        self.llm_tokens_total.add(n, attrs);
+        self.count("llm_tokens_total", n, attrs);
         attrs.pop();
     }
 
@@ -554,14 +553,11 @@ impl HoneyBeeMetrics {
         let usd = growth.list_cost_usd();
         if usd > 0.0 {
             attrs.push(KeyValue::new("cost_type", "agent_session"));
-            self.budget.note("llm_cost_usd_total", &attrs, usd.into());
-            self.llm_cost_usd_total.add(usd, &attrs);
+            self.count("llm_cost_usd_total", usd, &attrs);
         }
         let secs = growth.active_seconds();
         if secs > 0.0 {
-            self.budget
-                .note("llm_agent_session_active_seconds_total", &base, secs.into());
-            self.llm_agent_session_active_seconds_total.add(secs, &base);
+            self.count("llm_agent_session_active_seconds_total", secs, &base);
         }
         for (tool, n) in [
             ("web_search", growth[Total::WebSearches]),
@@ -569,53 +565,36 @@ impl HoneyBeeMetrics {
         ] {
             if n > 0 {
                 base.push(KeyValue::new("tool", tool));
-                self.budget
-                    .note("llm_agent_session_tool_requests_total", &base, n.into());
-                self.llm_agent_session_tool_requests_total.add(n, &base);
+                self.count("llm_agent_session_tool_requests_total", n, &base);
                 base.pop();
             }
         }
     }
 
     fn record_agent_session_baseline(&self, attrs: &[KeyValue]) {
-        self.budget
-            .note("llm_agent_session_baselines_total", attrs, 1u64.into());
-        self.llm_agent_session_baselines_total.add(1, attrs);
+        self.count("llm_agent_session_baselines_total", 1u64, attrs);
     }
 
     fn record_agent_session_dropped(&self, reason: &'static str, mut attrs: Vec<KeyValue>) {
         attrs.push(KeyValue::new("reason", reason));
-        self.budget.note(
-            "llm_agent_session_reports_dropped_total",
-            &attrs,
-            1u64.into(),
-        );
-        self.llm_agent_session_reports_dropped_total.add(1, &attrs);
+        self.count("llm_agent_session_reports_dropped_total", 1u64, &attrs);
     }
 
     fn record_unparsed(&self, reason: &'static str, mut attrs: Vec<KeyValue>) {
         attrs.push(KeyValue::new("reason", reason));
-        self.budget
-            .note("llm_responses_unparsed_total", &attrs, 1u64.into());
-        self.llm_responses_unparsed_total.add(1, &attrs);
+        self.count("llm_responses_unparsed_total", 1u64, &attrs);
     }
 
     fn record_resynced(&self, attrs: Vec<KeyValue>) {
-        self.budget
-            .note("llm_h2_resynced_total", &attrs, 1u64.into());
-        self.llm_h2_resynced_total.add(1, &attrs);
+        self.count("llm_h2_resynced_total", 1u64, &attrs);
     }
 
     fn record_midjoin(&self, attrs: Vec<KeyValue>) {
-        self.budget
-            .note("llm_h2_midjoin_recorded_total", &attrs, 1u64.into());
-        self.llm_h2_midjoin_recorded_total.add(1, &attrs);
+        self.count("llm_h2_midjoin_recorded_total", 1u64, &attrs);
     }
 
     fn record_over_cap(&self, attrs: Vec<KeyValue>) {
-        self.budget
-            .note("llm_usage_over_cap_total", &attrs, 1u64.into());
-        self.llm_usage_over_cap_total.add(1, &attrs);
+        self.count("llm_usage_over_cap_total", 1u64, &attrs);
     }
 }
 
@@ -684,6 +663,11 @@ pub fn init_metrics() -> Result<()> {
         synced.as_deref(),
         custom.as_deref(),
     )));
+    let export = std::env::var("OTEL_METRIC_EXPORT_INTERVAL").ok();
+    let scrape = std::env::var("METRICS_SCRAPE_INTERVAL").ok();
+    let hold = first_value_hold(export.as_deref(), scrape.as_deref());
+    info!("New counter series are exported at 0 for {hold:?}");
+    let _ = FIRST_VALUE_HOLD.set(hold);
     install(provider, prices.clone());
     if (files.synced.is_some() || files.custom.is_some()) && prices.load().is_some() {
         start_price_reload(prices.clone(), files);
@@ -848,17 +832,29 @@ fn provider_config_labels(
 
 /// Time between metric exports: `OTEL_METRIC_EXPORT_INTERVAL` in milliseconds, else METRIC_EXPORT_INTERVAL_SECS.
 fn export_interval(value: Option<&str>) -> Duration {
-    let default = Duration::from_secs(METRIC_EXPORT_INTERVAL_SECS);
+    interval(
+        "OTEL_METRIC_EXPORT_INTERVAL",
+        value,
+        METRIC_EXPORT_INTERVAL_SECS,
+    )
+}
+
+/// A scrape plus an export interval, so that a scrape always falls between a series' first 0 and its first value.
+fn first_value_hold(export: Option<&str>, scrape: Option<&str>) -> Duration {
+    let scrape = interval("METRICS_SCRAPE_INTERVAL", scrape, SCRAPE_INTERVAL_SECS);
+    (scrape + export_interval(export)).min(MAX_FIRST_VALUE_HOLD)
+}
+
+/// `value` in milliseconds, else `default_secs`.
+fn interval(name: &str, value: Option<&str>, default_secs: u64) -> Duration {
+    let default = Duration::from_secs(default_secs);
     let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
         return default;
     };
     match value.parse::<u64>() {
         Ok(ms) if ms > 0 => Duration::from_millis(ms),
         _ => {
-            warn!(
-                "OTEL_METRIC_EXPORT_INTERVAL={value:?} is not a number of milliseconds; exporting every {}s",
-                default.as_secs()
-            );
+            warn!("{name}={value:?} is not a number of milliseconds; using {default_secs}s");
             default
         }
     }
@@ -1097,6 +1093,11 @@ fn push_pod_attrs(attrs: &mut Vec<KeyValue>, pod_info: Option<&std::sync::Arc<Po
 /// Flushes pending metrics and shuts down the MeterProvider
 pub fn shutdown_metrics() {
     info!("Shutting down OpenTelemetry metrics...");
+    rotate::finish_drain();
+    if let Some(m) = metrics() {
+        m.budget.close();
+        m.release(Instant::now() + MAX_FIRST_VALUE_HOLD);
+    }
     if let Some(provider) = METER_PROVIDER.lock().ok().and_then(|mut p| p.take()) {
         if let Err(e) = provider.shutdown() {
             log::warn!("Failed to shutdown MeterProvider: {e}");

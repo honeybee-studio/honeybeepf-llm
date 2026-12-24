@@ -6,6 +6,8 @@ The [Quickstart](quickstart.md) installs the agent alone and reads calls from it
 
 Requires a Kubernetes cluster whose nodes run a Linux 5.10+ or RHEL 8.10 / 9.6 / 9.7 kernel, `kubectl` and Helm 3. These steps install the latest release, v0.7.0, with a bundled Prometheus and OpenTelemetry Collector. Each release publishes the three charts to `oci://ghcr.io/honeybee-studio/charts` at its own version, so give all of them the same `--version`.
 
+GKE Autopilot and EKS Fargate are not supported: Autopilot blocks the host access the agent needs, and Fargate does not run DaemonSets. If your cluster enforces Pod Security, the agent's namespace needs the `privileged` level. Label it after creating it: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
+
 ```bash
 kubectl create namespace honeybeepf
 helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
@@ -17,6 +19,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 Watch LLM calls as they happen:
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -32,7 +35,7 @@ It loads the [alert rules](alerts.md) from the agent chart's ConfigMap `honeybee
 
 ### See the cost per namespace
 
-A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour. Forward its port and leave this running:
+About 3 minutes after the first calls (each new series [starts at 0](metrics.md#a-new-series-starts-at-0) for 90 seconds, the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour. Forward its port and leave this running:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

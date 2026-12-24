@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
+<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
 
 # Installation { #install }
 
@@ -11,6 +11,8 @@ Der [Schnellstart](quickstart.md) installiert nur den Agenten und liest die Aufr
 
 Erfordert einen Kubernetes-Cluster, auf dessen Nodes ein Linux-Kernel 5.10+ oder ein RHEL-Kernel 8.10 / 9.6 / 9.7 läuft, sowie `kubectl` und Helm 3. Diese Schritte installieren das neueste Release, v0.7.0, mit einem mitgelieferten Prometheus und OpenTelemetry Collector. Jedes Release veröffentlicht die drei Charts unter seiner eigenen Version in `oci://ghcr.io/honeybee-studio/charts`; geben Sie daher bei allen dieselbe `--version` an.
 
+GKE Autopilot und EKS Fargate werden nicht unterstützt: Autopilot blockiert den Host-Zugriff, den der Agent braucht, und Fargate führt keine DaemonSets aus. Wenn Ihr Cluster Pod Security erzwingt, braucht der Namespace des Agenten die Stufe `privileged`. Versehen Sie ihn nach dem Anlegen mit dem Label: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
+
 ```bash
 kubectl create namespace honeybeepf
 helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
@@ -22,6 +24,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 LLM-Aufrufe live verfolgen:
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -37,7 +40,7 @@ Es lädt die [Alert-Regeln](alerts.md) aus der ConfigMap `honeybeepf-llm-alert-r
 
 ### Kosten pro Namespace ansehen { #see-the-cost-per-namespace }
 
-Einige Minuten nach den ersten Aufrufen (der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde. Leiten Sie seinen Port weiter und lassen Sie diesen Befehl laufen:
+Etwa 3 Minuten nach den ersten Aufrufen (jede neue Zeitreihe [beginnt 90 Sekunden lang bei 0](metrics.md#a-new-series-starts-at-0), der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde. Leiten Sie seinen Port weiter und lassen Sie diesen Befehl laufen:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

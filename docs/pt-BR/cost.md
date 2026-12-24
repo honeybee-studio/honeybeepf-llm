@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # Custos e preços { #cost-and-prices }
 
@@ -77,6 +77,8 @@ O dashboard de custos incluído faz isso nos totais e nos painéis por modelo, p
 | `honeybeepf_llm_unpriced_tokens_total` | tokens de chamadas que não puderam ser precificadas | `reason`, `price_table_version` |
 
 As três têm os rótulos por chamada (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), mas não `transport` nem `operation`. Os contadores em USD não têm unidade, então o exportador não acrescenta uma ao nome.
+
+Uma série nova começa em 0, para que `increase()` conte também a primeira chamada dela. O custo dessa chamada aparece cerca de 3 minutos depois; veja [Uma série nova começa em 0](metrics.md#a-new-series-starts-at-0).
 
 ### `cost_type`: como o custo é dividido { #cost_type-how-the-cost-is-split }
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -77,6 +77,8 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `honeybeepf_llm_unpriced_tokens_total` | 无法计价的调用的 token | `reason`、`price_table_version` |
 
 这三个指标都带有调用级标签（`model`、`status`、`attempt`、`target_namespace`、`target_pod_name`、`target_workload_kind`、`target_workload_name`），但不带 `transport` 或 `operation`。USD 计数器不带单位，因此导出器不会在名称后附加单位。
+
+新序列从 0 开始，因此 `increase()` 也会计入它的第一次调用。该调用的成本约 3 分钟后显示；参见[新序列从 0 开始](metrics.md#a-new-series-starts-at-0)。
 
 ### `cost_type`：成本如何拆分 { #cost_type-how-the-cost-is-split }
 

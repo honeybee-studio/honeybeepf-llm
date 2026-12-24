@@ -1,4 +1,4 @@
-<!-- translated from docs/en/demo.md, git blob fc28dcf3ceed -->
+<!-- translated from docs/en/demo.md, git blob 810fb6085470 -->
 
 # 데모 실행 { #try-the-demo }
 
@@ -12,8 +12,8 @@
 | 네임스페이스 | 내용 |
 |---|---|
 | `llm-demo` | OpenAI, Anthropic, Gemini 호출에 고정된 usage로 TLS를 통해 응답하는 모의 프로바이더, 그리고 LLM Cost Observability 대시보드가 있는 Grafana |
-| `honeybeepf` | 에이전트, Prometheus, OpenTelemetry Collector |
-| `team-a`, `team-b`, `team-c` | LLM 클라이언트: OpenAI와 Anthropic SDK를 쓰는 Python(캐시 히트와 서버 측 폴백 포함), Gemini를 쓰는 공식 Node.js 이미지 |
+| `honeybeepf` | 에이전트, 볼륨 없는 Prometheus(파드가 재시작되면 데이터가 사라짐), OpenTelemetry Collector |
+| `team-a`, `team-b`, `team-c` | 표준 라이브러리만 쓰는 LLM 클라이언트: OpenAI와 Anthropic API를 호출하는 Python(캐시 히트와 서버 측 폴백 포함), Gemini를 호출하는 공식 Node.js 이미지 |
 
 클라이언트는 `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`을 모의 프로바이더로 해석하고, 스크립트가 데모용으로 만든 CA를 신뢰하므로, TLS는 검증되고 클러스터 밖으로 나가는 것은 없습니다. 모델 이름은 실제 이름이며 가격표에 있습니다. 토큰 수는 고정된 데모 값입니다.
 

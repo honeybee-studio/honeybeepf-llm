@@ -65,8 +65,10 @@ fn test_calls_are_priced_or_counted_as_unpriced() {
         (opus().speed("standard").geo("global"), Ok(0.0802)),
         (opus().speed("fast").geo("us"), Ok(0.17644)),
         (call("claude-sonnet-4-5", 11000, 2000).read(1000).speed("fast"), UNSUPPORTED),
-        // Models before 4.6 reject inference_geo, so the table gives them no geo price.
+        // Models before 4.6 reject inference_geo and report `not_available`, billed at the standard price.
+        (call("claude-sonnet-4-5", 11000, 2000).read(1000).geo("not_available"), Ok(0.0603)),
         (call("claude-sonnet-4-5", 11000, 2000).read(1000).geo("us"), UNSUPPORTED),
+        (call("claude-sonnet-4-5", 11000, 2000).read(1000).geo(""), UNSUPPORTED),
         (opus().geo("eu"), UNSUPPORTED),
         (call("gpt-5", 11000, 2000).read(1000).geo("us"), UNSUPPORTED),
         // Cache counts above the prompt total mean the usage was not normalized; no guessed amount.

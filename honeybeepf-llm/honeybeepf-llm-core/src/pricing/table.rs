@@ -9,6 +9,9 @@ use serde::{Deserialize, Deserializer};
 
 use super::Unpriced;
 
+/// `inference_geo` values with no surcharge; models that take no geo setting report `not_available`.
+pub(super) const NEUTRAL_GEOS: &[&str] = &["global", "not_available"];
+
 /// Prices in USD per million tokens; a call that needs a missing price stays unpriced, except that
 /// cache writes are plain input for a model with no `cache_write`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -238,7 +241,7 @@ impl RawProvider {
                 )
             })
             .or_else(|| speeds.find(|s| *s == "standard"))
-            .or_else(|| geos.find(|g| *g == "global"))
+            .or_else(|| geos.find(|g| NEUTRAL_GEOS.contains(&g.as_str())))
     }
 }
 

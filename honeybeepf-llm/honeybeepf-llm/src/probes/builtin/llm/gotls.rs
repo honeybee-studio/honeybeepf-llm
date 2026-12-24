@@ -174,9 +174,14 @@ impl Elf {
                 let Some((offset, size)) = s.file_range(endian) else {
                     continue;
                 };
+                let addr = s.sh_addr(endian);
+                // Sums of an address or offset within a kept section cannot overflow.
+                if addr.checked_add(size).is_none() || offset.checked_add(size).is_none() {
+                    continue;
+                }
                 sections.push(Section {
                     name: table.section_name(endian, s)?.to_vec(),
-                    addr: s.sh_addr(endian),
+                    addr,
                     offset,
                     size,
                     exec: flags & u64::from(elf::SHF_EXECINSTR) != 0,
@@ -460,13 +465,15 @@ fn find_funcs(elf: &Elf, md: &Moduledata, names: &[&str]) -> Result<Vec<Option<F
         };
         let entry = ftab.u32_at(i * 8)?;
         let next = ftab.u32_at((i + 1) * 8)?;
+        let addr = md.text.checked_add(u64::from(entry));
         found[slot] = Some(Func {
-            addr: md.text + u64::from(entry),
+            addr: addr.context("function outside the executable code")?,
             size: u64::from(next.saturating_sub(entry)),
         });
         left -= 1;
     }
-    if md.text + u64::from(ftab.u32_at(nfunc * 8)?) != md.maxpc {
+    let end = u64::from(ftab.u32_at(nfunc * 8)?);
+    if md.text.checked_add(end) != Some(md.maxpc) {
         bail!("Go moduledata and pclntab disagree on the end of the code");
     }
     Ok(found)

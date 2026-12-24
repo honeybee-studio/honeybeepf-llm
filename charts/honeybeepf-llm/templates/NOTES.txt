@@ -5,6 +5,7 @@ builtinProbes.llm.enabled is false, so no LLM call is recorded. Set it to true t
 {{- else }}
 
 Recorded calls show in the agent log:
+  kubectl rollout status -n {{ .Release.Namespace }} ds/{{ include "honeybeepf-llm.fullname" . }}
   kubectl logs -n {{ .Release.Namespace }} ds/{{ include "honeybeepf-llm.fullname" . }} -f | grep 'LLM SUCCESS'
 {{- if .Values.output.otlp.endpoint }}
 

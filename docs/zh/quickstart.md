@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bcf07eb29270 -->
+<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
 
 # 快速开始 { #quickstart }
 
@@ -12,6 +12,8 @@
 - 一个 Kubernetes 集群，节点运行 Linux 5.10 或更高版本，或 RHEL 8.10、9.6、9.7 内核。
 - `kubectl` 和 Helm 3。
 - 通过 HTTPS 调用 LLM 服务商的 Pod，调用方可以是 Python、Node.js、Go、curl 或任何使用 OpenSSL 的程序。还没有 LLM 流量？请改为运行[演示](demo.md)。
+- 不支持 GKE Autopilot 和 EKS Fargate：Autopilot 会阻止 agent 所需的主机访问，Fargate 不运行 DaemonSet。
+- 如果集群强制执行 Pod Security，agent 所在的命名空间需要 `privileged` 级别。创建命名空间后为它加上标签：`kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`。
 
 ## 1. 安装 agent { #1-install-the-agent }
 
@@ -25,6 +27,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 ## 2. 查看调用 { #2-watch-the-calls }
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -34,7 +37,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` 只跟踪一个 agent Pod。在有多个节点的集群上，每个节点的调用只出现在该节点自己的 agent Pod 中：`kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` 可以跟踪所有 agent Pod。
+`ds/honeybeepf-llm` 只跟踪一个 agent Pod。在有多个节点的集群上，每个节点的调用只出现在该节点自己的 agent Pod 中：`kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` 可以跟踪所有 agent Pod，最多 50 个节点。
 
 没有输出？参见[故障排查](troubleshooting.md)。
 

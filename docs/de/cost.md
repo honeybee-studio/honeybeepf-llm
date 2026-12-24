@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -77,6 +77,8 @@ Das mitgelieferte Kosten-Dashboard wendet das in seinen Gesamtsummen und in sein
 | `honeybeepf_llm_unpriced_tokens_total` | Token von Aufrufen, die nicht bepreist werden konnten | `reason`, `price_table_version` |
 
 Alle drei tragen die Labels pro Aufruf (`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`), aber nicht `transport` oder `operation`. Die USD-Zähler haben keine Einheit, daher hängt der Exporter keine an den Namen an.
+
+Eine neue Zeitreihe beginnt bei 0, damit `increase()` auch ihren ersten Aufruf zählt. Die Kosten dieses Aufrufs erscheinen etwa 3 Minuten später; siehe [Eine neue Zeitreihe beginnt bei 0](metrics.md#a-new-series-starts-at-0).
 
 ### `cost_type`: wie die Kosten aufgeteilt werden { #cost_type-how-the-cost-is-split }
 

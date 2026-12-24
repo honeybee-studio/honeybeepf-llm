@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -77,6 +77,8 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `honeybeepf_llm_unpriced_tokens_total` | 価格を付けられなかった呼び出しのトークン数 | `reason`、`price_table_version` |
 
 3 つとも呼び出しごとのラベル (`model`、`status`、`attempt`、`target_namespace`、`target_pod_name`、`target_workload_kind`、`target_workload_name`) を持ちますが、`transport` と `operation` は持ちません。USD のカウンターには単位がないため、エクスポーターは名前に単位を付加しません。
+
+新しい系列は 0 から始まるため、`increase()` は最初の呼び出しも数えます。その呼び出しのコストは約 3 分後に表示されます。[新しい系列は 0 から始まる](metrics.md#a-new-series-starts-at-0)を参照してください。
 
 ### `cost_type`: コストの内訳 { #cost_type-how-the-cost-is-split }
 

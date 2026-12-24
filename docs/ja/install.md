@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
+<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
 
 # インストール { #install }
 
@@ -11,6 +11,8 @@
 
 ノードで Linux 5.10 以降、または RHEL 8.10 / 9.6 / 9.7 のカーネルが動いている Kubernetes クラスター、`kubectl`、Helm 3 が必要です。以下の手順では、最新リリースの v0.7.0 を、同梱の Prometheus および OpenTelemetry Collector と一緒にインストールします。リリースごとに 3 つのチャートがそのリリースのバージョンで `oci://ghcr.io/honeybee-studio/charts` に公開されるため、3 つすべてに同じ `--version` を指定してください。
 
+GKE Autopilot と EKS Fargate はサポートしていません。Autopilot はエージェントに必要なホストへのアクセスをブロックし、Fargate は DaemonSet を実行しません。クラスターが Pod Security を強制している場合、エージェントの Namespace には `privileged` レベルが必要です。Namespace を作成したら、ラベルを付けてください: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`。
+
 ```bash
 kubectl create namespace honeybeepf
 helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
@@ -22,6 +24,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 LLM 呼び出しを発生と同時に確認します。
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -37,7 +40,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### Namespace ごとのコストを見る { #see-the-cost-per-namespace }
 
-最初の呼び出しから数分後 (エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。ポートを転送し、実行したままにしておきます。
+最初の呼び出しから約 3 分後 (新しい系列は 90 秒間 [0 から始まり](metrics.md#a-new-series-starts-at-0)、エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。ポートを転送し、実行したままにしておきます。
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

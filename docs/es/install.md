@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
+<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
 
 # Instalación { #install }
 
@@ -11,6 +11,8 @@ El [Inicio rápido](quickstart.md) instala solo el agente y lee las llamadas de 
 
 Requiere un clúster de Kubernetes cuyos nodos ejecuten un kernel Linux 5.10+ o RHEL 8.10 / 9.6 / 9.7, `kubectl` y Helm 3. Estos pasos instalan la última versión, v0.7.0, con un Prometheus y un OpenTelemetry Collector incluidos. Cada versión publica los tres charts en `oci://ghcr.io/honeybee-studio/charts` con su propio número de versión, así que use el mismo `--version` en todos.
 
+GKE Autopilot y EKS Fargate no son compatibles: Autopilot bloquea el acceso al host que el agente necesita y Fargate no ejecuta DaemonSets. Si su clúster aplica Pod Security, el espacio de nombres del agente necesita el nivel `privileged`. Etiquételo después de crearlo: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
+
 ```bash
 kubectl create namespace honeybeepf
 helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
@@ -22,6 +24,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 Para ver las llamadas al LLM a medida que ocurren:
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -37,7 +40,7 @@ Carga las [reglas de alerta](alerts.md) desde el ConfigMap `honeybeepf-llm-alert
 
 ### Ver el costo por espacio de nombres { #see-the-cost-per-namespace }
 
-Unos minutos después de las primeras llamadas (el agente exporta cada 30 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora. Redirija su puerto y deje este comando en ejecución:
+Unos 3 minutos después de las primeras llamadas (cada serie nueva [empieza en 0](metrics.md#a-new-series-starts-at-0) durante 90 segundos, el agente exporta cada 30 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora. Redirija su puerto y deje este comando en ejecución:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

@@ -29,9 +29,9 @@ spent it, without touching your apps.</p>
     <span class="hb-receipt__live"><i></i>printing live</span>
   </div>
   <ol class="hb-receipt__items" data-hb-log>
-    <li><b>team-b/support-bot</b><span>claude-sonnet-4-5 × 1,840 tok</span><em>$0.011</em></li>
+    <li><b>team-b/support-bot</b><span>claude-sonnet-4-6 × 1,840 tok</span><em>$0.011</em></li>
     <li><b>team-a/chat-api</b><span>gpt-5.4-mini × 2,310 tok</span><em>$0.002</em></li>
-    <li><b>team-c/summarizer</b><span>gemini-2.5-flash × 3,020 tok</span><em>$0.001</em></li>
+    <li><b>team-c/summarizer</b><span>gemini-3.5-flash-lite × 3,020 tok</span><em>$0.001</em></li>
     <li><b>team-b/support-bot</b><span>claude-opus-5-5 × 960 tok</span><em>$0.019</em></li>
   </ol>
   <div class="hb-receipt__subs">
@@ -65,7 +65,7 @@ One agent per node. Your apps, SDKs and API keys stay as they are.
 <div class="hb-step" markdown>
 <div class="hb-step__art hb-step__art--log"><span>pod</span>    team-b/support-bot
 <span>host</span>   api.anthropic.com
-<span>model</span>  claude-sonnet-4-5
+<span>model</span>  claude-sonnet-4-6
 <span>tokens</span> 1,840  <b>$0.011</b></div>
 <div class="hb-step__n">2</div>
 <h3>It reads every LLM call</h3>
@@ -92,6 +92,7 @@ Tokens and dollars per namespace, pod and model in Prometheus, with a [Grafana d
     ```bash
     kubectl create namespace honeybeepf
     helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm -n honeybeepf
+    kubectl rollout status ds/honeybeepf-llm -n honeybeepf
     kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
     ```
 

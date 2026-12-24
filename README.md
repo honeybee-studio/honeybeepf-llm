@@ -39,6 +39,7 @@ Requires a cluster whose nodes run a Linux 5.10+ or RHEL 8.10 / 9.6 / 9.7 kernel
 ```bash
 kubectl create namespace honeybeepf
 helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -46,6 +47,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 - No LLM traffic yet? [Try the demo](https://honeybee-studio.github.io/honeybeepf-llm/demo/): a mock provider, clients in three team namespaces and Grafana, with
   no API keys.
+- Not for GKE Autopilot or EKS Fargate. A cluster that enforces Pod Security needs a [namespace label](https://honeybee-studio.github.io/honeybeepf-llm/quickstart/#before-you-start) before the install.
 - For the Grafana cost dashboard, [install](https://honeybee-studio.github.io/honeybeepf-llm/install/) the bundled Prometheus and OpenTelemetry Collector too.
 - The chart in `charts/` on `main` can expect a newer agent than the latest release image, so install it only
   together with an image built from the same commit.

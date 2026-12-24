@@ -336,3 +336,29 @@ fn a_file_with_more_sections_than_the_limit_is_not_read() -> Result<()> {
     assert_eq!(opened, [true, false]);
     Ok(())
 }
+
+#[test]
+fn a_section_whose_addresses_do_not_fit_is_skipped() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("hb-gotls-sums-{}", std::process::id()));
+    let mut kept = Vec::new();
+    for addr in [0x1000, u64::MAX] {
+        let mut file = vec![0u8; 64 + 64 * 2];
+        file[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        file[18] = 62; // e_machine: x86-64
+        file[20] = 1; // e_version
+        file[40] = 64; // e_shoff
+        file[58] = 64; // e_shentsize
+        file[60] = 2; // e_shnum
+        file[62] = 1; // e_shstrndx
+        file[128 + 8] = 2; // sh_flags: allocated
+        file[128 + 16..128 + 24].copy_from_slice(&addr.to_le_bytes());
+        file[128 + 24] = 8; // sh_offset, where the empty name is
+        file[128 + 32] = 8; // sh_size
+        std::fs::write(&path, &file)?;
+        let elf = Elf::open(&path.to_string_lossy())?.context("an ELF file")?;
+        kept.push(elf.sections.len());
+    }
+    std::fs::remove_file(&path)?;
+    assert_eq!(kept, [1, 0]);
+    Ok(())
+}

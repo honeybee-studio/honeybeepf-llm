@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 5e01c181ce1a -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -77,6 +77,8 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `honeybeepf_llm_unpriced_tokens_total` | 가격을 매길 수 없었던 호출의 토큰 | `reason`, `price_table_version` |
 
 세 메트릭 모두 호출별 레이블(`model`, `status`, `attempt`, `target_namespace`, `target_pod_name`, `target_workload_kind`, `target_workload_name`)을 갖지만, `transport`와 `operation`은 갖지 않습니다. USD 카운터에는 단위가 없으므로 익스포터가 이름에 단위를 덧붙이지 않습니다.
+
+새 시리즈는 0에서 시작하므로 `increase()`가 첫 호출도 셉니다. 그 호출의 비용은 약 3분 뒤에 나타납니다. [새 시리즈는 0에서 시작](metrics.md#a-new-series-starts-at-0) 참고.
 
 ### `cost_type`: 비용을 나누는 방식 { #cost_type-how-the-cost-is-split }
 
