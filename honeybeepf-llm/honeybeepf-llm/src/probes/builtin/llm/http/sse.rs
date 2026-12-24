@@ -131,10 +131,18 @@ fn interaction_failed(interaction: &Value) -> bool {
     interaction.get("status").and_then(Value::as_str) == Some("failed")
 }
 
+/// Usage-bearing events merged in order.
+#[derive(Default)]
+pub(super) struct MergedUsage {
+    pub(super) body: Option<Value>,
+    /// `json::weight` of `body`, kept in step so that merging an event does not walk the whole body.
+    pub(super) weight: usize,
+}
+
 /// Merge a usage-bearing event into `acc`, unwrapping Anthropic `message_start`, a Responses event,
 /// a Gemini Interactions event or Groq's `x_groq` so the merged body carries usage and model at its
 /// top level. Past the event limit the merged body stays null, so part of the usage is not taken for all of it.
-pub(super) fn merge_usage_event(acc: &mut Option<Value>, mut val: Value) {
+pub(super) fn merge_usage_event(acc: &mut MergedUsage, mut val: Value) {
     if val.get("usage").is_none_or(Value::is_null)
         && let Some(usage) = val
             .pointer_mut("/x_groq/usage")
@@ -152,12 +160,16 @@ pub(super) fn merge_usage_event(acc: &mut Option<Value>, mut val: Value) {
     {
         val = val["interaction"].take();
     }
-    match acc.as_mut() {
-        Some(prev) => merge_sse_event(prev, val),
-        None => *acc = Some(val),
+    match &mut acc.body {
+        Some(prev) => merge_sse_event(prev, val, &mut acc.weight),
+        None => {
+            acc.weight = json::weight(&val);
+            acc.body = Some(val);
+        }
     }
-    if acc.as_ref().map_or(0, json::weight) > json::EVENT_LIMIT {
-        *acc = Some(Value::Null);
+    if acc.weight > json::EVENT_LIMIT {
+        acc.weight = 0;
+        acc.body = Some(Value::Null);
     }
 }
 
@@ -174,7 +186,7 @@ pub(super) struct SseCursor {
     aborted: bool,
     /// Usage-bearing events merged in order: Anthropic sends input tokens in
     /// message_start and only output tokens in message_delta.
-    acc: Option<Value>,
+    acc: MergedUsage,
     /// `fallback` content blocks from content_block_start, attached to the merged body so a
     /// server-side fallback's declined attempts can be matched to their refusal category.
     fallbacks: Vec<Value>,
@@ -223,11 +235,11 @@ impl SseCursor {
             return None;
         }
         if self.fallbacks.is_empty() {
-            return self.acc.as_ref().and_then(parse_response_json_value);
+            return self.acc.body.as_ref().and_then(parse_response_json_value);
         }
         // The stream carried fallback blocks; add them to `content` so the parser reads their
         // categories. Cloned only here, once the stream has ended, never per event.
-        let mut acc = self.acc.clone()?;
+        let mut acc = self.acc.body.clone()?;
         match acc.get_mut("content").and_then(Value::as_array_mut) {
             Some(content) => content.extend(self.fallbacks.iter().cloned()),
             None => {
@@ -239,8 +251,8 @@ impl SseCursor {
     }
 }
 
-/// Overlay a later SSE event onto the accumulated one, merging nested objects one level deep.
-fn merge_sse_event(acc: &mut Value, update: Value) {
+/// Overlay a later SSE event onto the accumulated one of weight `weight`, merging nested objects one level deep.
+fn merge_sse_event(acc: &mut Value, update: Value, weight: &mut usize) {
     let (Some(acc), Value::Object(update)) = (acc.as_object_mut(), update) else {
         return;
     };
@@ -248,12 +260,11 @@ fn merge_sse_event(acc: &mut Value, update: Value) {
         match (acc.get_mut(&key), value) {
             // A null count in a later event (e.g. Anthropic message_delta) must not erase an earlier one.
             (Some(Value::Object(prev)), Value::Object(next)) => {
-                prev.extend(next.into_iter().filter(|(_, v)| !v.is_null()));
+                for (key, value) in next.into_iter().filter(|(_, v)| !v.is_null()) {
+                    json::insert(prev, key, value, weight);
+                }
             }
-            (Some(slot), value) => *slot = value,
-            (None, value) => {
-                acc.insert(key, value);
-            }
+            (_, value) => json::insert(acc, key, value, weight),
         }
     }
 }
