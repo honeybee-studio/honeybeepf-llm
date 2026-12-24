@@ -99,6 +99,7 @@ fn test_bad_tables_are_rejected() {
         (with(r#", "tiers": {"fast": {"m": {}}}"#), "p: fast is never looked up"),
         (with(r#", "speed": {"m": {"standard": 2}}"#), "p: standard is never looked up"),
         (with(r#", "geo": {"m": {"global": 2}}"#), "p: global is never looked up"),
+        (with(r#", "geo": {"m": {"not_available": 2}}"#), "p: not_available is never looked up"),
         (with(r#", "speed": {"m": {"fast": 0}}"#), "multipliers must be above 0 and at most 100"),
         (with(r#", "geo": {"m": {"us": -1}}"#), "multipliers must be above 0"),
         (with(r#", "geo": {"m": {"us": 1000}}"#), "multipliers must be above 0"),

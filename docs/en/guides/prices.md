@@ -60,7 +60,7 @@ A modality without its own price pays the base `input`, `cache_read` or `output`
 
 ## Keep the built-in table current
 
-Prices change between agent releases. With `priceSync` on, a CronJob takes each new [published price table](../verify.md#price-table) without an agent upgrade:
+Prices change between agent releases. With `priceSync` on, a CronJob takes each new [published price table](../verify.md#price-table) without an agent upgrade (names below are for the release `honeybeepf-llm` in the namespace `honeybeepf`, as in [Install](../install.md)):
 
 ```yaml
 builtinProbes:
@@ -69,10 +69,10 @@ builtinProbes:
       enabled: true
 ```
 
-- Every 6 hours (`schedule`), the CronJob pulls `ghcr.io/honeybee-studio/prices:latest`, checks the file's signature from the project's prices workflow on `main`, and writes it to the ConfigMap `<release>-honeybeepf-llm-prices-synced`. A failed pull or signature check leaves the last copy, and so does a table whose newest `checked` date is older than the copy's: moving the tag back to an earlier signed table cannot roll prices back. To go back on purpose, clear the copy first (`kubectl patch configmap <release>-honeybeepf-llm-prices-synced --type=json -p '[{"op":"remove","path":"/binaryData"}]'`).
+- Every 6 hours (`schedule`), the CronJob pulls `ghcr.io/honeybee-studio/prices:latest`, checks the file's signature from the project's prices workflow on `main`, and writes it to the ConfigMap `honeybeepf-llm-prices-synced`. A failed pull or signature check leaves the last copy, and so does a table whose newest `checked` date is older than the copy's: moving the tag back to an earlier signed table cannot roll prices back. To go back on purpose, clear the copy first (`kubectl -n honeybeepf patch configmap honeybeepf-llm-prices-synced --type=json -p '[{"op":"remove","path":"/binaryData"}]'`).
 - The agent reads that file as `LLM_PRICES_SYNCED_FILE` and takes it only if it passes the table checks and is no older than the built-in table. Your `prices` still apply over it, as above.
 - The CronJob's pods run as non-root with no capabilities, and their Role can get and patch only that ConfigMap. They need egress to `ghcr.io` and the Sigstore servers; the agent itself makes no request for prices.
-- The first copy arrives at the first scheduled run. To take it now: `kubectl create job --from=cronjob/<release>-honeybeepf-llm-prices-synced price-sync-now`.
+- The first copy arrives at the first scheduled run. To take it now: `kubectl -n honeybeepf create job --from=cronjob/honeybeepf-llm-prices-synced price-sync-now`.
 - `table` can point at a mirror of the artifact, since the signature travels with the file; `images` pins the oras, cosign and kubectl images by digest.
 - To take new prices only when you choose, set `table` to one version tag, such as `ghcr.io/honeybee-studio/prices:2026-12-14.949ca187`. The CronJob still checks its signature, and `latest` can no longer move the table forward or back.
 - Turning `priceSync` on or off changes the DaemonSet, so that one upgrade restarts the pods.

@@ -1152,6 +1152,23 @@ fn test_anthropic_reads_1h_cache_writes_speed_and_inference_geo() {
 }
 
 #[test]
+fn test_anthropic_region_not_available_costs_the_standard_price() {
+    // Usage fields as the Claude API sends them for Haiku 4.5, which takes no inference_geo.
+    let response = json!({"type": "message", "model": "claude-haiku-4-5-20251001", "usage": {
+        "input_tokens": 1000, "output_tokens": 200,
+        "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+        "service_tier": "standard", "inference_geo": "not_available", "speed": "standard"}});
+
+    let usage = default_provider("api.anthropic.com", "/v1/messages")
+        .parse_usage(&response)
+        .unwrap();
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let cost = table.cost(&usage).expect("priced");
+    // 1000×$1 + 200×$5 per million.
+    assert!((cost.input + cost.output - 0.002).abs() < 1e-12, "{cost:?}");
+}
+
+#[test]
 fn test_long_ttl_writes_never_exceed_the_write_total() {
     let provider = default_provider("api.anthropic.com", "/v1/messages");
     let long_ttl = |usage: serde_json::Value| {

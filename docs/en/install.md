@@ -6,6 +6,8 @@ The [Quickstart](quickstart.md) installs the agent alone and reads calls from it
 
 Requires a Kubernetes cluster whose nodes run a Linux 5.10+ or RHEL 8.10 / 9.6 / 9.7 kernel, `kubectl` and Helm 3. These steps install the latest release, v0.7.0, with a bundled Prometheus and OpenTelemetry Collector. Each release publishes the three charts to `oci://ghcr.io/honeybee-studio/charts` at its own version, so give all of them the same `--version`.
 
+GKE Autopilot and EKS Fargate are not supported: Autopilot blocks the host access the agent needs, and Fargate does not run DaemonSets. If your cluster enforces Pod Security, the agent's namespace needs the `privileged` level. Label it after creating it: `kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged`.
+
 ```bash
 kubectl create namespace honeybeepf
 helm install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf
@@ -17,6 +19,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 Watch LLM calls as they happen:
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 

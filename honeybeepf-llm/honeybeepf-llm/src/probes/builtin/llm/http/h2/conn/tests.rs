@@ -700,6 +700,34 @@ fn non_llm_midjoin_connections_stay_within_a_small_buffer() {
     );
 }
 
+#[test]
+fn bytes_held_before_a_client_resync_are_counted_node_wide_until_released() {
+    // Far more than the other tests hold in this shared counter, so running beside them does not matter.
+    const HELD: usize = 4 * 1024 * 1024;
+    let node = || MIDJOIN_NODE_BYTES.load(Ordering::Relaxed);
+    let head = frame(1, 0x4, 1, &lit(b":status", b"200"));
+    let part = [&b"{"[..], &[b' '; 16_383]].concat();
+    let window_update = frame(8, 0, 0, &[0, 0, 1, 0]);
+    for ends in [true, false] {
+        let mut conn = conn_with_open_stream(&[&head]);
+        for _ in 0..HELD / part.len() {
+            let data = frame(0, 0, 1, &part);
+            conn.feed(LlmDirection::Read, &data, H2Gap::None, |_| {});
+        }
+        assert_eq!(conn.buffered, HELD);
+        for _ in 0..2 {
+            conn.feed(LlmDirection::Write, &window_update, H2Gap::Resync, |_| {});
+            assert!((HELD..2 * HELD).contains(&node()), "held: {}", node());
+        }
+        if ends {
+            let last = frame(0, 0x1, 1, b"}");
+            conn.feed(LlmDirection::Read, &last, H2Gap::None, |_| {});
+        }
+        drop(conn);
+        assert!(node() < HELD, "released, ends={ends}: {}", node());
+    }
+}
+
 /// Unparsed events a mid-join connection counts from `server`, then how many of its streams stay open.
 fn midjoin_unparsed(server: &[u8]) -> (usize, usize) {
     let mut conn = H2Conn::new_midjoin();

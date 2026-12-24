@@ -174,8 +174,10 @@ impl H2Conn {
             on(H2Event::Resynced);
             // A forgotten client table can no longer match requests, so from here the connection tracks
             // responses speculatively (host unknown), as a mid-stream join does.
-            if request {
+            if request && !*midjoin {
                 *midjoin = true;
+                // Bytes already held join the node-wide count, since ending their streams subtracts them.
+                MIDJOIN_NODE_BYTES.fetch_add(*buffered, Ordering::Relaxed);
             }
         }
         let joined = *midjoin;

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 3afd9ecc0b21 -->
+<!-- translated from docs/en/providers.md, git blob 2d0f2aaa7023 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -8,7 +8,7 @@
 호출이 기록되는지는 네 가지로 정해집니다. 호출이 어느 **프로바이더**로 가는지, 어느 **런타임**이 호출하는지, 어느 **프로토콜**로 전달되는지, 노드가 어느 **커널**을 실행하는지입니다.
 
 !!! info "✅의 의미"
-    Linux 7.0에서 curl과 공식 Python, Node.js SDK로 프로바이더 API의 로컬 TLS 목(mock)을 호출하고 녹화한 실제 응답도 재생했을 때, 에이전트가 예상한 토큰 수를 정확히 기록했다는 뜻입니다. [정확도 검사](accuracy.md)는 이 녹화한 응답을 CI에서 모든 커널에 대해 재생합니다. 빈 칸은 확인하지 않은 항목입니다.
+    Linux 7.0에서 curl과 공식 Python, Node.js SDK로 프로바이더 API의 로컬 TLS 목(mock)을 호출하고 녹화한 실제 응답도 재생했을 때, 에이전트가 예상한 토큰 수를 정확히 기록했다는 뜻입니다. [정확도 검사](accuracy.md)는 이 녹화한 응답을 CI에서 [아래](#kernels)의 모든 x86-64 커널에 대해 재생합니다. 빈 칸은 확인하지 않은 항목입니다.
 
 ## 프로바이더 { #providers }
 
@@ -86,7 +86,7 @@ k3s의 파드에서도 `python:3.12-slim`, `python:3.13-alpine`, `node:24-slim`�
 | 배포판 패키지의 Node.js | 공유 `libssl` | ✅ |
 | curl과 그 밖에 `libssl`에 링크된 프로그램 | 공유 `libssl` | ✅ |
 | .NET, Ruby, PHP (curl), native-tls를 쓰는 Rust | 공유 `libssl` | ✅ |
-| Go 1.20+, 스트립 여부 무관, amd64와 arm64 | 실행 파일 안의 `crypto/tls` | ✅ |
+| Go 1.20+, 스트립 여부 무관, amd64와 arm64 (arm64에서는 실행 파일 파싱만 테스트) | 실행 파일 안의 `crypto/tls` | ✅ |
 | GnuTLS에 링크된 프로그램 | 공유 `libgnutls` | ✅ |
 | netty-tcnative를 쓰는 Netty 기반 Java (Azure SDK, gRPC-Java) | netty-tcnative 안의 BoringSSL, 심볼 테이블에 있음 | ✅ |
 | 1.20 이전 Go, `crypto/tls` 포크(uTLS), rustls, Java (JSSE), NSS | 프로브 없음 | ❌ |
@@ -112,7 +112,7 @@ k3s의 파드에서도 `python:3.12-slim`, `python:3.13-alpine`, `node:24-slim`�
 
 ## 커널 { #kernels }
 
-CI는 아래 각 커널에서 프로브를 로드해 붙이고, 로컬 목을 상대로 정확한 토큰 수를 확인합니다.
+CI는 아래 각 커널에서 프로브를 로드해 붙이고, 로컬 목을 상대로 호출 네 건의 토큰 수가 정확한지 확인합니다.
 
 | 아키텍처 | 커널 |
 |---|---|
