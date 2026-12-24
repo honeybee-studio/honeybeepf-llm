@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
+<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
 
 # 설치 { #install }
 
@@ -40,7 +40,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### 네임스페이스별 비용 보기 { #see-the-cost-per-namespace }
 
-첫 호출 몇 분 뒤(에이전트는 30초마다 내보내고 Prometheus는 1분마다 수집합니다), 함께 제공되는 Prometheus에 호출한 네임스페이스별 최근 1시간 추정 비용(USD)을 물어봅니다. 포트를 포워딩하고 실행한 채로 둡니다.
+첫 호출 약 3분 뒤(새 시리즈는 90초 동안 [0으로 시작하고](metrics.md#a-new-series-starts-at-0), 에이전트는 30초마다 내보내며, Prometheus는 1분마다 수집합니다), 함께 제공되는 Prometheus에 호출한 네임스페이스별 최근 1시간 추정 비용(USD)을 물어봅니다. 포트를 포워딩하고 실행한 채로 둡니다.
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

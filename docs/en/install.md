@@ -35,7 +35,7 @@ It loads the [alert rules](alerts.md) from the agent chart's ConfigMap `honeybee
 
 ### See the cost per namespace
 
-A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour. Forward its port and leave this running:
+About 3 minutes after the first calls (each new series [starts at 0](metrics.md#a-new-series-starts-at-0) for 90 seconds, the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour. Forward its port and leave this running:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

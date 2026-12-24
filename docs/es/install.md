@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
+<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
 
 # Instalación { #install }
 
@@ -40,7 +40,7 @@ Carga las [reglas de alerta](alerts.md) desde el ConfigMap `honeybeepf-llm-alert
 
 ### Ver el costo por espacio de nombres { #see-the-cost-per-namespace }
 
-Unos minutos después de las primeras llamadas (el agente exporta cada 30 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora. Redirija su puerto y deje este comando en ejecución:
+Unos 3 minutos después de las primeras llamadas (cada serie nueva [empieza en 0](metrics.md#a-new-series-starts-at-0) durante 90 segundos, el agente exporta cada 30 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora. Redirija su puerto y deje este comando en ejecución:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80

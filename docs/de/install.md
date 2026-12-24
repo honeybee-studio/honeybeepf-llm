@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
+<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
 
 # Installation { #install }
 
@@ -40,7 +40,7 @@ Es lädt die [Alert-Regeln](alerts.md) aus der ConfigMap `honeybeepf-llm-alert-r
 
 ### Kosten pro Namespace ansehen { #see-the-cost-per-namespace }
 
-Einige Minuten nach den ersten Aufrufen (der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde. Leiten Sie seinen Port weiter und lassen Sie diesen Befehl laufen:
+Etwa 3 Minuten nach den ersten Aufrufen (jede neue Zeitreihe [beginnt 90 Sekunden lang bei 0](metrics.md#a-new-series-starts-at-0), der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde. Leiten Sie seinen Port weiter und lassen Sie diesen Befehl laufen:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
