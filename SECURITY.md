@@ -1,6 +1,6 @@
 # Security Policy
 
-honeybeepf-llm runs as a DaemonSet with elevated privileges on every node. It has eBPF capabilities, the host PID namespace and a read-only view of the host filesystem; see `securityContext` in `charts/honeybeepf-llm/values.yaml` for the exact list. It reads the TLS plaintext of LLM API calls made on the node, including request headers that carry API keys. A bug in the agent can therefore leak secrets or affect the whole node. Please report suspected vulnerabilities privately.
+honeybeepf-llm runs as a DaemonSet with elevated privileges on every node. It has eBPF capabilities, the host PID namespace and read-only mounts of the host's cgroup tree, tracefs and debugfs; see `securityContext` in `charts/honeybeepf-llm/values.yaml` and `volumes` in `charts/honeybeepf-llm/templates/daemonset.yaml` for the exact list. It reads the TLS plaintext of LLM API calls made on the node, including request headers that carry API keys. A bug in the agent can therefore leak secrets or affect the whole node. Please report suspected vulnerabilities privately.
 
 ## Reporting a vulnerability
 
