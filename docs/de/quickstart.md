@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bcf07eb29270 -->
+<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
 
 # Schnellstart { #quickstart }
 
@@ -25,6 +25,7 @@ Das Chart startet als DaemonSet einen Agent-Pod pro Node. Ihre Apps, ihre SDKs u
 ## 2. Aufrufe verfolgen { #2-watch-the-calls }
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -34,7 +35,7 @@ Jeder LLM-Aufruf ist eine Zeile mit dem Modell, den Token-Zahlen und dem Pod, de
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` verfolgt nur einen einzigen Agent-Pod. In einem Cluster mit mehreren Nodes stehen die Aufrufe jedes Nodes im Agent-Pod dieses Nodes: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` verfolgt sie alle.
+`ds/honeybeepf-llm` verfolgt nur einen einzigen Agent-Pod. In einem Cluster mit mehreren Nodes stehen die Aufrufe jedes Nodes im Agent-Pod dieses Nodes: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` verfolgt sie alle, bei bis zu 50 Nodes.
 
 Keine Zeilen? Siehe [Fehlerbehebung](troubleshooting.md).
 

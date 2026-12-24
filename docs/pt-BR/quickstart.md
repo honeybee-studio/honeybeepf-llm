@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bcf07eb29270 -->
+<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
 
 # Início rápido { #quickstart }
 
@@ -25,6 +25,7 @@ O chart roda um Pod do agente por nó, como um DaemonSet. Suas aplicações, os 
 ## 2. Acompanhe as chamadas { #2-watch-the-calls }
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -34,7 +35,7 @@ Cada chamada ao LLM gera uma linha, com o modelo, as contagens de tokens e o Pod
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` acompanha um único Pod do agente. Em um cluster com vários nós, as chamadas de cada nó ficam no Pod do agente daquele nó: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` acompanha todos eles.
+`ds/honeybeepf-llm` acompanha um único Pod do agente. Em um cluster com vários nós, as chamadas de cada nó ficam no Pod do agente daquele nó: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` acompanha todos eles, em até 50 nós.
 
 Não apareceu nenhuma linha? Veja [Solução de problemas](troubleshooting.md).
 

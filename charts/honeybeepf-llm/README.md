@@ -32,6 +32,7 @@ one and what the agent can and cannot see.
 helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm \
   -n honeybeepf --create-namespace \
   --set output.otlp.endpoint=my-collector.monitoring:4317
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 

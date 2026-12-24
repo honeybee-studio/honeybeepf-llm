@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bcf07eb29270 -->
+<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
 
 # クイックスタート { #quickstart }
 
@@ -25,6 +25,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 ## 2. 呼び出しを確認する { #2-watch-the-calls }
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -34,7 +35,7 @@ LLM 呼び出し 1 件につき 1 行が出力され、モデル、トークン�
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` が追うのは 1 つのエージェント Pod だけです。複数のノードがあるクラスターでは、各ノードの呼び出しはそのノードのエージェント Pod に出力されます。すべてを追うには `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` を使います。
+`ds/honeybeepf-llm` が追うのは 1 つのエージェント Pod だけです。複数のノードがあるクラスターでは、各ノードの呼び出しはそのノードのエージェント Pod に出力されます。すべてを追うには `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` を使います (最大 50 ノード)。
 
 行が出力されない場合は、[トラブルシューティング](troubleshooting.md)を参照してください。
 

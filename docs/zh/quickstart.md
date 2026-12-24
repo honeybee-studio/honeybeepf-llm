@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bcf07eb29270 -->
+<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
 
 # 快速开始 { #quickstart }
 
@@ -25,6 +25,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 ## 2. 查看调用 { #2-watch-the-calls }
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -34,7 +35,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` 只跟踪一个 agent Pod。在有多个节点的集群上，每个节点的调用只出现在该节点自己的 agent Pod 中：`kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` 可以跟踪所有 agent Pod。
+`ds/honeybeepf-llm` 只跟踪一个 agent Pod。在有多个节点的集群上，每个节点的调用只出现在该节点自己的 agent Pod 中：`kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` 可以跟踪所有 agent Pod，最多 50 个节点。
 
 没有输出？参见[故障排查](troubleshooting.md)。
 

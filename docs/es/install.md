@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 2a81b293977d -->
+<!-- translated from docs/en/install.md, git blob eb1e80d50ce5 -->
 
 # Instalación { #install }
 
@@ -22,6 +22,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 Para ver las llamadas al LLM a medida que ocurren:
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 

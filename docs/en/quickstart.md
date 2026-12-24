@@ -20,6 +20,7 @@ The chart runs one agent pod per node as a DaemonSet. Your apps, their SDKs and 
 ## 2. Watch the calls
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -29,7 +30,7 @@ Each LLM call is one line, with the model, the token counts and the pod that mad
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` follows one agent pod. On a cluster with several nodes, each node's calls are in that node's agent pod: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f` follows them all.
+`ds/honeybeepf-llm` follows one agent pod. On a cluster with several nodes, each node's calls are in that node's agent pod: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` follows them all, on up to 50 nodes.
 
 No lines? See [Troubleshooting](troubleshooting.md).
 

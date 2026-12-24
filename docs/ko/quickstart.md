@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bcf07eb29270 -->
+<!-- translated from docs/en/quickstart.md, git blob 2014f07eba72 -->
 
 # 빠른 시작 { #quickstart }
 
@@ -25,6 +25,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 ## 2. 호출 확인 { #2-watch-the-calls }
 
 ```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 ```
 
@@ -34,7 +35,7 @@ LLM 호출 하나가 한 줄로 나오며, 모델, 토큰 수, 호출한 파드�
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm`은 에이전트 파드 하나만 따라갑니다. 노드가 여러 개인 클러스터에서는 각 노드의 호출이 그 노드의 에이전트 파드에 남습니다. `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f`로 모두 따라갈 수 있습니다.
+`ds/honeybeepf-llm`은 에이전트 파드 하나만 따라갑니다. 노드가 여러 개인 클러스터에서는 각 노드의 호출이 그 노드의 에이전트 파드에 남습니다. `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50`로 노드 50개까지 모두 따라갈 수 있습니다.
 
 줄이 나오지 않으면 [문제 해결](troubleshooting.md)을 참고하세요.
 
