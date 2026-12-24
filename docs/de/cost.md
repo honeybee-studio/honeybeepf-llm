@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob f2c24fbdc03c -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -88,7 +88,7 @@ Wie auf der Rechnung eines Anbieters. Anteile mit dem Wert null werden nicht add
 |---|---|
 | `input` | Prompt-Token, die weder aus dem Cache gelesen noch in ihn geschrieben wurden |
 | `cache_read` | Prompt-Token, die aus dem Cache des Anbieters bedient wurden |
-| `cache_write` | Prompt-Token, die in den Cache des Anbieters geschrieben wurden |
+| `cache_write` | Prompt-Token, die in den Cache des Anbieters geschrieben wurden; bei einem Modell ohne Preis für Cache-Schreibvorgänge zählen sie zu `input` |
 | `output` | alle Completion-Token, einschließlich Reasoning-Token |
 | `agent_session` | um wie viel die Listenkosten einer [Managed-Agents-Sitzung](metrics.md#managed-agents-sessions) gewachsen sind: ihre Modell-Token, Laufzeit und Server-Tools zu den Listenpreisen von Anthropic, wie die Sitzung sie meldet. Diese Zeilen haben kein `price_table_version` |
 
@@ -122,4 +122,4 @@ Die nicht gecachten Input-Token des Aufrufs, bepreist mit dem Cache-Read-Preis d
 | `unknown_model` | der Modellname fehlt oder nicht in der Tabelle steht |
 | `missing_price` | ein Preis, den der Aufruf benötigt, fehlt oder abgelaufen ist |
 | `unsupported_modifier` | es für das Service-Tier, die Geschwindigkeit oder den Geo-Modifikator des Aufrufs keinen Preis gibt |
-| `inconsistent_usage` | die gemeldeten Cache-Token-Zahlen die Prompt-Summe übersteigen, zu der sie gehören |
+| `inconsistent_usage` | die als aus dem Cache gelesen gemeldeten Token die Prompt-Summe übersteigen, zu der sie gehören |

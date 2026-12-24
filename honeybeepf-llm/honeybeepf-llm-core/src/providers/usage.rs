@@ -137,7 +137,7 @@ impl ConfigurableProvider {
     fn read_usage(&self, usage: &Value, root: &Value) -> Option<UsageInfo> {
         let response = &self.config.response;
         let tokens = read_tokens(&response.tokens, usage)?;
-        let cache = read_cache(&response.cache, usage);
+        let cache = read_cache(&response.cache, usage, tokens.prompt);
         let prompt = if response.cache.prompt_excludes_cache {
             tokens
                 .prompt
@@ -265,14 +265,20 @@ fn read_tokens(config: &TokenConfig, usage: &Value) -> Option<Tokens> {
     })
 }
 
-fn read_cache(config: &CacheConfig, usage: &Value) -> Cache {
-    let write = optional_count(usage, &config.cache_write_tokens);
+fn read_cache(config: &CacheConfig, usage: &Value, prompt: u64) -> Cache {
+    let read = optional_count(usage, &config.cache_read_tokens);
+    let mut write = optional_count(usage, &config.cache_write_tokens);
+    if !config.prompt_excludes_cache {
+        // OpenAI has reported writes that repeat the tokens read; a prompt token is billed once.
+        let unread = prompt.saturating_sub(read.unwrap_or(0));
+        write = write.map(|write| write.min(unread));
+    }
     // The breakdown and the total can come from different SSE events; keep it inside the total.
     let write_long_ttl = optional_count(usage, &config.cache_write_long_ttl_tokens)
         .zip(write)
         .map(|(long, all)| long.min(all));
     Cache {
-        read: optional_count(usage, &config.cache_read_tokens),
+        read,
         write,
         write_long_ttl,
     }

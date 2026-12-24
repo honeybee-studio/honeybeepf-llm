@@ -83,7 +83,7 @@ Like a provider's bill. A part that is zero is not added, so a call only has the
 |---|---|
 | `input` | prompt tokens neither read from nor written to the cache |
 | `cache_read` | prompt tokens served from the provider cache |
-| `cache_write` | prompt tokens written to the provider cache |
+| `cache_write` | prompt tokens written to the provider cache; for a model with no cache-write price they are part of `input` |
 | `output` | all completion tokens, reasoning tokens included |
 | `agent_session` | what a [Managed Agents session's](metrics.md#managed-agents-sessions) list cost grew by: its model tokens, runtime and server tools at Anthropic's list prices, as the session reports it. These rows carry no `price_table_version` |
 
@@ -117,4 +117,4 @@ The call's uncached input tokens priced at the model's cache-read price instead 
 | `unknown_model` | the model name was absent or not in the table |
 | `missing_price` | a price the call needs is absent or past its last day |
 | `unsupported_modifier` | the call's service tier, speed or geo modifier has no price |
-| `inconsistent_usage` | the reported cache token counts exceed the prompt total they are part of |
+| `inconsistent_usage` | the tokens reported as read from the cache exceed the prompt total they are part of |

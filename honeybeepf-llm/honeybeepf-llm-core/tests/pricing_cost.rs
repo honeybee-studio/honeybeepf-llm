@@ -37,8 +37,13 @@ fn test_calls_are_priced_or_counted_as_unpriced() {
         (call("claude-opus-5-5@20260901", 1_000_000, 0), Ok(4.0)),
         // A missing price makes the whole call unpriced, unless nothing in the call needs it.
         (call("gpt-5.5-pro", 100, 10).read(10), MISSING),
-        (call("gpt-5", 100, 10).write(10), MISSING),
+        (call("gpt-5", 100, 10).write(10).long(10), MISSING),
         (call("gpt-5.5-pro", 100_000, 0), Ok(3.0)),
+        // Without a cache-write price a write costs the input price: 100×$1.25 + 10×$10.
+        (call("gpt-5", 100, 10).write(10), Ok(0.000225)),
+        // With one, a tier or long-context row that lacks it is a gap in the table, not a free write.
+        (sol("flex", 10000).write(10), MISSING),
+        (call("gpt-6.1-sol", 272_001, 0).write(10), MISSING),
         // Long-context prices start above the threshold; cache reads count toward it.
         (call("gpt-6.1-sol", 272_000, 0), Ok(0.544)),
         (call("gpt-6.1-sol", 272_001, 0), Ok(1.088004)),
@@ -108,6 +113,8 @@ fn test_modality_prices_split_each_direction() {
         (media(1000, 0).in_modalities(audio(300)).read(400), Ok(0.01234)),
         // A modality above the uncached input is capped there (the rest is cached text), never rejected.
         (media(100, 0).in_modalities(audio(80)).read(50), Ok(0.002005)),
+        // No cache-write price: written audio still pays the audio rate, 800×$40 + 200×$1.
+        (media(1000, 0).in_modalities(audio(800)).write(500), Ok(0.0322)),
     ];
     for (call, want) in cases {
         assert_eq!(table.cost(&call).map(total), want, "{call:?}");

@@ -100,9 +100,9 @@ fn test_builtin_prices_match_the_pricing_pages() {
         // US inference is 1.1x from Claude 4.6 on; earlier models reject the setting.
         (NOV_30, million("claude-sonnet-4-6").geo("us"), Ok(3.3)),
         (NOV_30, million("claude-sonnet-4-5-20250929").geo("us"), UNSUPPORTED),
-        // Fast has no long-context price for gpt-5.5, and gpt-5 has no cache write price.
+        // Fast has no long-context price for gpt-5.5, and gpt-5 charges nothing extra for a cache write.
         (NOV_30, call("gpt-5.5", 300_000, 0).tier("priority"), MISSING),
-        (NOV_30, call("gpt-5", 1000, 0).write(100), MISSING),
+        (NOV_30, call("gpt-5", 1000, 0).write(100), Ok(0.00125)),
         (NOV_30, call("claude-3-opus-20240229", 1000, 10), UNKNOWN),
         (NOV_30, call("gpt-4-turbo-2024-04-09", 10000, 1000), Ok(0.13)),
         (NOV_30, call("gpt-4-0613", 1000, 1000), Ok(0.09)),
@@ -128,6 +128,42 @@ fn test_builtin_prices_match_the_pricing_pages() {
     ];
     for (day, call, want) in cases {
         assert_eq!(table.cost_on(&call, day).map(total), want, "{call:?}");
+    }
+}
+
+#[test]
+fn a_cache_write_never_makes_a_priced_call_unpriced_or_cheaper() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    let raw: serde_json::Value =
+        serde_json::from_str(include_str!("../src/prices.json")).expect("JSON");
+    // Claude, and OpenAI from GPT-5.6 on, charge more for a write than for plain input.
+    let charges = |provider: &str, model: &str| {
+        let version = model
+            .strip_prefix("gpt-")
+            .and_then(|m| m.split('-').next()?.parse::<f64>().ok());
+        provider == "anthropic" || version.is_some_and(|v| v >= 5.6)
+    };
+    for provider in raw["providers"].as_array().expect("providers") {
+        let name = provider["name"].as_str().expect("name");
+        for (model, rates) in provider["models"].as_object().expect("models") {
+            let listed = rates.get("cache_write").is_some();
+            assert!(listed || !charges(name, model), "{model} needs cache_write");
+            for (tier, prompt) in ["standard", "flex", "priority"]
+                .into_iter()
+                .flat_map(|tier| [(tier, 1000), (tier, 300_000)])
+            {
+                let plain = call(model, prompt, 0).tier(tier);
+                let Ok(plain) = table.cost_on(&plain, DEC_31).map(total) else {
+                    continue;
+                };
+                let written = call(model, prompt, 0).tier(tier).write(500);
+                let written = table.cost_on(&written, DEC_31).map(total);
+                // Dearer only where the model lists a write price, in every tier and above the threshold too.
+                let dearer = written.map(|usd| usd > plain);
+                assert_eq!(dearer, Ok(listed), "{model} {tier} {prompt}");
+                assert!(written.is_ok_and(|usd| usd >= plain), "{model} {tier}");
+            }
+        }
     }
 }
 
