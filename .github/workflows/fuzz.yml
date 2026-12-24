@@ -1,18 +1,26 @@
 name: Fuzz
 
-# Feeds random bytes to the parsers that read other processes' traffic: HTTP/2 frames, HPACK, chunked bodies
-# and provider usage JSON. A minute per target on changes, ten minutes weekly; a crash uploads its input.
+# Feeds random bytes to the parsers of other processes' data: their traffic, memory maps and Go executables.
+# Each input has a memory and a time limit. A minute per target on changes, ten minutes weekly; a crash uploads its input.
 on:
   pull_request:
     branches: [main]
     paths:
       - 'honeybeepf-llm/honeybeepf-llm-core/**'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/maps.rs'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/elf_budget.rs'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/builtin/llm/gotls.rs'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/builtin/llm/http/**'
       - 'honeybeepf-llm/fuzz/**'
       - '.github/workflows/fuzz.yml'
   push:
     branches: [main]
     paths:
       - 'honeybeepf-llm/honeybeepf-llm-core/**'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/maps.rs'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/elf_budget.rs'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/builtin/llm/gotls.rs'
+      - 'honeybeepf-llm/honeybeepf-llm/src/probes/builtin/llm/http/**'
       - 'honeybeepf-llm/fuzz/**'
       - '.github/workflows/fuzz.yml'
   schedule:
@@ -29,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [h2_frames, hpack, chunked, usage]
+        target: [h2_frames, hpack, chunked, usage, maps, gotls, response_json, h1_response]
     env:
       SECONDS_PER_TARGET: ${{ github.event_name == 'schedule' && '600' || '60' }}
       TARGET: ${{ matrix.target }}
@@ -41,13 +49,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: nightly-2026-04-30
+          components: rust-src
+
+      # The agent's build script compiles its eBPF programs.
+      - name: Install bpf-linker
+        run: cargo install bpf-linker --locked --version 0.10.3
 
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --version 0.13.1 --locked
 
+      - name: Start from the seeds
+        run: cp -r honeybeepf-llm/fuzz/seeds honeybeepf-llm/fuzz/corpus
+
+      # The costliest input measured takes 3 s and 170 MB.
       - name: Fuzz
         working-directory: honeybeepf-llm
-        run: cargo fuzz run "$TARGET" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048
+        env:
+          ASAN_OPTIONS: quarantine_size_mb=16
+        run: >-
+          cargo fuzz run "$TARGET" -- -max_total_time="$SECONDS_PER_TARGET"
+          -rss_limit_mb=512 -malloc_limit_mb=128 -timeout=10
 
       - name: Keep the crashing input
         if: failure()

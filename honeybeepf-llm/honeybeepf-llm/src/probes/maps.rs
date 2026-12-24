@@ -78,6 +78,12 @@ pub fn of(pid: u32) -> io::Result<Maps<BufReader<File>>> {
     Ok(Maps::new(BufReader::new(file)))
 }
 
+/// The mappings in `text`, for the `maps` fuzz target.
+#[cfg(fuzzing)]
+pub fn fuzz_read(text: &[u8]) -> Maps<&[u8]> {
+    Maps::new(text)
+}
+
 impl<R: BufRead> Maps<R> {
     pub(crate) fn new(reader: R) -> Self {
         Self {
