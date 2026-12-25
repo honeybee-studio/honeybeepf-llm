@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Price sync renders nothing by default; on, its Role reaches one ConfigMap, its images are pinned by digest
-# and the agent is pointed at the synced file.
+# and the agent is pointed at the synced file. Its pods are placed like the agent's, and a long release name renders
+# a valid CronJob name.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 chart=charts/honeybeepf-llm
@@ -23,9 +24,22 @@ while read -r image; do
 done < <(sed -n 's/^ *image: "\(.*\)"$/\1/p' <<<"$sync")
 grep -q 'mountPath: /current' <<<"$sync" || err "the sync does not see the copy in use, so it cannot refuse an older table"
 
+cronjob_name() { awk '/^kind: / {c = /CronJob/} c && /^  name: / {print $2}'; }
+[ "$(cronjob_name <<<"$sync")" = "$name" ] || err "the CronJob is not named $name"
+# 53 characters, the longest release name Helm takes. The 38th is a dash, where the cut must not leave "--".
+long=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbb
+cron=$(helm template "$long" "$chart" "${on[@]}" --show-only templates/price-sync.yaml | tr -d '\r' | cronjob_name)
+[[ ${#cron} -le 52 && $cron == *[a-z0-9]-prices-synced && $cron != *--* ]] || err "CronJob name is not valid for a long release name: $cron"
+
+placed=$(helm template t "$chart" "${on[@]}" --show-only templates/price-sync.yaml --set nodeSelector.pool=infra \
+  --set 'tolerations[0].key=dedicated' --set 'tolerations[0].operator=Exists' --set 'imagePullSecrets[0].name=regcred' | tr -d '\r')
+for want in 'pool: infra' 'key: dedicated' 'name: regcred'; do
+  grep -q "^ .*$want$" <<<"$placed" || err "the CronJob's pods do not get '$want'"
+done
+
 ds=$(helm template t "$chart" "${on[@]}" --show-only templates/daemonset.yaml | tr -d '\r')
 grep -q 'value: /etc/honeybeepf-llm/prices-synced/prices.json' <<<"$ds" || err "the agent is not given the synced file"
 grep -q 'mountPath: /etc/honeybeepf-llm/prices-synced' <<<"$ds" || err "the synced ConfigMap is not mounted"
 
-[ "$fail" = 0 ] && echo "ok - price sync is off by default and scoped to one ConfigMap"
+[ "$fail" = 0 ] && echo "ok - price sync is off by default, scoped to one ConfigMap and placed like the agent"
 exit "$fail"
