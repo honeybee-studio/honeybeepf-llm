@@ -49,7 +49,8 @@ subjects:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ $name }}
+  # Kubernetes allows 52 characters here; the other names above allow more.
+  name: {{ include "honeybeepf-llm.fullname" $ | trunc 38 | trimSuffix "-" }}-prices-synced
   labels:
     {{- include "honeybeepf-llm.labels" $ | nindent 4 }}
 spec:
@@ -68,6 +69,18 @@ spec:
             app.kubernetes.io/instance: {{ $.Release.Name }}
             app.kubernetes.io/component: price-sync
         spec:
+          {{- with $.Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $.Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $.Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           serviceAccountName: {{ $name }}
           automountServiceAccountToken: true
           restartPolicy: Never
