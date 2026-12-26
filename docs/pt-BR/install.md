@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # Instalação { #install }
 
@@ -83,7 +83,7 @@ Para guardar mais de um mês, aumente juntos `prometheus.server.retention`, `pro
 
 ### Atualizar o Prometheus incluído para o Prometheus 3 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-Os charts posteriores à 0.6.0 incluem o Prometheus 3 (chart prometheus 29) em vez do Prometheus 2.48. O `helm upgrade` mantém o volume e os dados nele, e as regras de alerta e os dashboards funcionam como antes. Verifique primeiro estes pontos:
+Os charts posteriores à 0.6.0 incluem o Prometheus 3 em vez do Prometheus 2.48. O `helm upgrade` mantém o volume e os dados nele, e as regras de alerta e os dashboards funcionam como antes. Verifique primeiro estes pontos:
 
 - Voltar ao chart 0.6.0 pode causar perda de dados: o Prometheus 3 grava blocos de dados que só o Prometheus 2.55 ou posterior consegue ler, e o chart 0.6.0 roda o 2.48. Faça um snapshot do volume antes de atualizar se houver chance de você reverter a atualização.
 - Percentis de latência em uma janela que abrange a atualização podem ficar errados, porque o Prometheus 3 armazena o rótulo de bucket do histograma `le="1"` como `le="1.0"`; eles voltam a ficar certos assim que a janela não cobrir mais a atualização.

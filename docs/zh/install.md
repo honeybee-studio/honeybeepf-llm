@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # 安装 { #install }
 
@@ -83,7 +83,7 @@ helm upgrade --install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/c
 
 ### 将随附的 Prometheus 升级到 Prometheus 3 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-0.6.0 之后的 chart 随附 Prometheus 3（prometheus chart 29），而不是 Prometheus 2.48。`helm upgrade` 会保留卷及其中的数据，告警规则和仪表板也照常工作。请先检查以下几点：
+0.6.0 之后的 chart 随附 Prometheus 3，而不是 Prometheus 2.48。`helm upgrade` 会保留卷及其中的数据，告警规则和仪表板也照常工作。请先检查以下几点：
 
 - 回退到 0.6.0 chart 可能会丢失数据：Prometheus 3 写入的数据块只有 Prometheus 2.55 或更高版本才能读取，而 0.6.0 chart 运行的是 2.48。如果你可能回滚，请在升级前为卷创建快照。
 - 跨越升级时刻的时间窗口内的延迟百分位数可能有误，因为 Prometheus 3 将直方图桶标签 `le="1"` 存储为 `le="1.0"`；一旦窗口不再覆盖升级时刻，结果就会恢复正确。
