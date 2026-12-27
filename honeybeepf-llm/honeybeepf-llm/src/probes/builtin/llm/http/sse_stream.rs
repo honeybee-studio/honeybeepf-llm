@@ -225,11 +225,24 @@ mod tests {
     }
 
     #[test]
+    fn a_zstd_sse_past_16mb_in_one_read_is_decoded() {
+        let body = zstd(&big_sse());
+        let mut stream = SseStream::start_encoded(&encoded_head("zstd")).expect("SSE");
+        assert!(stream.feed(&chunked(&body, body.len())));
+        assert_eq!(tokens(stream.usage()), Some((11, 4)));
+    }
+
+    #[test]
     fn a_decompression_bomb_is_refused_at_the_cap() {
         // 17 MB with no event boundary: the cursor's partial line passes the cap, so the stream stops.
         let bomb = vec![b'a'; 17 * 1024 * 1024];
         assert_eq!(stream_tokens("gzip", &gzip(&bomb)), None);
         assert_eq!(stream_tokens("zstd", &zstd(&bomb)), None);
+        // The same size in blank lines, which leave no partial line.
+        let blank = zstd(&vec![b'\n'; 17 * 1024 * 1024]);
+        assert_eq!(stream_tokens("zstd", &blank), None);
+        let mut stream = SseStream::start_encoded(&encoded_head("zstd")).expect("SSE");
+        assert!(!stream.feed(&chunked(&blank, blank.len())));
     }
 
     #[test]
