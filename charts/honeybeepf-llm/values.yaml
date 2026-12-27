@@ -121,6 +121,7 @@ builtinProbes:
     # every price change (ghcr.io/honeybee-studio/prices), checks its signature and writes it to a ConfigMap the
     # agent rereads. The agent takes it only if it passes the table checks and is no older than its built-in table;
     # your `prices` still apply over it. Needs egress to ghcr.io and Sigstore. Off: the built-in table only.
+    # The CronJob's pods use the same nodeSelector, tolerations and imagePullSecrets as the agent.
     priceSync:
       enabled: false
       schedule: "17 */6 * * *"
