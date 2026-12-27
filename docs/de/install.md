@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # Installation { #install }
 
@@ -40,7 +40,7 @@ Es lädt die [Alert-Regeln](alerts.md) aus der ConfigMap `honeybeepf-llm-alert-r
 
 ### Kosten pro Namespace ansehen { #see-the-cost-per-namespace }
 
-Einige Minuten nach den ersten Aufrufen (der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde. Leiten Sie seinen Port weiter und lassen Sie diesen Befehl laufen:
+Etwa 3 Minuten nach den ersten Aufrufen (jede neue Zeitreihe [beginnt 90 Sekunden lang bei 0](metrics.md#a-new-series-starts-at-0), der Agent exportiert alle 30 Sekunden, Prometheus fragt jede Minute ab) liefert das mitgelieferte Prometheus die geschätzten USD pro aufrufendem Namespace in der letzten Stunde. Leiten Sie seinen Port weiter und lassen Sie diesen Befehl laufen:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
@@ -83,7 +83,7 @@ Um mehr als einen Monat aufzubewahren, erhöhen Sie `prometheus.server.retention
 
 ### Das mitgelieferte Prometheus auf Prometheus 3 aktualisieren { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-Charts nach 0.6.0 liefern Prometheus 3 (prometheus-Chart 29) statt Prometheus 2.48 mit. `helm upgrade` behält das Volume und die Daten darauf, und die Alert-Regeln und Dashboards funktionieren wie bisher. Prüfen Sie vorher Folgendes:
+Charts nach 0.6.0 liefern Prometheus 3 statt Prometheus 2.48 mit. `helm upgrade` behält das Volume und die Daten darauf, und die Alert-Regeln und Dashboards funktionieren wie bisher. Prüfen Sie vorher Folgendes:
 
 - Die Rückkehr zum Chart 0.6.0 kann zu Datenverlust führen: Prometheus 3 schreibt Datenblöcke, die nur Prometheus 2.55 oder neuer lesen kann, und im Chart 0.6.0 läuft 2.48. Erstellen Sie vor dem Upgrade einen Snapshot des Volumes, falls ein Rollback infrage kommt.
 - Latenz-Perzentile über ein Zeitfenster, das das Upgrade umfasst, können falsch sein, weil Prometheus 3 das Histogramm-Bucket-Label `le="1"` als `le="1.0"` speichert; sie stimmen wieder, sobald das Fenster das Upgrade nicht mehr abdeckt.

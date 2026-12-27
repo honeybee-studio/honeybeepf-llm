@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # Instalación { #install }
 
@@ -40,7 +40,7 @@ Carga las [reglas de alerta](alerts.md) desde el ConfigMap `honeybeepf-llm-alert
 
 ### Ver el costo por espacio de nombres { #see-the-cost-per-namespace }
 
-Unos minutos después de las primeras llamadas (el agente exporta cada 30 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora. Redirija su puerto y deje este comando en ejecución:
+Unos 3 minutos después de las primeras llamadas (cada serie nueva [empieza en 0](metrics.md#a-new-series-starts-at-0) durante 90 segundos, el agente exporta cada 30 segundos y Prometheus recopila cada minuto), consulte al Prometheus incluido el costo estimado en USD por espacio de nombres que llama durante la última hora. Redirija su puerto y deje este comando en ejecución:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
@@ -83,7 +83,7 @@ Para guardar más de un mes, aumente juntos `prometheus.server.retention`, `prom
 
 ### Actualizar el Prometheus incluido a Prometheus 3 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-Los charts posteriores a 0.6.0 incluyen Prometheus 3 (chart prometheus 29) en lugar de Prometheus 2.48. `helm upgrade` conserva el volumen y los datos que contiene, y las reglas de alerta y los dashboards funcionan como antes. Compruebe primero lo siguiente:
+Los charts posteriores a 0.6.0 incluyen Prometheus 3 en lugar de Prometheus 2.48. `helm upgrade` conserva el volumen y los datos que contiene, y las reglas de alerta y los dashboards funcionan como antes. Compruebe primero lo siguiente:
 
 - Volver al chart 0.6.0 puede provocar pérdida de datos: Prometheus 3 escribe bloques de datos que solo Prometheus 2.55 o posterior puede leer, y el chart 0.6.0 ejecuta 2.48. Haga una instantánea del volumen antes de actualizar si es posible que revierta la actualización.
 - Los percentiles de latencia sobre una ventana que abarca la actualización pueden ser incorrectos, porque Prometheus 3 guarda la etiqueta de bucket del histograma `le="1"` como `le="1.0"`; vuelven a ser correctos una vez que la ventana ya no incluye la actualización.

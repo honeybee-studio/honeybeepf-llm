@@ -54,6 +54,15 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 
 The bundled collector and Prometheus add labels of their own, such as `k8s_pod_name`, `k8s_node_name` and `namespace`: those name the agent's pod and node and the collector's namespace, not the caller. `instance` and `service_instance_id` are the agent's OpenTelemetry `service.instance.id`: the node name in Kubernetes (from `K8S_NODE_NAME`), or the host name in a binary install, where `OTEL_RESOURCE_ATTRIBUTES` can set another. It keeps the series of agents that share a Collector apart, and stays the same when the agent restarts; the bundled collector's `k8s_pod_name` still changes then.
 
+## A new series starts at 0
+
+`increase()` and `rate()` count how much a series grows between two scrapes, so a value that is already in its first sample is not counted: a Job that made one call would cost $0. The agent therefore exports each new counter series at 0 for 90 seconds, then adds everything it recorded meanwhile.
+
+- The first value reaches Prometheus 2 to 3 minutes after the call. Later calls of the same series are not held back.
+- It applies to every counter of calls, tokens and cost, and of what could not be recorded, since the dashboards, alerts and examples read all of them with `increase()` or `rate()`. It does not apply to `honeybeepf_llm_latency_seconds`, whose first observation is still missed, or to `honeybeepf_llm_events_total`, which starts with the agent.
+- 90 seconds is one Prometheus scrape (60 s) plus one export (30 s). If your Prometheus scrapes at another interval, set the chart's `output.otlp.scrapeInterval`, or `METRICS_SCRAPE_INTERVAL` in a [binary install](run-binary.md), in milliseconds. The sum is capped at 10 minutes.
+- An agent told to stop (a deleted pod, `systemctl stop`) first exports what it still holds back. `increase()` counts that only if Prometheus has already scraped the 0. An agent that is killed loses it.
+
 ## Managed Agents sessions
 
 A Claude Managed Agents session runs its model calls on Anthropic's side, so they never cross the node. What crosses it is the session's running totals: in the response that creates the session (`POST /v1/sessions`) and in each `session.usage` event on its event stream (`GET /v1/sessions/{id}/events/stream`), sent when the session goes idle. The agent keeps each session's last totals and records only what they grew by, under the pod that reads the stream.

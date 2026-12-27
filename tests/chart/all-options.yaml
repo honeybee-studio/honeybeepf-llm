@@ -3,6 +3,7 @@ output:
   otlp:
     endpoint: collector:4317
     exportInterval: 15000
+    scrapeInterval: 30000
 builtinProbes:
   llm:
     executables: true

@@ -35,7 +35,7 @@ It loads the [alert rules](alerts.md) from the agent chart's ConfigMap `honeybee
 
 ### See the cost per namespace
 
-A few minutes after the first calls (the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour. Forward its port and leave this running:
+About 3 minutes after the first calls (each new series [starts at 0](metrics.md#a-new-series-starts-at-0) for 90 seconds, the agent exports every 30 seconds and Prometheus scrapes every minute), ask the bundled Prometheus for the estimated USD per calling namespace over the last hour. Forward its port and leave this running:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
@@ -78,7 +78,7 @@ To keep more than a month, raise `prometheus.server.retention`, `prometheus.serv
 
 ### Upgrading the bundled Prometheus to Prometheus 3
 
-Charts after 0.6.0 bundle Prometheus 3 (prometheus chart 29) instead of Prometheus 2.48. `helm upgrade` keeps the volume and the data on it, and the alert rules and dashboards work as before. Check these first:
+Charts after 0.6.0 bundle Prometheus 3 instead of Prometheus 2.48. `helm upgrade` keeps the volume and the data on it, and the alert rules and dashboards work as before. Check these first:
 
 - Going back to the 0.6.0 chart can lose data: Prometheus 3 writes data blocks that only Prometheus 2.55 or later can read, and the 0.6.0 chart runs 2.48. Snapshot the volume before upgrading if you might roll back.
 - Latency percentiles over a window that spans the upgrade can be wrong, because Prometheus 3 stores the histogram bucket label `le="1"` as `le="1.0"`; they are right again once the window no longer covers the upgrade.

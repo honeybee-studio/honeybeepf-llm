@@ -10,7 +10,7 @@ use honeybeepf_llm_core::types::UsageInfo;
 
 use super::body::parse_response_json_value;
 use super::json;
-use super::sse::merge_usage_event;
+use super::sse::{MergedUsage, merge_usage_event};
 
 /// Total length, headers length and prelude CRC, each a big-endian u32.
 const PRELUDE_LEN: usize = 12;
@@ -43,7 +43,7 @@ pub(super) struct EventStreamCursor {
     decoded: Vec<u8>,
     progress: Progress,
     /// Usage-bearing events merged in order, as for SSE.
-    acc: Option<Value>,
+    acc: MergedUsage,
 }
 
 /// An invoke stream `chunk` payload: the model's own event, base64-encoded.
@@ -89,7 +89,7 @@ impl EventStreamCursor {
     /// The merged usage once the last event was read; a failed stream is an error call.
     pub(super) fn usage(&self) -> Option<UsageInfo> {
         match self.progress {
-            Progress::Ended => self.acc.as_ref().and_then(parse_response_json_value),
+            Progress::Ended => self.acc.body.as_ref().and_then(parse_response_json_value),
             Progress::Failed => Some(UsageInfo::default()),
             Progress::Open | Progress::Broken => None,
         }
@@ -167,9 +167,11 @@ impl EventStreamCursor {
         if let Some(metrics) = metrics {
             let acc = self
                 .acc
+                .body
                 .get_or_insert_with(|| Value::Object(serde_json::Map::default()));
             if let Some(acc) = acc.as_object_mut() {
-                acc.insert(INVOCATION_METRICS.to_owned(), metrics);
+                let key = INVOCATION_METRICS.to_owned();
+                json::insert(acc, key, metrics, &mut self.acc.weight);
             }
             self.progress = Progress::Ended;
         }

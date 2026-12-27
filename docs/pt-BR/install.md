@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # Instalação { #install }
 
@@ -40,7 +40,7 @@ Ele carrega as [regras de alerta](alerts.md) do ConfigMap `honeybeepf-llm-alert-
 
 ### Ver o custo por namespace { #see-the-cost-per-namespace }
 
-Alguns minutos depois das primeiras chamadas (o agente exporta a cada 30 segundos e o Prometheus coleta a cada minuto), consulte no Prometheus incluído o custo estimado em USD por namespace chamador na última hora. Encaminhe a porta dele e deixe este comando rodando:
+Cerca de 3 minutos depois das primeiras chamadas (cada série nova [começa em 0](metrics.md#a-new-series-starts-at-0) por 90 segundos, o agente exporta a cada 30 segundos e o Prometheus coleta a cada minuto), consulte no Prometheus incluído o custo estimado em USD por namespace chamador na última hora. Encaminhe a porta dele e deixe este comando rodando:
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
@@ -83,7 +83,7 @@ Para guardar mais de um mês, aumente juntos `prometheus.server.retention`, `pro
 
 ### Atualizar o Prometheus incluído para o Prometheus 3 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-Os charts posteriores à 0.6.0 incluem o Prometheus 3 (chart prometheus 29) em vez do Prometheus 2.48. O `helm upgrade` mantém o volume e os dados nele, e as regras de alerta e os dashboards funcionam como antes. Verifique primeiro estes pontos:
+Os charts posteriores à 0.6.0 incluem o Prometheus 3 em vez do Prometheus 2.48. O `helm upgrade` mantém o volume e os dados nele, e as regras de alerta e os dashboards funcionam como antes. Verifique primeiro estes pontos:
 
 - Voltar ao chart 0.6.0 pode causar perda de dados: o Prometheus 3 grava blocos de dados que só o Prometheus 2.55 ou posterior consegue ler, e o chart 0.6.0 roda o 2.48. Faça um snapshot do volume antes de atualizar se houver chance de você reverter a atualização.
 - Percentis de latência em uma janela que abrange a atualização podem ficar errados, porque o Prometheus 3 armazena o rótulo de bucket do histograma `le="1"` como `le="1.0"`; eles voltam a ficar certos assim que a janela não cobrir mais a atualização.

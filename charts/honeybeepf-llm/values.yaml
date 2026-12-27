@@ -28,6 +28,9 @@ output:
     # Milliseconds between metric exports (OTEL_METRIC_EXPORT_INTERVAL); empty is 30000. More often than
     # Prometheus scrapes the collector only adds work for both.
     exportInterval: ""
+    # Milliseconds between Prometheus' scrapes of the collector (METRICS_SCRAPE_INTERVAL); empty is 60000. A new
+    # series is exported at 0 for this plus exportInterval, since increase() never counts its first sample.
+    scrapeInterval: ""
 
 serviceAccount:
   create: true
@@ -118,6 +121,7 @@ builtinProbes:
     # every price change (ghcr.io/honeybee-studio/prices), checks its signature and writes it to a ConfigMap the
     # agent rereads. The agent takes it only if it passes the table checks and is no older than its built-in table;
     # your `prices` still apply over it. Needs egress to ghcr.io and Sigstore. Off: the built-in table only.
+    # The CronJob's pods use the same nodeSelector, tolerations and imagePullSecrets as the agent.
     priceSync:
       enabled: false
       schedule: "17 */6 * * *"

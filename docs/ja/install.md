@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob d27c0ce02e15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # インストール { #install }
 
@@ -40,7 +40,7 @@ kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
 
 ### Namespace ごとのコストを見る { #see-the-cost-per-namespace }
 
-最初の呼び出しから数分後 (エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。ポートを転送し、実行したままにしておきます。
+最初の呼び出しから約 3 分後 (新しい系列は 90 秒間 [0 から始まり](metrics.md#a-new-series-starts-at-0)、エージェントは 30 秒ごとにエクスポートし、Prometheus は 1 分ごとに収集します)、同梱の Prometheus に、呼び出し元 Namespace ごとの直近 1 時間の推定 USD を問い合わせます。ポートを転送し、実行したままにしておきます。
 
 ```bash
 kubectl -n honeybeepf port-forward svc/honeybeepf-llm-prometheus-server 9090:80
@@ -83,7 +83,7 @@ helm upgrade --install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/c
 
 ### 同梱の Prometheus を Prometheus 3 にアップグレードする { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-0.6.0 より後のチャートは、Prometheus 2.48 の代わりに Prometheus 3 (prometheus チャート 29) を同梱しています。`helm upgrade` ではボリュームとその上のデータが残り、アラートルールとダッシュボードはこれまでどおり動作します。先に次の点を確認してください。
+0.6.0 より後のチャートは、Prometheus 2.48 の代わりに Prometheus 3 を同梱しています。`helm upgrade` ではボリュームとその上のデータが残り、アラートルールとダッシュボードはこれまでどおり動作します。先に次の点を確認してください。
 
 - 0.6.0 のチャートに戻すと、データが失われることがあります。Prometheus 3 が書き込むデータブロックは Prometheus 2.55 以降でしか読めず、0.6.0 のチャートは 2.48 を実行します。ロールバックする可能性がある場合は、アップグレードの前にボリュームのスナップショットを取ってください。
 - アップグレードをまたぐ時間範囲のレイテンシーのパーセンタイルは、正しくない値になることがあります。Prometheus 3 はヒストグラムのバケットラベル `le="1"` を `le="1.0"` として保存するためです。時間範囲がアップグレード時点を含まなくなれば、再び正しい値になります。

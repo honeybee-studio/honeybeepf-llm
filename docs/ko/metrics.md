@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 0765f829ef8e -->
+<!-- translated from docs/en/metrics.md, git blob 191f7ded62ba -->
 
 # 메트릭 { #metrics }
 
@@ -58,6 +58,15 @@
 | `hop` | `gateway: true`인 프로바이더 항목으로 가는 호출이면 `gateway`. 그 외에는 없으므로, `{hop!="gateway"}`는 클러스터 안의 게이트웨이를 거치는 호출을 한 번만 셈([게이트웨이를 거치는 호출](cost.md#calls-through-a-gateway)) |
 
 함께 제공되는 Collector와 Prometheus는 `k8s_pod_name`, `k8s_node_name`, `namespace` 같은 자체 레이블을 붙입니다. 이 레이블은 호출한 쪽이 아니라 에이전트의 파드와 노드, Collector의 네임스페이스를 가리킵니다. `instance`와 `service_instance_id`는 에이전트의 OpenTelemetry `service.instance.id`입니다. Kubernetes에서는 노드 이름(`K8S_NODE_NAME`)이고, 바이너리 설치에서는 호스트 이름이며 `OTEL_RESOURCE_ATTRIBUTES`로 다른 값을 정할 수 있습니다. 한 Collector를 함께 쓰는 에이전트들의 시리즈를 서로 구분해 주며, 에이전트를 다시 시작해도 바뀌지 않습니다. 다만 함께 제공되는 Collector가 붙이는 `k8s_pod_name`은 이때 바뀝니다.
+
+## 새 시리즈는 0에서 시작 { #a-new-series-starts-at-0 }
+
+`increase()`와 `rate()`는 두 번의 수집 사이에 시리즈가 늘어난 만큼을 세므로, 첫 샘플에 이미 들어 있는 값은 세지 않습니다. 호출을 한 번만 한 Job의 비용이 $0으로 나오는 셈입니다. 그래서 에이전트는 새 카운터 시리즈를 90초 동안 0으로 내보낸 뒤, 그동안 기록한 것을 모두 더합니다.
+
+- 첫 값은 호출 2~3분 뒤에 Prometheus에 도달합니다. 같은 시리즈의 이후 호출은 늦추지 않습니다.
+- 호출, 토큰, 비용과 기록하지 못한 것을 세는 모든 카운터에 적용됩니다. 대시보드, 알림, 예제가 모두 `increase()`나 `rate()`로 읽기 때문입니다. `honeybeepf_llm_latency_seconds`에는 적용되지 않아 첫 관측값이 여전히 빠지며, 에이전트와 함께 시작하는 `honeybeepf_llm_events_total`에도 적용되지 않습니다.
+- 90초는 Prometheus 수집 한 번(60초)과 내보내기 한 번(30초)을 더한 값입니다. Prometheus의 수집 간격이 다르면 차트의 `output.otlp.scrapeInterval`을, [바이너리 설치](run-binary.md)에서는 `METRICS_SCRAPE_INTERVAL`을 밀리초로 설정하세요. 합은 최대 10분입니다.
+- 종료 요청을 받은 에이전트(파드 삭제, `systemctl stop`)는 아직 내보내지 않은 값을 먼저 내보냅니다. Prometheus가 0을 이미 수집했을 때만 `increase()`가 그 값을 셉니다. 강제로 종료된 에이전트는 그 값을 잃습니다.
 
 ## Managed Agents 세션 { #managed-agents-sessions }
 

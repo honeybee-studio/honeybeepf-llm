@@ -21,6 +21,9 @@ data:
   {{- with .Values.output.otlp.exportInterval }}
   OTEL_METRIC_EXPORT_INTERVAL: {{ . | quote }}
   {{- end }}
+  {{- with .Values.output.otlp.scrapeInterval }}
+  METRICS_SCRAPE_INTERVAL: {{ . | quote }}
+  {{- end }}
   {{- end }}
 
   # === LLM Probes ===
