@@ -727,6 +727,26 @@ fn events_are_merged_within_the_event_limit() {
 }
 
 #[test]
+fn may_be_used_takes_a_null_usage_only_beside_a_message() {
+    for (data, used) in [
+        (r#"{"choices":[]}"#, false),
+        (r#"{"message":{"model":"m"}}"#, false),
+        (r#"{"choices":[],"usage":null}"#, false),
+        (r#"{"a":{"usage":null},"usage":null}"#, false),
+        (r#"{"usage":null,"message":{"model":"m"}}"#, true),
+        (r#"{"message":{"model":"m","usage":null}}"#, true),
+        (r#"{"a":{"usage":null},"usage":{"input_tokens":1}}"#, true),
+        (r#"{"usage":{"input_tokens":1},"a":{"usage":null}}"#, true),
+        (r#"{"usageMetadata":{"promptTokenCount":1}}"#, true),
+        (r#"{"response":{"status":"failed","usage":null}}"#, true),
+        (r#"{"content_block":{"type":"fallback"}}"#, true),
+        (r#"{"\u0075sage":{"input_tokens":1}}"#, true),
+    ] {
+        assert_eq!(may_be_used(data), used, "{data}");
+    }
+}
+
+#[test]
 fn ends_stream_takes_a_finish_reason_only_with_a_value() {
     for (line, ends) in [
         (r#"data: {"choices":[{"finish_reason":null}]}"#, false),
