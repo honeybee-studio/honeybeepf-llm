@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # Installation { #install }
 
@@ -83,7 +83,7 @@ Um mehr als einen Monat aufzubewahren, erhöhen Sie `prometheus.server.retention
 
 ### Das mitgelieferte Prometheus auf Prometheus 3 aktualisieren { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-Charts nach 0.6.0 liefern Prometheus 3 (prometheus-Chart 29) statt Prometheus 2.48 mit. `helm upgrade` behält das Volume und die Daten darauf, und die Alert-Regeln und Dashboards funktionieren wie bisher. Prüfen Sie vorher Folgendes:
+Charts nach 0.6.0 liefern Prometheus 3 statt Prometheus 2.48 mit. `helm upgrade` behält das Volume und die Daten darauf, und die Alert-Regeln und Dashboards funktionieren wie bisher. Prüfen Sie vorher Folgendes:
 
 - Die Rückkehr zum Chart 0.6.0 kann zu Datenverlust führen: Prometheus 3 schreibt Datenblöcke, die nur Prometheus 2.55 oder neuer lesen kann, und im Chart 0.6.0 läuft 2.48. Erstellen Sie vor dem Upgrade einen Snapshot des Volumes, falls ein Rollback infrage kommt.
 - Latenz-Perzentile über ein Zeitfenster, das das Upgrade umfasst, können falsch sein, weil Prometheus 3 das Histogramm-Bucket-Label `le="1"` als `le="1.0"` speichert; sie stimmen wieder, sobald das Fenster das Upgrade nicht mehr abdeckt.

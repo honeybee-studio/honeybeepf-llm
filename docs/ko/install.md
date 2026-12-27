@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob c1cbe57e2f15 -->
+<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
 
 # 설치 { #install }
 
@@ -83,7 +83,7 @@ helm upgrade --install honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/c
 
 ### 함께 제공되는 Prometheus를 Prometheus 3으로 업그레이드하기 { #upgrading-the-bundled-prometheus-to-prometheus-3 }
 
-0.6.0보다 새 차트는 Prometheus 2.48 대신 Prometheus 3(prometheus 차트 29)을 함께 제공합니다. `helm upgrade`는 볼륨과 그 안의 데이터를 유지하며, 알림 규칙과 대시보드는 이전처럼 동작합니다. 먼저 다음을 확인하세요:
+0.6.0보다 새 차트는 Prometheus 2.48 대신 Prometheus 3을 함께 제공합니다. `helm upgrade`는 볼륨과 그 안의 데이터를 유지하며, 알림 규칙과 대시보드는 이전처럼 동작합니다. 먼저 다음을 확인하세요:
 
 - 0.6.0 차트로 되돌아가면 데이터를 잃을 수 있습니다. Prometheus 3이 기록하는 데이터 블록은 Prometheus 2.55 이상만 읽을 수 있는데, 0.6.0 차트는 2.48을 실행합니다. 롤백할 가능성이 있다면 업그레이드하기 전에 볼륨의 스냅샷을 만들어 두세요.
 - 업그레이드 시점에 걸친 구간의 지연 시간 백분위수는 틀릴 수 있습니다. Prometheus 3은 히스토그램 버킷 레이블 `le="1"`을 `le="1.0"`으로 저장하기 때문입니다. 구간이 더 이상 업그레이드 시점을 포함하지 않게 되면 다시 올바르게 나옵니다.
