@@ -988,23 +988,26 @@ fn a_completed_success_stream_without_usage_counts_usage_absent() {
 }
 
 #[test]
-fn an_error_stream_without_usage_is_not_usage_absent() {
+fn an_error_status_without_an_error_key_is_one_failed_call() {
     let head = frame(1, 0x4, 1, &lit(b":status", b"503"));
     let body = frame(0, 0x1, 1, b"{\"message\":\"unavailable\"}");
-    let mut unparsed = 0;
+    let (mut failed, mut unparsed) = (0, 0);
     let mut conn = H2Conn::new();
     {
-        let mut on = |e| {
-            if matches!(e, H2Event::Unparsed { .. }) {
-                unparsed += 1;
+        let mut on = |e| match e {
+            H2Event::Recorded { usage, status, .. } => {
+                assert_eq!((usage.prompt_tokens, status), (0, Some(503)));
+                failed += 1;
             }
+            H2Event::Unparsed { .. } => unparsed += 1,
+            _ => {}
         };
         conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, &mut on);
         conn.feed(LlmDirection::Write, &req(1), H2Gap::None, &mut on);
         conn.feed(LlmDirection::Read, &head, H2Gap::None, &mut on);
         conn.feed(LlmDirection::Read, &body, H2Gap::None, &mut on);
     }
-    assert_eq!(unparsed, 0);
+    assert_eq!((failed, unparsed), (1, 0));
 }
 
 /// A 200 text/event-stream response that aborts with `event: error` instead of its final usage: counted

@@ -11,6 +11,7 @@ use honeybeepf_llm_core::types::{LlmDirection, UsageInfo};
 
 use super::super::agent_session::{Created, SessionEvent, stream_session};
 use super::super::body::{BackgroundState, is_response_id};
+use super::super::is_error_status;
 use super::super::registry::{PROVIDER_REGISTRY, detect_by_shape};
 use super::stream::H2Stream;
 use crate::probes::builtin::llm::processor::{H2Gap, UnparsedReason};
@@ -445,7 +446,16 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
     let (success, errored) = (s.is_success(), s.errored());
     let poll = s.poll().map(Box::<str>::from);
     let counts = s.counts_unparsed();
-    let (usage, background) = s.finish_named();
+    let (mut usage, background) = s.finish_named();
+    // An error with no `error` key (Bedrock, a proxy's page) is a failed call like one with it.
+    if usage.is_none()
+        && !speculative
+        && poll.is_none()
+        && matched != MatchedBy::Shape
+        && status.is_some_and(is_error_status)
+    {
+        usage = Some(s.failed_usage());
+    }
     if speculative {
         if let Some(usage) = usage {
             on(H2Event::Recorded {
@@ -502,7 +512,7 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
         });
     } else if success {
         // A matched 2xx call whose completed stream carried no usage (an embedding with none, or a chunk
-        // missed), apart from the capture-loss and too-large reasons; a non-2xx end records nothing.
+        // missed), apart from the capture-loss and too-large reasons.
         on(H2Event::Unparsed {
             reason: UnparsedReason::UsageAbsent,
             matched,

@@ -65,6 +65,11 @@ fn matched_by(by_host: Option<&ProviderConfig>) -> MatchedBy {
     }
 }
 
+/// Whether an HTTP status says the call failed.
+pub(crate) fn is_error_status(status: u16) -> bool {
+    status >= 400
+}
+
 /// Protocol-specific parser interface
 pub trait ProtocolParser: Send + Sync {
     /// Detect if this buffer is an LLM request. Returns the matched path/info if yes.

@@ -655,7 +655,7 @@ fn test_stored_completion_retrieval_is_not_recorded() {
 }
 
 #[test]
-fn test_response_without_usage_is_unparsed_when_next_request_starts() {
+fn test_an_error_status_without_an_error_key_is_one_failed_call() {
     let mut p = StreamProcessor::new();
     let bad_gateway = b"HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nContent-Length: 34\r\n\r\n<html><body>502 Bad Gateway</body>";
     let mut out = exchange(&mut p, MESSAGES_REQUEST, bad_gateway);
@@ -664,9 +664,26 @@ fn test_response_without_usage_is_unparsed_when_next_request_starts() {
         MESSAGES_REQUEST,
         &h1("application/json", MESSAGES_RESPONSE),
     ));
-    assert_eq!(unparsed(&out), [UnparsedReason::NextRequest], "{out:?}");
-    assert_eq!(count(&out, Outcome::Recorded), 1, "{out:?}");
-    assert_eq!(out.last(), Some(&Outcome::Recorded), "{out:?}");
+    // The 502 when it ends, then the next request's answer.
+    assert!(unparsed(&out).is_empty(), "{out:?}");
+    assert_eq!(count(&out, Outcome::Recorded), 2, "{out:?}");
+}
+
+#[test]
+fn test_an_error_without_a_length_is_a_failed_call_when_its_connection_ends() {
+    let throttled = b"HTTP/1.1 429 Too Many Requests\r\n\r\n{\"message\":\"Too many tokens\"}";
+    let mut p = StreamProcessor::new();
+    let out = exchange(&mut p, MESSAGES_REQUEST, throttled);
+    assert_eq!(count(&out, Outcome::Recorded), 0, "{out:?}");
+    assert_eq!(p.close_idle(7), Outcome::Recorded);
+}
+
+#[test]
+fn test_a_redirect_is_not_a_failed_call() {
+    let mut p = StreamProcessor::new();
+    let moved = b"HTTP/1.1 307 Temporary Redirect\r\nContent-Length: 2\r\n\r\nok";
+    let out = exchange(&mut p, MESSAGES_REQUEST, moved);
+    assert_eq!(count(&out, Outcome::Recorded), 0, "{out:?}");
 }
 
 // A complete 2xx response that carried no usage (an embedding whose provider omits it) is counted
@@ -980,8 +997,8 @@ fn test_chunked_response_with_trailers_frees_next_request() {
         MESSAGES_REQUEST,
         &h1("application/json", MESSAGES_RESPONSE),
     ));
-    assert_eq!(unparsed(&out), [UnparsedReason::NextRequest], "{out:?}");
-    assert_eq!(out.last(), Some(&Outcome::Recorded), "{out:?}");
+    assert!(unparsed(&out).is_empty(), "{out:?}");
+    assert_eq!(count(&out, Outcome::Recorded), 2, "{out:?}");
 }
 
 #[test]
