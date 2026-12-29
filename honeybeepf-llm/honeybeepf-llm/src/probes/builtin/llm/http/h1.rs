@@ -25,6 +25,7 @@ const RESCAN_BUDGET: usize = 4 * MAX_RESPONSE_BUFFER_SIZE;
 #[derive(Default)]
 pub struct ResponseProgress {
     chunks: Dechunker,
+    end: ChunkedEnd,
     sse: SseCursor,
     events: EventStreamCursor,
     background: Option<BackgroundState>,
@@ -142,6 +143,36 @@ impl Dechunker {
     }
 }
 
+/// Finds the end of a chunked body across reads: its last chunk and trailer section, by following the chunk sizes.
+struct ChunkedEnd {
+    /// Body offset of the next byte the walk has not used.
+    pos: usize,
+    walk: ChunkWalk,
+}
+
+impl Default for ChunkedEnd {
+    fn default() -> Self {
+        Self {
+            pos: 0,
+            walk: ChunkWalk::new(ENDED_RULES),
+        }
+    }
+}
+
+impl ChunkedEnd {
+    /// Whether `body`, which starts with what earlier calls were given, has ended.
+    fn reached(&mut self, body: &[u8]) -> bool {
+        let rest = body.get(self.pos..).unwrap_or_default();
+        self.pos += self.walk.walk(rest, |_| {});
+        match self.walk.state() {
+            ChunkState::Ended => true,
+            // Bytes lost in capture break the framing; then only the terminator bytes are left to go by.
+            ChunkState::Broken => body.ends_with(b"0\r\n\r\n"),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Http11Parser;
 
@@ -201,8 +232,8 @@ impl Http11Parser {
     }
 
     /// Whether the buffer holds a whole HTTP/1.1 response by its framing, after any 1xx interim responses.
-    pub fn is_complete_response(buffer: &[u8]) -> bool {
-        final_head(buffer).is_some_and(|head| head.framing.ended(head.body))
+    pub fn is_complete_response(buffer: &[u8], progress: &mut ResponseProgress) -> bool {
+        final_head(buffer).is_some_and(|head| head.framing.ended(head.body, &mut progress.end))
     }
 
     /// Whether a complete 2xx response framed by Content-Length is buffered. Only Content-Length is
@@ -248,10 +279,10 @@ pub(super) enum Framing {
 
 impl Framing {
     /// Whether the body holds all the framing announces.
-    fn ended(self, body: &[u8]) -> bool {
+    fn ended(self, body: &[u8], end: &mut ChunkedEnd) -> bool {
         match self {
             Framing::Length(len) => body.len() >= len,
-            Framing::Chunked => chunked_ended(body),
+            Framing::Chunked => end.reached(body),
             Framing::UntilClose => false,
         }
     }
@@ -348,7 +379,7 @@ pub(super) fn plain_sse_body(buffer: &[u8]) -> Option<(Framing, &[u8])> {
 /// Status and decoded body of a whole response; None until its framing ended, or if it cannot be decoded.
 pub(super) fn whole_body(buffer: &[u8]) -> Option<(u16, std::borrow::Cow<'_, [u8]>)> {
     let head = final_head(buffer)?;
-    if !head.framing.ended(head.body) {
+    if !head.framing.ended(head.body, &mut ChunkedEnd::default()) {
         return None;
     }
     let body = if head.framing == Framing::Chunked {
@@ -431,9 +462,9 @@ impl ProtocolParser for Http11Parser {
         let is_encoded = encoding::is_encoded(head.headers());
 
         // SSE events can straddle chunk boundaries, so they are read only after dechunking.
-        // JSON bodies are walked too: where the walk stops tells `ended` when the full check is worth it.
         let ResponseProgress {
             chunks,
+            end,
             sse,
             events,
             background,
@@ -462,20 +493,12 @@ impl ProtocolParser for Http11Parser {
         };
         let framed_end = framed_end && !std::mem::replace(framed_read, true);
         // A close-delimited body has no end to wait for, so it is decoded as it stands.
-        // A chunked body can only have ended once the walk stopped or it ends in the terminator.
-        let ended = |rescanned: &mut usize| match head.framing {
-            Framing::Chunked => {
-                (chunks.stopped() || body.ends_with(b"0\r\n\r\n"))
-                    && may_rescan(rescanned, body.len(), framed_end)
-                    && chunked_ended(body)
-            }
-            framing => framing == Framing::UntilClose || framing.ended(body),
-        };
+        let mut ended = || head.framing == Framing::UntilClose || head.framing.ended(body, end);
 
         if feed_sse {
             // A truncated read desyncs the chunk framing; once the stream has ended, fall back to raw lines.
             let usage = sse.usage().or_else(|| {
-                if is_chunked && ended(rescanned) && may_rescan(rescanned, body.len(), framed_end) {
+                if is_chunked && ended() && may_rescan(rescanned, body.len(), framed_end) {
                     parse_sse_body(body)
                 } else {
                     None
@@ -485,12 +508,17 @@ impl ProtocolParser for Http11Parser {
         }
 
         // Decoding is not incremental, so wait for the framed end.
-        if is_encoded && !ended(rescanned) {
+        if is_encoded && !ended() {
             return None;
         }
         // Dechunking and decoding read the whole body again; a plain body is only parsed once it may be whole.
         let whole_pass = is_chunked || is_encoded;
-        if whole_pass && !may_rescan(rescanned, body.len(), framed_end) {
+        let may_read = if whole_pass {
+            may_rescan(rescanned, body.len(), framed_end)
+        } else {
+            framed_end || *rescanned <= RESCAN_BUDGET
+        };
+        if !may_read {
             return None;
         }
 
@@ -514,10 +542,14 @@ impl ProtocolParser for Http11Parser {
         }
 
         let trimmed = byte_utils::trim_trailing_whitespace(&decompressed);
+        let blank = trimmed.iter().take_while(|b| b.is_ascii_whitespace());
+        let blank = blank.count();
+        // The next read goes through the same blanks again.
+        *rescanned += blank + decompressed.len() - trimmed.len();
 
         // Streamed JSON arrays (Gemini streamGenerateContent without alt=sse): usage is in the last
         // element, read the same way as past the buffer limit.
-        let is_json_array = trimmed.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'[');
+        let is_json_array = trimmed.get(blank) == Some(&b'[');
         let close = if is_json_array { b']' } else { b'}' };
         if trimmed.last() != Some(&close)
             || !whole_pass && !may_rescan(rescanned, body.len(), framed_end)
@@ -547,19 +579,7 @@ fn stream_end(
     usage
 }
 
-/// Whether a chunked body holds its last chunk and trailer section, found by following the chunk sizes.
-fn chunked_ended(body: &[u8]) -> bool {
-    let mut walk = ChunkWalk::new(ENDED_RULES);
-    walk.walk(body, |_| {});
-    match walk.state() {
-        ChunkState::Ended => true,
-        // Bytes lost in capture break the framing; then only the terminator bytes are left to go by.
-        ChunkState::Broken => body.ends_with(b"0\r\n\r\n"),
-        _ => false,
-    }
-}
-
-/// Chunk rules for `chunked_ended`: RFC 9112 extensions and trailers, CRLF after data checked.
+/// Chunk rules for `ChunkedEnd`: RFC 9112 extensions and trailers, CRLF after data checked.
 const ENDED_RULES: ChunkRules = ChunkRules {
     extensions: true,
     utf8_line: false,
@@ -567,7 +587,7 @@ const ENDED_RULES: ChunkRules = ChunkRules {
     // A chunk the response buffer can never hold is a garbled size line, not one still arriving.
     max_size: MAX_RESPONSE_BUFFER_SIZE,
     bare_lf_breaks: false,
-    max_line: usize::MAX,
+    max_line: ChunkRules::LONG_LINE,
 };
 
 fn content_length(headers: &[httparse::Header]) -> Option<usize> {
