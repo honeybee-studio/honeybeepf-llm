@@ -18,14 +18,17 @@ pub struct ChunkRules {
 }
 
 impl ChunkRules {
-    /// Plain sizes only, the bytes after chunk data skipped unread, and no limits.
+    /// A `max_line` far past any real size line or trailer; a line still arriving is read again on each walk.
+    pub const LONG_LINE: usize = 16 * 1024;
+
+    /// Plain sizes only, the bytes after chunk data skipped unread, and any size.
     pub const BASIC: Self = Self {
         extensions: false,
         utf8_line: false,
         data_crlf: false,
         max_size: usize::MAX,
         bare_lf_breaks: false,
-        max_line: usize::MAX,
+        max_line: Self::LONG_LINE,
     };
 }
 

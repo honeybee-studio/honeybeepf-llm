@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob f2c24fbdc03c -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -88,7 +88,7 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 |---|---|
 | `input` | 既未从缓存读取、也未写入缓存的提示 token |
 | `cache_read` | 由服务商缓存提供的提示 token |
-| `cache_write` | 写入服务商缓存的提示 token |
+| `cache_write` | 写入服务商缓存的提示 token；对于没有缓存写入价格的模型，计入 `input` |
 | `output` | 全部补全 token，包括推理 token |
 | `agent_session` | [Managed Agents 会话](metrics.md#managed-agents-sessions)的标价成本增加的部分：会话自己报告的、按 Anthropic 标价计算的模型 token、运行时间和服务器端工具。这些行没有 `price_table_version` |
 
@@ -122,4 +122,4 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `unknown_model` | 模型名称缺失或不在价格表中 |
 | `missing_price` | 调用所需的某个价格缺失或已过最后有效日期 |
 | `unsupported_modifier` | 调用的服务等级、速度或地域修饰符没有价格 |
-| `inconsistent_usage` | 上报的缓存 token 数超过了它们所属的提示 token 总数 |
+| `inconsistent_usage` | 上报的从缓存读取的 token 数超过了它们所属的提示 token 总数 |

@@ -437,14 +437,17 @@ impl StreamProcessor {
     }
 
     /// Whether a whole HTTP/1.1 response without usage is buffered, so the next Write starts a new request.
-    fn awaits_http11_response(&self) -> bool {
+    fn awaits_http11_response(&mut self) -> bool {
         match &self.state {
             // A Write before that is a request body sent after `100 Continue`; a body past 16 MB is
             // long past it, and a lost read would otherwise let its walk run into the next response.
             ProcessorState::ProcessingResponse { parser, .. } => {
                 self.past_limit.is_some()
                     || !parser.writes_during_response()
-                        && http::Http11Parser::is_complete_response(&self.read_buf)
+                        && http::Http11Parser::is_complete_response(
+                            &self.read_buf,
+                            &mut self.read_progress,
+                        )
             }
             _ => false,
         }
@@ -624,7 +627,10 @@ impl StreamProcessor {
                     // A record-only call's usage is not read at all; the call is counted when its
                     // response framing ends, matching the HTTP/2 path, which counts every stream end.
                     if let Some(reason) = self.record_only {
-                        if http::Http11Parser::is_complete_response(&self.read_buf) {
+                        if http::Http11Parser::is_complete_response(
+                            &self.read_buf,
+                            &mut self.read_progress,
+                        ) {
                             self.state = ProcessorState::Finished;
                             if reason == UnparsedReason::AgentSession {
                                 self.note_created_session(background, ctx);

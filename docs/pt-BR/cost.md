@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob f2c24fbdc03c -->
+<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
 
 # Custos e preços { #cost-and-prices }
 
@@ -88,7 +88,7 @@ Como na fatura de um provedor. Uma parte igual a zero não é somada, então uma
 |---|---|
 | `input` | tokens de prompt que não foram lidos do cache nem gravados nele |
 | `cache_read` | tokens de prompt servidos a partir do cache do provedor |
-| `cache_write` | tokens de prompt gravados no cache do provedor |
+| `cache_write` | tokens de prompt gravados no cache do provedor; em um modelo sem preço de gravação em cache, eles fazem parte de `input` |
 | `output` | todos os tokens de completion, incluindo os tokens de raciocínio |
 | `agent_session` | quanto cresceu o custo de tabela de uma [sessão de Managed Agents](metrics.md#managed-agents-sessions): seus tokens de modelo, tempo de execução e ferramentas do servidor aos preços de tabela da Anthropic, como a sessão informa. Estas linhas não têm `price_table_version` |
 
@@ -122,4 +122,4 @@ Os tokens de entrada não cacheados da chamada, calculados pelo preço de leitur
 | `unknown_model` | o nome do modelo estava ausente ou não constava na tabela |
 | `missing_price` | um preço de que a chamada precisa está ausente ou passou do último dia de validade |
 | `unsupported_modifier` | o service tier, a velocidade ou o modificador geográfico da chamada não tem preço |
-| `inconsistent_usage` | as contagens de tokens de cache informadas excedem o total do prompt do qual fazem parte |
+| `inconsistent_usage` | os tokens informados como lidos do cache excedem o total do prompt do qual fazem parte |

@@ -6,15 +6,20 @@ use std::io::{self, Read, Write};
 use brotli_decompressor::{BrotliDecoderParameter, Decompressor, DecompressorWriter};
 use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
 use flate2::write::{MultiGzDecoder as GzWriter, ZlibDecoder as ZlibWriter};
-use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder, StreamingDecoder};
 
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
 /// RFC 9659 limits the window of the zstd content coding to 8 MB.
 const ZSTD_MAX_WINDOW: u64 = 8 * 1024 * 1024;
 
-/// Compressed bytes held for a zstd block not fully arrived (one block is ≤ 128 KB plus its header).
-const ZSTD_HOLDBACK_MAX: usize = 256 * 1024;
+/// Largest zstd frame header and block body.
+const ZSTD_HEADER_MAX: usize = 18;
+const ZSTD_BLOCK_MAX: usize = 128 * 1024;
+
+/// Decoded bytes a zstd stream may add per compressed byte, past its first `MAX_RESPONSE_BUFFER_SIZE`.
+/// About the most gzip can reach.
+const ZSTD_MAX_RATIO: usize = 1024;
 
 /// Decoded bytes handed to the SSE cursor per step, so a decompression bomb is caught near the cap.
 const STREAM_CHUNK: usize = 16 * 1024;
@@ -122,10 +127,17 @@ enum Inner {
     Gz(Box<GzWriter<CappedSink>>),
     Zlib(Box<ZlibWriter<CappedSink>>),
     Br(Box<DecompressorWriter<CappedSink>>),
-    Zstd {
-        decoder: Box<FrameDecoder>,
-        holdback: Vec<u8>,
-    },
+    Zstd(ZstdStream),
+}
+
+struct ZstdStream {
+    decoder: Box<FrameDecoder>,
+    /// The start of a header or block that has not fully arrived.
+    held: Vec<u8>,
+    /// Whether a checksum follows the frame's last block.
+    checksum: bool,
+    /// Decoded bytes still allowed.
+    room: usize,
 }
 
 impl SseDecoder {
@@ -144,10 +156,12 @@ impl SseDecoder {
             } else if coding.eq_ignore_ascii_case(b"zstd") {
                 let mut decoder = Box::new(FrameDecoder::new());
                 decoder.set_max_window_size(ZSTD_MAX_WINDOW);
-                Inner::Zstd {
+                Inner::Zstd(ZstdStream {
                     decoder,
-                    holdback: Vec::new(),
-                }
+                    held: Vec::new(),
+                    checksum: false,
+                    room: MAX_RESPONSE_BUFFER_SIZE,
+                })
             } else {
                 return None;
             };
@@ -166,7 +180,7 @@ impl SseDecoder {
             Inner::Gz(d) => pump_writer(&mut **d, input, out),
             Inner::Zlib(d) => pump_writer(&mut **d, input, out),
             Inner::Br(d) => pump_writer(&mut **d, input, out),
-            Inner::Zstd { decoder, holdback } => pump_zstd(decoder, holdback, input, out),
+            Inner::Zstd(z) => pump_zstd(z, input, out),
         };
         self.failed = !ok;
     }
@@ -228,33 +242,57 @@ fn pump_writer(
     produced.chunks(STREAM_CHUNK).all(out)
 }
 
-/// Decode zstd blocks from the holdback, forwarding output; keeps a partial block for the next read.
-fn pump_zstd(
-    decoder: &mut FrameDecoder,
-    holdback: &mut Vec<u8>,
-    input: &[u8],
-    out: &mut impl FnMut(&[u8]) -> bool,
-) -> bool {
-    holdback.extend_from_slice(input);
+/// Decode zstd one block at a time, forwarding each block's output before the next one is read.
+fn pump_zstd(z: &mut ZstdStream, input: &[u8], out: &mut impl FnMut(&[u8]) -> bool) -> bool {
+    z.held.extend_from_slice(input);
+    z.room = z
+        .room
+        .saturating_add(input.len().saturating_mul(ZSTD_MAX_RATIO));
+    let mut rest = &z.held[..];
     let mut target = [0u8; STREAM_CHUNK];
-    let mut consumed = 0;
-    loop {
-        // A split header or block: keep the bytes unless the holdback already exceeds a block.
-        let Ok((read, written)) = decoder.decode_from_to(&holdback[consumed..], &mut target) else {
-            holdback.drain(..consumed);
-            return holdback.len() <= ZSTD_HOLDBACK_MAX;
+    let ok = 'blocks: loop {
+        // True before the first frame too.
+        if z.decoder.is_finished() {
+            let mut after = rest;
+            if z.decoder.init(&mut after).is_err() {
+                break rest.len() < ZSTD_HEADER_MAX;
+            }
+            // Bit 2 of the byte after the magic number.
+            z.checksum = rest[4] & 4 != 0;
+            rest = after;
+        }
+        let Some((body, last)) = zstd_block(rest) else {
+            break true;
         };
-        consumed += read;
-        if written > 0 && !out(&target[..written]) {
-            holdback.drain(..consumed);
-            return false;
+        if body > ZSTD_BLOCK_MAX {
+            break false;
         }
-        if read == 0 && written == 0 {
-            break;
+        if rest.len() < 3 + body + if last && z.checksum { 4 } else { 0 } {
+            break true;
         }
-    }
-    holdback.drain(..consumed);
-    holdback.len() <= ZSTD_HOLDBACK_MAX
+        let one = BlockDecodingStrategy::UptoBlocks(1);
+        if z.decoder.decode_blocks(&mut rest, one).is_err() {
+            break false;
+        }
+        while let Ok(read @ 1..) = z.decoder.read(&mut target) {
+            if read > z.room || !out(&target[..read]) {
+                break 'blocks false;
+            }
+            z.room -= read;
+        }
+    };
+    let used = z.held.len() - rest.len();
+    z.held.drain(..used);
+    ok
+}
+
+/// Length of the body after a zstd block's 3-byte header, and whether the block is its frame's last.
+fn zstd_block(data: &[u8]) -> Option<(usize, bool)> {
+    let &[a, b, c] = data.first_chunk()?;
+    let header = u32::from_le_bytes([a, b, c, 0]);
+    // A run-length block holds the one byte it repeats.
+    let body = if header >> 1 & 3 == 1 { 1 } else { header >> 3 };
+    Some((body as usize, header & 1 == 1))
 }
 
 #[cfg(test)]
@@ -475,6 +513,65 @@ mod tests {
                 decode_one(b"\xff\xff\xff\xff", coding.as_bytes(), &mut 0).is_none(),
                 "{coding}"
             );
+        }
+    }
+
+    /// The decoded bytes and whether the stream stayed readable.
+    fn stream_zstd(parts: &[&[u8]]) -> (Vec<u8>, bool) {
+        let mut decoder = SseDecoder::new_for(b"zstd").expect("zstd");
+        let mut out = Vec::new();
+        for part in parts {
+            decoder.push(part, &mut |decoded| {
+                out.extend_from_slice(decoded);
+                true
+            });
+        }
+        (out, decoder.healthy())
+    }
+
+    #[test]
+    fn a_zstd_stream_decodes_the_same_at_every_split() {
+        // Two frames, each with a checksum.
+        let frames = include_bytes!("testdata/sse-2frames.zst");
+        for split in 0..=frames.len() {
+            let (first, second) = frames.split_at(split);
+            let (out, ok) = stream_zstd(&[first, second]);
+            assert!(ok && out == SSE.as_bytes(), "{split}");
+        }
+        let bytes: Vec<&[u8]> = frames.chunks(1).collect();
+        assert_eq!(stream_zstd(&bytes), (SSE.into(), true));
+    }
+
+    #[test]
+    fn a_zstd_block_is_forwarded_before_the_next_is_decoded() {
+        // A frame with a 1 KB window, then blocks that each repeat one byte 1024 times.
+        let block = |byte| [&(1024u32 << 3 | 1 << 1).to_le_bytes()[..3], &[byte]].concat();
+        let mut data = vec![0x28, 0xb5, 0x2f, 0xfd, 0, 0];
+        data.extend((0..100).flat_map(block));
+        let mut decoder = SseDecoder::new_for(b"zstd").expect("zstd");
+        let mut first = None;
+        decoder.push(&data, &mut |decoded| {
+            first = Some(decoded.len());
+            false
+        });
+        assert_eq!(first, Some(1024));
+        assert!(!decoder.healthy());
+    }
+
+    #[test]
+    fn a_zstd_stream_stops_on_bad_data() {
+        let frame = zstd(SSE.as_bytes());
+        let oversized = (ZSTD_BLOCK_MAX as u32 + 1) << 3;
+        for bad in [
+            vec![0xff; ZSTD_HEADER_MAX],
+            [&frame[..], &[0; ZSTD_HEADER_MAX]].concat(),
+            [
+                &[0x28, 0xb5, 0x2f, 0xfd, 0, 0][..],
+                &oversized.to_le_bytes()[..3],
+            ]
+            .concat(),
+        ] {
+            assert!(!stream_zstd(&[&bad]).1, "{bad:x?}");
         }
     }
 

@@ -66,6 +66,9 @@ fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
     let text = String::from_utf8_lossy(bytes);
     for line in text.lines() {
         let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
         // `[DONE]` counts only as its own line: generated text can quote it unescaped inside a JSON string.
         if field(line, "data") == Some("[DONE]") {
             cursor.ended = true;

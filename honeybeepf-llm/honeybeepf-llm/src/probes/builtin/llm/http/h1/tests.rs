@@ -212,6 +212,10 @@ fn request_head_needs_a_complete_http11_head() {
     ));
 }
 
+fn is_complete(buffer: &[u8]) -> bool {
+    Http11Parser::is_complete_response(buffer, &mut ResponseProgress::default())
+}
+
 #[test]
 fn complete_response_follows_framing_after_interim_responses() {
     let complete: [&[u8]; 3] = [
@@ -220,7 +224,7 @@ fn complete_response_follows_framing_after_interim_responses() {
         b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
     ];
     for buf in complete {
-        assert!(Http11Parser::is_complete_response(buf), "{buf:?}");
+        assert!(is_complete(buf), "{buf:?}");
     }
     let incomplete: [&[u8]; 4] = [
         b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\nok",
@@ -229,7 +233,7 @@ fn complete_response_follows_framing_after_interim_responses() {
         b"HTTP/1.1 100 Continue\r\n\r\n",
     ];
     for buf in incomplete {
-        assert!(!Http11Parser::is_complete_response(buf), "{buf:?}");
+        assert!(!is_complete(buf), "{buf:?}");
     }
 }
 
@@ -266,7 +270,7 @@ fn final_response_after_interim_responses_is_parsed() {
 #[test]
 fn content_length_zero_is_whole_without_usage() {
     let resp = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
-    assert!(Http11Parser::is_complete_response(resp));
+    assert!(is_complete(resp));
     assert_eq!(tokens(Http11Parser.parse_response(resp)), None);
 }
 
@@ -280,8 +284,8 @@ fn transfer_encoding_overrides_content_length() {
         json.len()
     );
     let before_last_chunk = &resp.as_bytes()[..resp.len() - "0\r\n\r\n".len()];
-    assert!(!Http11Parser::is_complete_response(before_last_chunk));
-    assert!(Http11Parser::is_complete_response(resp.as_bytes()));
+    assert!(!is_complete(before_last_chunk));
+    assert!(is_complete(resp.as_bytes()));
     let info = Http11Parser.parse_response(resp.as_bytes());
     assert_eq!(tokens(info), Some((11, 4)));
 }
@@ -290,10 +294,10 @@ fn transfer_encoding_overrides_content_length() {
 fn chunked_on_a_later_transfer_encoding_line_frames_the_body() {
     let resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n\
                 2\r\nok\r\n0\r\n\r\n";
-    assert!(!Http11Parser::is_complete_response(
+    assert!(!is_complete(
         &resp.as_bytes()[..resp.len() - "0\r\n\r\n".len()]
     ));
-    assert!(Http11Parser::is_complete_response(resp.as_bytes()));
+    assert!(is_complete(resp.as_bytes()));
 }
 
 #[test]
@@ -318,10 +322,7 @@ fn interim_only_or_partial_head_is_neither_whole_nor_parsed() {
         "HTTP/1.1 200 OK\r\nContent-Le",
         "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n",
     ] {
-        assert!(
-            !Http11Parser::is_complete_response(buf.as_bytes()),
-            "{buf:?}"
-        );
+        assert!(!is_complete(buf.as_bytes()), "{buf:?}");
         assert_eq!(
             tokens(Http11Parser.parse_response(buf.as_bytes())),
             None,
@@ -340,17 +341,10 @@ fn chunked_end_follows_chunk_sizes() {
         "0\r\nX-Request-Id: r1\r\n\r\n",
     ] {
         let resp = format!("{head}5\r\nab0\r\n\r\n3;n=v\r\n{{}}\n\r\n{last}");
-        assert!(
-            Http11Parser::is_complete_response(resp.as_bytes()),
-            "{resp:?}"
-        );
+        assert!(is_complete(resp.as_bytes()), "{resp:?}");
         for cut in head.len()..resp.len() {
             let part = &resp.as_bytes()[..cut];
-            assert!(
-                !Http11Parser::is_complete_response(part),
-                "{:?}",
-                &resp[..cut]
-            );
+            assert!(!is_complete(part), "{:?}", &resp[..cut]);
         }
     }
 }
@@ -482,12 +476,19 @@ fn chunk_walkers_in_h1_keep_their_answers() {
         let text = String::from_utf8_lossy(case.body);
         let decoded = byte_utils::decode_chunked_body(case.body);
         assert_eq!(&*decoded, case.or_body(case.decoded), "decode {text:?}");
-        assert_eq!(chunked_ended(case.body), case.ended, "ended {text:?}");
+        assert_eq!(
+            ChunkedEnd::default().reached(case.body),
+            case.ended,
+            "ended {text:?}"
+        );
         let (want, stopped) = case.dechunked;
         for split in 0..=case.body.len() {
             let (mut dechunker, mut got) = (Dechunker::default(), Vec::new());
             dechunker.advance(&case.body[..split], true, |d| got.extend_from_slice(d));
             dechunker.advance(case.body, true, |d| got.extend_from_slice(d));
+            let mut end = ChunkedEnd::default();
+            end.reached(&case.body[..split]);
+            assert_eq!(end.reached(case.body), case.ended, "end {split} {text:?}");
             let at = format!("dechunk split {split} {text:?}");
             assert_eq!(
                 (&got[..], dechunker.stopped()),
@@ -636,5 +637,23 @@ fn rescans_of_a_body_with_no_framed_end_are_budgeted() {
         };
         let info = Http11Parser.parse_response_from(resp.as_bytes(), &mut progress);
         assert_eq!(tokens(info), Some((11, 4)), "{body}");
+    }
+}
+
+/// Blanks around a body with no framed end are read again on each read, so they count against the budget.
+#[test]
+fn blanks_around_a_body_are_budgeted() {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n";
+    let blanks = " ".repeat(1000);
+    for (body, want) in [(blanks.clone(), 1000), (format!("{blanks}{{ "), 1001)] {
+        let response = format!("{head}{body}");
+        let mut progress = ResponseProgress::default();
+        for read in 1..=3 {
+            let _ = Http11Parser.parse_response_from(response.as_bytes(), &mut progress);
+            assert_eq!(progress.rescanned, read * want, "{body:?}");
+        }
+        progress.use_up_budget();
+        let _ = Http11Parser.parse_response_from(response.as_bytes(), &mut progress);
+        assert_eq!(progress.rescanned, RESCAN_BUDGET + 1, "{body:?}");
     }
 }
