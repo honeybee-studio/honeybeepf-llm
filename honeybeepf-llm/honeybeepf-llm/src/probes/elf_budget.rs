@@ -11,8 +11,8 @@ use object::{
 
 /// Largest single table read: the largest seen in real binaries is about 41 MB (pandoc's `.dynstr`).
 pub const MAX_READ: u64 = 128 << 20;
-/// Bytes read of one file in total, counting a repeated read again.
-pub const MAX_TOTAL: u64 = 256 << 20;
+/// Bytes read of one file in total, counting a repeated read again. Fuzz builds are many times slower.
+pub const MAX_TOTAL: u64 = if cfg!(fuzzing) { 4 << 20 } else { 256 << 20 };
 
 /// The bytes left to read of one file; hand `over(&cache)` to `object` in place of `&cache`.
 pub struct Budget(Cell<u64>);

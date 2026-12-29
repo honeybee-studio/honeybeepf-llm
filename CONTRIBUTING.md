@@ -122,13 +122,18 @@ make test
 
 ### Fuzzing
 
-The parsers that read other processes' traffic have [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets in
-`honeybeepf-llm/fuzz`: `h2_frames`, `hpack`, `chunked` and `usage`. CI runs each for a minute when they or
-`honeybeepf-llm-core` change, and for ten minutes weekly. To run one locally:
+Most parsers of other processes' data have [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets in
+`honeybeepf-llm/fuzz`: `h2_frames`, `hpack`, `chunked` and `usage` for `honeybeepf-llm-core`, and `maps`, `gotls`,
+`response_json` and `h1_response` for the agent. CI runs each for a minute when they or the parsers change, and for ten
+minutes weekly, with a memory and a time limit per input. The targets build the agent, so they need `bpf-linker` and
+`rust-src` too. To run one locally:
 
 ```bash
 cargo install cargo-fuzz --locked
-cd honeybeepf-llm && cargo +nightly fuzz run usage -- -max_total_time=60
+cd honeybeepf-llm
+mkdir -p fuzz/corpus && cp -r fuzz/seeds/. fuzz/corpus/
+ASAN_OPTIONS=quarantine_size_mb=16 cargo +nightly fuzz run h1_response -- \
+  -max_total_time=60 -rss_limit_mb=512 -malloc_limit_mb=128 -timeout=10
 ```
 
 A new parser that reads untrusted bytes should get a target there too.

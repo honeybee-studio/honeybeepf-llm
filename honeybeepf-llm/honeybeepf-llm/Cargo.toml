@@ -69,6 +69,10 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["e
 # Not used by build.rs; a change here or in honeybeepf-llm-common reruns build.rs, rebuilding the eBPF object.
 honeybeepf-llm-ebpf = { path = "../honeybeepf-llm-ebpf" }
 
+# Set by cargo-fuzz (../fuzz).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
 [[bin]]
 name = "honeybeepf-llm"
 path = "src/main.rs"

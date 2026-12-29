@@ -1,0 +1,5 @@
+00000HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 82
+
+{"model":"gpt-4o","choices":[],"usage":{"prompt_tokens":11,"completion_tokens":4}}

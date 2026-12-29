@@ -1,0 +1,5 @@
+0005581a2c00000-5581a2c28000 r--p 00000000 08:01 1573042                  /usr/bin/curl
+5581c3d1e000-5581c3d3f000 rw-p 00000000 00:00 0                          [heap]
+7f10a4200000-7f10a42a5000 r-xp 000a5000 08:01 1578211                    /usr/lib/x86_64-linux-gnu/libssl.so.3
+7f10a4600000-7f10a4628000 r--p 00000000 08:01 1578100                    /usr/lib/x86_64-linux-gnu/libc.so.6 (deleted)
+7ffd1b5c0000-7ffd1b5e1000 rw-p 00000000 00:00 0                          [stack]
