@@ -363,6 +363,18 @@ pub fn attach_kprobe(bpf: &mut Ebpf, prog_name: &str, func_name: &str) -> Result
     Ok(())
 }
 
+/// Detach a kprobe program and unload it; nothing to do if it was never loaded.
+fn unload_kprobe(bpf: &mut Ebpf, prog_name: &str) -> Result<()> {
+    let program: &mut KProbe = bpf
+        .program_mut(prog_name)
+        .with_context(|| format!("Failed to find program {prog_name}"))?
+        .try_into()?;
+    if program.fd().is_ok() {
+        program.unload()?;
+    }
+    Ok(())
+}
+
 /// Load and attach an fentry program; needs kernel BTF (and 6.0+ on arm64).
 pub fn attach_fentry(bpf: &mut Ebpf, prog_name: &str, func_name: &str) -> Result<()> {
     let btf = Btf::from_sys_fs().context("kernel BTF not available")?;
@@ -435,17 +447,36 @@ pub struct LibOpen {
 pub type LibOpenQueue = Arc<Mutex<VecDeque<LibOpen>>>;
 pub type LibOpenSeen = AyaHashMap<MapData, [u64; 2], u64>;
 
-/// Set up the do_sys_openat2 hook (fentry, else kprobe) that reports TLS library opens before their first call.
-/// If it fails to attach, only this hook is lost and exec re-discovery still runs.
-pub fn setup_lib_open_watch(bpf: &mut Ebpf) -> Result<(LibOpenQueue, ExecNotify, LibOpenSeen)> {
-    // fentry runs on every open without the kprobe trap; the kprobe covers kernels without BTF.
-    match attach_fentry(bpf, "probe_lib_open_fentry", "do_sys_openat2") {
-        Ok(()) => info!("libssl open watch: fentry on do_sys_openat2"),
-        Err(fentry_err) => match attach_kprobe(bpf, "probe_lib_open", "do_sys_openat2") {
-            Ok(()) => info!("libssl open watch: kprobe (fentry: {fentry_err:#})"),
-            Err(e) => warn!("libssl open watch not attached: {e:#} (fentry: {fentry_err:#})"),
-        },
+const LIB_OPEN_KPROBE: &str = "probe_lib_open";
+
+/// Attach the do_sys_openat2 kprobe that reports TLS library opens before their first call. It attaches at once;
+/// [`prefer_lib_open_fentry`] takes its result and replaces it later.
+pub fn attach_lib_open_kprobe(bpf: &mut Ebpf) -> Result<()> {
+    attach_kprobe(bpf, LIB_OPEN_KPROBE, "do_sys_openat2")
+}
+
+/// Replace the kprobe by an fentry, which runs on every open without the kprobe trap. It parses the kernel's BTF, which
+/// can take seconds; kernels without BTF keep the kprobe. With neither, exec re-discovery still runs.
+pub fn prefer_lib_open_fentry(bpf: &mut Ebpf, kprobe: Result<()>) {
+    match (
+        attach_fentry(bpf, "probe_lib_open_fentry", "do_sys_openat2"),
+        kprobe,
+    ) {
+        (Ok(()), _) => {
+            info!("libssl open watch: fentry on do_sys_openat2");
+            if let Err(e) = unload_kprobe(bpf, LIB_OPEN_KPROBE) {
+                warn!("libssl open watch: {LIB_OPEN_KPROBE} not removed: {e:#}");
+            }
+        }
+        (Err(fentry_err), Ok(())) => info!("libssl open watch: kprobe (fentry: {fentry_err:#})"),
+        (Err(fentry_err), Err(e)) => {
+            warn!("libssl open watch not attached: {e:#} (fentry: {fentry_err:#})");
+        }
     }
+}
+
+/// Queue the TLS library opens that the hook on do_sys_openat2 reports.
+pub fn setup_lib_open_watch(bpf: &mut Ebpf) -> Result<(LibOpenQueue, ExecNotify, LibOpenSeen)> {
     let seen = AyaHashMap::try_from(
         bpf.take_map("LIB_OPEN_SEEN")
             .context("Failed to get LIB_OPEN_SEEN map")?,

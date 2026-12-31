@@ -27,7 +27,7 @@ Every program only reads or observes: none changes a syscall result, drops or re
 | LLM, OpenSSL | `probe_ssl_*` | `SSL_read`, `SSL_write` and their `_ex` variants, `SSL_do_handshake`, `SSL_free`, in each `libssl` or executable that exports them; `gnutls_record_recv`, `gnutls_record_send` and `gnutls_deinit` in each `libgnutls` | up to 16 KB of a read and 4 KB of a write; otherwise pointers only | yes |
 | LLM, Go | `probe_go_tls_*` | `crypto/tls` `(*Conn).Write`, `Read`, each return of `Read`, and `Close` in Go 1.20+ executables | the same limits | yes (`builtinProbes.llm.executables`) |
 | LLM, built-in TLS | `probe_aead_*` | the `seal`, `open`, `init` and `cleanup` functions of a BoringSSL or aws-lc built into an executable, found by the AEAD table scan ([Data handling](#3-data-handling)); `tcp_sendmsg` and `tcp_recvmsg` (kprobes) once a table is found | the same limits; socket pointers | no (`builtinProbes.llm.aead`, experimental) |
-| LLM, discovery | `probe_exec`, `probe_ssl_task_exit`, `probe_lib_open_fentry` (kprobe fallback without BTF) | `sched_process_exec`, `sched_process_exit`, `do_sys_openat2` | pid, `comm`, thread id, opened path | yes |
+| LLM, discovery | `probe_exec`, `probe_ssl_task_exit`, `probe_lib_open_fentry` (the kprobe `probe_lib_open` until it is attached, or without BTF) | `sched_process_exec`, `sched_process_exit`, `do_sys_openat2` | pid, `comm`, thread id, opened path | yes |
 | Plaintext | `plaintext_connect4`, `plaintext_sockops`, `plaintext_skmsg`, `plaintext_skskb` | the host's cgroup v2 root and a sockhash | up to 4 KB of a send and 64 KB of a receive on watched sockets | only when a provider sets `plaintext` |
 
 - **Plaintext programs** act only on sockets to the configured endpoints. `plaintext_connect4` always allows the connect and the data programs always return `SK_PASS`; `sk_msg` may linearize a message before copying it, and the bytes delivered are unchanged. They need cgroup v2 and Linux 5.10+, else they stay off with a log line.
@@ -50,7 +50,7 @@ Every program only reads or observes: none changes a syscall result, drops or re
 | `probe_aead_tcp_sendmsg` / `probe_aead_tcp_recvmsg` | kprobe | `tcp_sendmsg`, `tcp_recvmsg` on the whole node | learn the socket of the records a thread sealed or will open; a map lookup for other processes | socket pointer |
 | `probe_ssl_task_exit` | tracepoint | `sched:sched_process_exit` | clear an exiting thread's in-flight state | thread id |
 | `probe_exec` | tracepoint | `sched:sched_process_exec` | attach SSL probes to new processes | pid, `comm` |
-| `probe_lib_open_fentry` / `probe_lib_open` | fentry, kprobe fallback | `do_sys_openat2` | notice a `libssl.so*` or `libgnutls.so*` open before its first TLS call | the opened path |
+| `probe_lib_open_fentry` / `probe_lib_open` | fentry; the kprobe only during startup, or without BTF | `do_sys_openat2` | notice a `libssl.so*` or `libgnutls.so*` open before its first TLS call | the opened path |
 | `plaintext_connect4` | cgroup connect4 | host cgroup v2 root | note the task connecting to a watched endpoint | destination IPv4 and port, pid, cgroup |
 | `plaintext_sockops` | sock_ops | host cgroup v2 root | add a watched socket to the sockhash; end its stream on close | the socket 4-tuple |
 | `plaintext_skmsg` | sk_msg | the plaintext sockhash | copy each send | up to 4 KB |

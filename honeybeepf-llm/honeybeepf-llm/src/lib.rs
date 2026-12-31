@@ -35,8 +35,8 @@ pub mod probes;
 use crate::probes::{
     DYNAMIC_POLL_MS, DynamicProbe, IdentityResolver, LibOpen, LibOpenSeen, ProcessInfo,
     builtin::llm::{
-        ExecNotify, ExecPidQueue, InScope, LibOpenQueue, LlmProbe, setup_exec_watch,
-        setup_lib_open_watch,
+        ExecNotify, ExecPidQueue, InScope, LibOpenQueue, LlmProbe, attach_lib_open_kprobe,
+        prefer_lib_open_fentry, setup_exec_watch, setup_lib_open_watch,
     },
     discovery::resolve_in_root,
     request_shutdown, shutdown_flag,
@@ -229,10 +229,16 @@ impl HoneyBeeEngine {
         }
 
         // Before the scan of running processes: one that starts meanwhile is queued, and a file is probed only once.
-        let exec_watch = if self.dynamic_probes.is_empty() {
+        let watches = if self.dynamic_probes.is_empty() {
             None
         } else {
-            Some(setup_exec_watch(&mut self.bpf)?)
+            let exec_watch = setup_exec_watch(&mut self.bpf)?;
+            let open_kprobe = attach_lib_open_kprobe(&mut self.bpf);
+            Some((
+                exec_watch,
+                setup_lib_open_watch(&mut self.bpf)?,
+                open_kprobe,
+            ))
         };
         self.attach_probes()?;
         health::spawn_writer();
@@ -240,9 +246,9 @@ impl HoneyBeeEngine {
         // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
         let mut term = signal::unix::signal(SignalKind::terminate())?;
         // Start dynamic probe discovery if any dynamic probes are enabled
-        if let Some(exec_watch) = exec_watch {
-            // After the scan, which must not wait for it: parsing the kernel's BTF can take seconds.
-            let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
+        if let Some((exec_watch, lib_watch, open_kprobe)) = watches {
+            // Slow, so the scan does not wait for it.
+            prefer_lib_open_fentry(&mut self.bpf, open_kprobe);
             self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         } else {
             info!("Monitoring active. Press Ctrl-C to exit.");
