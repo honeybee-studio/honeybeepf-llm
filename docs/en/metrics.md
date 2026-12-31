@@ -48,6 +48,7 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 | `transport` | `tls`, or `plain` for a call captured at the socket ([plain HTTP](guides/plaintext.md)); on requests, tokens and latency only |
 | `operation` | `chat`, `embeddings`, or `agent_session` for the tokens of a [Managed Agents session](#managed-agents-sessions); on requests, tokens and latency |
 | `modality` | `text`, `image`, `audio` or `video`, on tokens; text is what remains after the others |
+| `status` | `success`, or `error` for a call that failed: an HTTP status of 400 or above, or an error in the body. A failed call has no tokens |
 | `attempt` | `served`; `declined` for an earlier fallback attempt the provider billed but routed away from; `advisor` for an Anthropic advisor tool call, under the advisor model; `compaction` for a conversation summary Claude wrote on the server, under the served call's model (all three: tokens and cost, no request count); see [Cost and prices](cost.md#attempt-served-or-declined) |
 | `match` | `shape` for a call to an unlisted host matched by its [shape](guides/detect-by-shape.md); absent for a call matched by its host, so `{match!="shape"}` keeps only those |
 | `hop` | `gateway` for a call to a provider entry with `gateway: true`; absent otherwise, so `{hop!="gateway"}` counts a call through an in-cluster gateway once ([Calls through a gateway](cost.md#calls-through-a-gateway)) |
