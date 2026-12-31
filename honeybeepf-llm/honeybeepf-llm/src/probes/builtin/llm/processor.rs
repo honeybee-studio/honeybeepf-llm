@@ -425,16 +425,15 @@ impl StreamProcessor {
             .unwrap_or_else(|| self.drop_response(UnparsedReason::ConnectionClosed, ctx))
     }
 
-    /// Whether the response in progress has an error status, which makes its call a failed one whatever the
+    /// Whether `status`, of the response in progress, is an error, which makes its call a failed one whatever the
     /// body says: Bedrock and proxies send no `error` key. A background poll's error settles nothing, and a
     /// call matched by its path alone may not be an LLM call.
-    fn answered_with_error(&self) -> bool {
+    fn answered_with_error(&self, status: Option<u16>) -> bool {
         self.continuation.is_none()
             && self.record_only.is_none()
             && self.past_limit.is_none()
             && self.matched != MatchedBy::Shape
-            && http::Http11Parser::response_status(&self.read_buf)
-                .is_some_and(http::is_error_status)
+            && status.is_some_and(http::is_error_status)
     }
 
     /// Record an error response that ended with its connection as one failed call.
@@ -442,12 +441,12 @@ impl StreamProcessor {
         let ProcessorState::ProcessingResponse { start_time, .. } = self.state else {
             return None;
         };
-        if !self.answered_with_error() {
+        let status = http::Http11Parser::response_status(&self.read_buf);
+        if !self.answered_with_error(status) {
             return None;
         }
         let usage = self.named_by_request(UsageInfo::default());
         self.state = ProcessorState::Finished;
-        let status = http::Http11Parser::response_status(&self.read_buf);
         let start_time = start_time + self.last_activity.elapsed();
         let ctx = ctx.with_match(self.matched);
         background::record_usage(&usage, start_time, status, self.transport, &ctx);
@@ -718,7 +717,7 @@ impl StreamProcessor {
                         let failed = usage.is_none()
                             && state.is_none()
                             && !parser.writes_during_response()
-                            && self.answered_with_error()
+                            && self.answered_with_error(status)
                             && http::Http11Parser::is_complete_response(
                                 &self.read_buf,
                                 &mut self.read_progress,
