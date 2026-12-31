@@ -228,20 +228,20 @@ impl HoneyBeeEngine {
         }
 
         // Before the scan of running processes: one that starts meanwhile is queued, and a file is probed only once.
-        let watches = if self.dynamic_probes.is_empty() {
+        let exec_watch = if self.dynamic_probes.is_empty() {
             None
         } else {
-            let exec_watch = setup_exec_watch(&mut self.bpf)?;
-            Some((exec_watch, setup_lib_open_watch(&mut self.bpf)?))
+            Some(setup_exec_watch(&mut self.bpf)?)
         };
         self.attach_probes()?;
-        release_free_memory();
         health::spawn_writer();
 
         // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
         let mut term = signal::unix::signal(SignalKind::terminate())?;
         // Start dynamic probe discovery if any dynamic probes are enabled
-        if let Some((exec_watch, lib_watch)) = watches {
+        if let Some(exec_watch) = exec_watch {
+            // After the scan, which must not wait for it: parsing the kernel's BTF can take seconds.
+            let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
             self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         } else {
             info!("Monitoring active. Press Ctrl-C to exit.");
@@ -493,15 +493,6 @@ pub fn deny_dumps() {
             "Failed to mark the agent non-dumpable: {}",
             std::io::Error::last_os_error()
         );
-    }
-}
-
-/// Give the memory freed since the start back to the system: the scan's peak would otherwise stay with the allocator.
-fn release_free_memory() {
-    #[cfg(target_env = "gnu")]
-    // SAFETY: malloc_trim takes no pointer and may be called at any time from any thread.
-    unsafe {
-        libc::malloc_trim(0);
     }
 }
 

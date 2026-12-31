@@ -12,7 +12,7 @@ The script runs on one Linux host or VM as root and needs only `python3` and the
 | Agent memory | at the end of the load: `RssAnon` and `RssFile` from `/proc/<pid>/status`, `Pss` from `smaps_rollup`, and the `memlock` of every BPF map the agent holds (the figure `bpftool map` shows) |
 | Application impact | requests/s and p50/p99 latency of the client processes, with and without the agent |
 | Non-LLM TLS traffic | the `non-llm` case: 95% of requests go to a host no provider serves (GET and POST), 5% are LLM calls |
-| Startup | agent start until `Active probe registered: llm` (libraries found and attached; the exec and open watchers load just before that, up to v0.7.0 just after), with 1,000 idle processes on the node, 50 of them with `libssl` loaded |
+| Startup | agent start until `Active probe registered: llm` (libraries found and attached; the open watcher loads just after), with 1,000 idle processes on the node, 50 of them with `libssl` loaded |
 | Accuracy under load | the sum of `Tokens:` in the agent's `LLM SUCCESS` lines over the sum of `prompt_tokens + completion_tokens` the mock returned; for a run below 100%, its `LLM UNPARSED` count and kernel counters (`[LLM stats]`) are listed |
 
 Cases (4 client processes, each with one keep-alive connection per host):
