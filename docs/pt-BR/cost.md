@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 6b861d37ba60 -->
+<!-- translated from docs/en/cost.md, git blob ce85157a6d43 -->
 
 # Custos e preços { #cost-and-prices }
 
@@ -101,7 +101,7 @@ Como na fatura de um provedor. Uma parte igual a zero não é somada, então uma
 | `advisor` | uma chamada à ferramenta advisor da Anthropic dentro da chamada atendida, sob o modelo advisor e cobrada pelos preços dele: só tokens e custo, sem contagem de requisições nem latência |
 | `interrupted` | uma resposta em streaming cortada antes do usage final, como uma requisição cancelada: só os tokens que o provedor havia informado até então e o custo deles, sem contagem de requisições nem latência; a chamada em si é contada como [não registrada](metrics.md#calls-seen-but-not-recorded) |
 
-Uma linha `interrupted` contém só os números que o provedor enviou antes do corte. O Claude envia primeiro os tokens de entrada e de cache e, por último, a contagem final de saída, então falta a maior parte da saída de uma resposta cancelada (o primeiro evento traz só um pequeno valor inicial). O Gemini envia contagens com seus chunks. A OpenAI envia o usage só no final, então uma chamada assim não tem linha. A Anthropic [cobra](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) uma requisição que ia ser concluída com sucesso quando o cliente se desconectou, e o Google [pode cobrar](https://aistudio.google.com/docs/billing) um stream cancelado depois do primeiro chunk, por isso essas linhas fazem parte dos totais; nenhuma das duas páginas diz que o valor registrado é o cobrado. `{attempt!="interrupted"}` as deixa de fora.
+Uma linha `interrupted` contém só os números que o provedor enviou antes do corte. O Claude envia primeiro os tokens de entrada e de cache e, por último, a contagem final de saída, então falta a maior parte da saída de uma resposta cancelada (o primeiro evento traz só um pequeno valor inicial). O Gemini envia contagens com seus chunks. A OpenAI envia o usage só no final, então uma chamada assim não tem linha. A Anthropic [cobra](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) uma requisição que ia ser concluída com sucesso quando o cliente se desconectou, e o Google [pode cobrar](https://aistudio.google.com/docs/billing) um stream cancelado depois do primeiro chunk, por isso essas linhas fazem parte dos totais; nenhuma das duas páginas diz que o valor registrado é o cobrado. Em HTTP/2, uma chamada que terminou também pode aparecer como `interrupted` quando o fim da resposta se perdeu na captura. `{attempt!="interrupted"}` deixa essas linhas de fora, mas não as linhas `declined` e `advisor` que as mesmas chamadas possam ter.
 
 Chamadas registradas como erro não geram custo.
 

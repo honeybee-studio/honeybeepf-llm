@@ -11,11 +11,12 @@ use super::super::agent_session::{
     Created, Dropped, EventStream, SessionEvent, created_body, creates_session,
 };
 use super::super::body::{BackgroundState, parse_response_json};
-use super::super::encoding;
 use super::super::eventstream::{EventStreamCursor, parse_event_stream_body};
+use super::super::h1::Framing as H1Framing;
 use super::super::json_ends::{Ends, array_tail_usage};
 use super::super::sse::{SseCursor, parse_sse_body};
 use super::super::sse_stream::SseStream;
+use super::super::{CutUsage, encoding};
 use crate::probes::builtin::llm::processor::{MAX_RESPONSE_BUFFER_SIZE, UnparsedReason};
 
 /// Keys every provider's response body carries (OpenAI, Anthropic, Gemini, Bedrock), usage or not. A speculative
@@ -437,27 +438,27 @@ impl H2Stream {
         (usage, background)
     }
 
-    /// The usage the response had reported when its stream was cut before its end. A poll's belongs to
-    /// another call, and a record-only call's is never read.
-    pub(super) fn usage_so_far(&self) -> Option<UsageInfo> {
+    /// What the response had reported when its stream was cut. A poll's usage belongs to another call, and
+    /// a record-only call's is never read.
+    pub(super) fn cut_usage(&self) -> Option<CutUsage> {
         if self.poll.is_some() || self.record_only.is_some() {
             return None;
         }
-        let mut usage = match &self.body {
-            Body::Streaming(cursor) => cursor.usage_so_far(),
-            Body::Events(cursor) => cursor.usage_so_far(),
+        let mut cut = match &self.body {
+            Body::Streaming(cursor) => cursor.cut_usage(),
+            Body::Events(cursor) => cursor.cut_usage(),
             Body::Buffered {
                 coding,
                 framing: Framing::Sse,
                 buf,
                 ..
-            } => SseStream::start_coded_body(coding, buf)?.usage_so_far(),
+            } => SseStream::cut_usage_of(H1Framing::UntilClose, coding, buf),
             _ => None,
         }?;
-        if usage.model.is_none() {
-            usage.model.clone_from(&self.request_model);
+        if cut.usage.model.is_none() {
+            cut.usage.model.clone_from(&self.request_model);
         }
-        Some(usage)
+        Some(cut)
     }
 
     /// A failed call's empty usage, with the request's model.

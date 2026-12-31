@@ -2,6 +2,7 @@
 
 use honeybeepf_llm_core::types::UsageInfo;
 
+use super::CutUsage;
 use super::encoding::SseDecoder;
 use super::h1::{self, Framing};
 use super::json_ends::BodyWalk;
@@ -14,22 +15,37 @@ pub struct SseStream {
     events: SseCursor,
     /// Set when the body carries a content coding, undone incrementally before the events are read.
     decoder: Option<SseDecoder>,
+    /// Decoded bytes still allowed: no limit for a stream read as it passes, which is already past the buffer's.
+    room: usize,
 }
 
 impl SseStream {
     /// Takes over a buffered HTTP/1.1 SSE response sent without a content coding.
     pub fn start(buffer: &[u8]) -> Option<Self> {
         let (framing, body) = h1::plain_sse_body(buffer)?;
-        Self::take_over(framing, None, body)
+        Self::take_over(framing, None, body, usize::MAX)
     }
 
     /// Takes over a buffered HTTP/1.1 SSE response under a single content coding.
     pub fn start_encoded(buffer: &[u8]) -> Option<Self> {
         let (framing, body, coding) = h1::encoded_sse_body(buffer)?;
-        Self::take_over(framing, Some(SseDecoder::new_for(&coding)?), body)
+        let decoder = SseDecoder::new_for(&coding)?;
+        Self::take_over(framing, Some(decoder), body, usize::MAX)
     }
 
-    fn take_over(framing: Framing, decoder: Option<SseDecoder>, body: &[u8]) -> Option<Self> {
+    /// What a coded SSE body had reported when it was cut. It is decoded up to the limit of a whole body;
+    /// past it nothing is read.
+    pub(super) fn cut_usage_of(framing: Framing, coding: &[u8], body: &[u8]) -> Option<CutUsage> {
+        let decoder = SseDecoder::new_for(coding)?;
+        Self::take_over(framing, Some(decoder), body, MAX_RESPONSE_BUFFER_SIZE)?.cut_usage()
+    }
+
+    fn take_over(
+        framing: Framing,
+        decoder: Option<SseDecoder>,
+        body: &[u8],
+        room: usize,
+    ) -> Option<Self> {
         let length = match framing {
             Framing::Length(len) => Some(len),
             Framing::Chunked => None,
@@ -40,6 +56,7 @@ impl SseStream {
             walk: BodyWalk::new(length),
             events: SseCursor::default(),
             decoder,
+            room,
         };
         stream.feed(body).then_some(stream)
     }
@@ -50,9 +67,14 @@ impl SseStream {
             walk,
             events,
             decoder,
+            room,
         } = self;
         let followed = walk.feed(data, &mut |body| match decoder {
             Some(dec) => dec.push(body, &mut |decoded| {
+                let Some(left) = room.checked_sub(decoded.len()) else {
+                    return false;
+                };
+                *room = left;
                 events.feed(decoded);
                 events.partial_len() <= MAX_RESPONSE_BUFFER_SIZE
             }),
@@ -68,18 +90,9 @@ impl SseStream {
         self.events.usage()
     }
 
-    /// Reads a coded body without its framing; unlike a whole-body decode it can stop anywhere.
-    pub(super) fn start_coded_body(coding: &[u8], body: &[u8]) -> Option<Self> {
-        Self::take_over(
-            Framing::UntilClose,
-            Some(SseDecoder::new_for(coding)?),
-            body,
-        )
-    }
-
-    /// The usage reported so far, final or not.
-    pub fn usage_so_far(&self) -> Option<UsageInfo> {
-        self.events.usage_so_far()
+    /// What a stream that stopped here had reported.
+    pub fn cut_usage(&self) -> Option<CutUsage> {
+        self.events.cut_usage()
     }
 }
 
@@ -257,6 +270,31 @@ mod tests {
         assert_eq!(stream_tokens("zstd", &blank), None);
         let mut stream = SseStream::start_encoded(&encoded_head("zstd")).expect("SSE");
         assert!(!stream.feed(&chunked(&blank, blank.len())));
+    }
+
+    #[test]
+    fn a_cut_coded_body_is_read_up_to_the_decoded_limit() {
+        const START: &[u8] = b"data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-test\",\"usage\":{\"input_tokens\":125,\"output_tokens\":1}}}\n\n";
+        let comment = [b":", &[b' '; 1022][..], b"\n"].concat();
+        for (over, want) in [(0, Some((125, 1))), (1, None)] {
+            // Compressed piece by piece, so the test never holds the decoded body.
+            let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+            gz.write_all(START).expect("gzip");
+            let mut left = MAX_RESPONSE_BUFFER_SIZE + over - START.len();
+            while left > 0 {
+                let n = left.min(comment.len());
+                gz.write_all(&comment[..n]).expect("gzip");
+                left -= n;
+            }
+            let body = gz.finish().expect("gzip");
+            for (framing, body) in [
+                (Framing::Chunked, chunked(&body, 1024)),
+                (Framing::UntilClose, body.clone()),
+            ] {
+                let cut = SseStream::cut_usage_of(framing, b"gzip", &body);
+                assert_eq!(tokens(cut.map(|c| c.usage)), want, "{over}");
+            }
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 6b861d37ba60 -->
+<!-- translated from docs/en/cost.md, git blob ce85157a6d43 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -101,7 +101,7 @@ Wie auf der Rechnung eines Anbieters. Anteile mit dem Wert null werden nicht add
 | `advisor` | ein Aufruf des Anthropic-Advisor-Tools innerhalb des bedienten Aufrufs, unter dem Advisor-Modell und zu dessen Preisen abgerechnet: nur Token und Kosten, keine Anfragezahl und keine Latenz |
 | `interrupted` | eine gestreamte Antwort, die vor ihrer endgültigen Usage abbrach, etwa eine abgebrochene Anfrage: nur die Token, die der Anbieter bis dahin gemeldet hatte, und deren Kosten, keine Anfragezahl und keine Latenz; der Aufruf selbst zählt als [nicht erfasst](metrics.md#calls-seen-but-not-recorded) |
 
-Eine `interrupted`-Zeile enthält nur Zahlen, die der Anbieter vor dem Abbruch gesendet hat. Claude sendet Eingabe- und Cache-Token zuerst und die endgültige Ausgabezahl zuletzt, daher fehlt der größte Teil der Ausgabe einer abgebrochenen Antwort (das erste Ereignis enthält nur einen kleinen Startwert). Gemini sendet Zahlen mit seinen Chunks. OpenAI sendet die Usage nur am Ende, ein solcher Aufruf hat also keine Zeile. Anthropic [berechnet](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) eine Anfrage, die auf dem Weg zum Erfolg war, als ihr Client die Verbindung trennte, und Google [kann](https://aistudio.google.com/docs/billing) einen nach dem ersten Chunk abgebrochenen Stream berechnen; deshalb gehören diese Zeilen zu den Summen. Keine der beiden Seiten sagt, dass der erfasste Betrag der berechnete ist. `{attempt!="interrupted"}` lässt sie weg.
+Eine `interrupted`-Zeile enthält nur Zahlen, die der Anbieter vor dem Abbruch gesendet hat. Claude sendet Eingabe- und Cache-Token zuerst und die endgültige Ausgabezahl zuletzt, daher fehlt der größte Teil der Ausgabe einer abgebrochenen Antwort (das erste Ereignis enthält nur einen kleinen Startwert). Gemini sendet Zahlen mit seinen Chunks. OpenAI sendet die Usage nur am Ende, ein solcher Aufruf hat also keine Zeile. Anthropic [berechnet](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) eine Anfrage, die auf dem Weg zum Erfolg war, als ihr Client die Verbindung trennte, und Google [kann](https://aistudio.google.com/docs/billing) einen nach dem ersten Chunk abgebrochenen Stream berechnen; deshalb gehören diese Zeilen zu den Summen. Keine der beiden Seiten sagt, dass der erfasste Betrag der berechnete ist. Über HTTP/2 kann auch ein abgeschlossener Aufruf als `interrupted` erscheinen, wenn das Ende seiner Antwort bei der Erfassung verloren ging. `{attempt!="interrupted"}` lässt diese Zeilen weg, nicht aber die `declined`- und `advisor`-Zeilen, die dieselben Aufrufe haben können.
 
 Für Aufrufe, die als Fehler erfasst werden, werden keine Kosten verbucht.
 

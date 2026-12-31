@@ -9,8 +9,8 @@ use honeybeepf_llm_core::byte_utils;
 use honeybeepf_llm_core::types::UsageInfo;
 
 use super::body::parse_response_json_value;
-use super::json;
 use super::sse::{MergedUsage, merge_usage_event};
+use super::{CutUsage, json};
 
 /// Total length, headers length and prelude CRC, each a big-endian u32.
 const PRELUDE_LEN: usize = 12;
@@ -95,10 +95,15 @@ impl EventStreamCursor {
         }
     }
 
-    /// The usage reported so far by a stream that has neither ended nor failed.
-    pub(super) fn usage_so_far(&self) -> Option<UsageInfo> {
-        let body = self.acc.body.as_ref()?;
-        (self.progress == Progress::Open).then(|| parse_response_json_value(body))?
+    /// What a stream that stopped here had reported.
+    pub(super) fn cut_usage(&self) -> Option<CutUsage> {
+        let ended = self.progress != Progress::Open;
+        let usage = if ended {
+            self.usage()
+        } else {
+            self.acc.body.as_ref().and_then(parse_response_json_value)
+        };
+        usage.map(|usage| CutUsage { usage, ended })
     }
 
     /// Read whole messages from the start of `buf`; returns the bytes they took.

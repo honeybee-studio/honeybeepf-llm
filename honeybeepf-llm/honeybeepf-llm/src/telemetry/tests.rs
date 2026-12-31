@@ -1905,3 +1905,115 @@ fn an_interrupted_call_adds_tokens_and_cost_but_no_request_or_latency() -> Resul
     assert!(latency.is_none_or(|h| h.data_points.is_empty()));
     Ok(())
 }
+
+/// Usage shows that a call matched by its path alone was an LLM call, so its cut is counted; without usage it
+/// may be any API.
+#[cfg(feature = "k8s")]
+#[test]
+#[serial]
+fn a_shape_matched_call_that_was_cut_is_counted_once_it_reported_usage() -> Result<()> {
+    use crate::probes::builtin::llm::{http, processor};
+    use honeybeepf_llm_core::types::LlmDirection::{Read, Write};
+    const NAMESPACE: &str = "cut-by-shape";
+    const REQUEST: &[u8] = b"POST /v1/chat/completions HTTP/1.1\r\nHost: llm.internal\r\nContent-Type: application/json\r\n\r\n{\"messages\":[]}";
+    let ctx = processor::CallContext {
+        pid: 1,
+        pod_info: Some(Arc::new(PodInfo {
+            pod_name: "p-1".into(),
+            namespace: NAMESPACE.into(),
+            workload_kind: None,
+            workload_name: None,
+            pod_labels: vec![],
+        })),
+        matched: MatchedBy::Host,
+    };
+    let reader = SharedReader(Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(None));
+    METRICS.store(Some(Arc::new(metrics)));
+    http::set_detect_by_shape(true);
+    for usage in [r#"{"prompt_tokens":11,"completion_tokens":2}"#, "null"] {
+        let answer = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {{\"model\":\"m\",\"choices\":[{{\"delta\":{{\"content\":\"hi\"}},\"finish_reason\":null}}],\"usage\":{usage}}}\n\n"
+        );
+        let mut p = processor::StreamProcessor::new();
+        for (direction, data) in [(Write, REQUEST), (Read, answer.as_bytes())] {
+            let len = data.len() as u32;
+            let background = &mut Default::default();
+            p.handle_fragment(direction, data, 0, len, false, background, &ctx);
+        }
+        p.close(&ctx);
+    }
+    http::set_detect_by_shape(false);
+    let rm = collect(&reader);
+    METRICS.store(None);
+    let rm = rm?;
+
+    let label = |p: &Point<u64>, key: &str| {
+        let kv = p.attributes.iter().find(|kv| kv.key.as_str() == key);
+        kv.map(|kv| kv.value.to_string())
+    };
+    // Other tests record into the same metrics at the same time.
+    let ours = |name: &str| -> Result<Vec<Point<u64>>> {
+        let sum = rm.sums_u64.get(name).context("no such metric")?;
+        let points = sum.data_points.iter();
+        Ok(points
+            .filter(|p| label(p, "target.namespace").as_deref() == Some(NAMESPACE))
+            .map(|p| Point {
+                attributes: p.attributes.clone(),
+                value: p.value,
+            })
+            .collect())
+    };
+    let unparsed = ours("honeybeepf_llm_responses_unparsed_total")?;
+    let counts: Vec<_> = unparsed
+        .iter()
+        .map(|p| (label(p, "reason"), p.value))
+        .collect();
+    assert_eq!(counts, [(Some("connection_closed".to_string()), 1)]);
+    let tokens = ours("honeybeepf_llm_tokens_total")?;
+    assert_eq!(tokens.iter().map(|p| p.value).sum::<u64>(), 13);
+    for p in &tokens {
+        assert_eq!(label(p, "match").as_deref(), Some("shape"));
+        assert_eq!(label(p, "attempt").as_deref(), Some("interrupted"));
+    }
+    Ok(())
+}
+
+/// An attempt reported before the cut keeps its own label, so `attempt!="interrupted"` does not leave it out.
+#[test]
+fn a_declined_attempt_of_an_interrupted_call_stays_declined() -> Result<()> {
+    let reader = SharedReader(Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(None));
+    let attempt = |prompt_tokens| UsageInfo {
+        prompt_tokens,
+        completion_tokens: 0,
+        ..UsageInfo::default()
+    };
+    let usage = UsageInfo {
+        iterations: vec![attempt(70)],
+        ..attempt(100)
+    };
+    metrics.record_interrupted(&usage, "m", Transport::Tls, |_, _, attempt| {
+        vec![KeyValue::new("attempt", attempt.as_str())]
+    });
+    let rm = collect(&reader)?;
+    let sum = rm.sum_u64("honeybeepf_llm_tokens_total");
+    let of = |want: &str| -> u64 {
+        let points = sum.iter().flat_map(|s| &s.data_points);
+        points
+            .filter(|p| {
+                let mut attrs = p.attributes.iter();
+                attrs.any(|kv| kv.key.as_str() == "attempt" && kv.value.as_str() == want)
+            })
+            .map(|p| p.value)
+            .sum()
+    };
+    assert_eq!((of("interrupted"), of("declined")), (100, 70));
+    Ok(())
+}

@@ -379,9 +379,13 @@ fn a_cut_invoke_stream_gives_the_usage_of_its_message_start() {
     let mut cursor = EventStreamCursor::default();
     cursor.feed(&start);
     assert_eq!(tokens(cursor.usage()), None);
-    assert_eq!(tokens(cursor.usage_so_far()), Some((1050, 1)));
+    let cut = cursor.cut_usage().expect("usage");
+    assert_eq!(
+        (tokens(Some(cut.usage)), cut.ended),
+        (Some((1050, 1)), false)
+    );
     // Converse reports usage only in its last event.
     let mut converse = EventStreamCursor::default();
     converse.feed(&es_event("contentBlockDelta", r#"{"delta":{"text":"hi"}}"#));
-    assert_eq!(tokens(converse.usage_so_far()), None);
+    assert!(converse.cut_usage().is_none());
 }

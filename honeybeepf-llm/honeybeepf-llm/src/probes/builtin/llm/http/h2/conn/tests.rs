@@ -1284,17 +1284,14 @@ fn a_cut_stream_carries_the_usage_it_had_reported() {
 
         let mut conn = open();
         conn.feed(LlmDirection::Write, &reset, H2Gap::None, &mut on);
-        let at_close: Vec<_> = conn.open_calls().collect();
-        assert_eq!(at_close.len(), 1);
-        assert_eq!(at_close[0].0, MatchedBy::Host);
-        assert_eq!(at_close[0].1.as_ref().map(tokens), Some((125, 1)));
+        conn.open_calls().for_each(&mut on);
 
         open().feed(LlmDirection::Read, &reset, H2Gap::None, &mut on);
         let mut idle = open();
         let later = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
         sweep_idle(&mut idle.streams, &mut idle.buffered, later, &mut on);
         let closed = (UnparsedReason::ConnectionClosed, Some((125, 1)));
-        assert_eq!(cut, [closed, closed]);
+        assert_eq!(cut, [closed, closed, closed]);
     }
 }
 
@@ -1313,6 +1310,65 @@ fn an_open_call_keeps_how_it_matched() {
     conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, &mut |_| {});
     conn.feed(LlmDirection::Write, &request, H2Gap::None, &mut |_| {});
     set_detect_by_shape(false);
-    let matched: Vec<_> = conn.open_calls().map(|(matched, _)| matched).collect();
+    let matched: Vec<_> = conn
+        .open_calls()
+        .map(|call| match call {
+            H2Event::Unparsed { matched, .. } => matched,
+            _ => panic!("an unanswered call"),
+        })
+        .collect();
     assert_eq!(matched, [MatchedBy::Shape]);
+}
+
+/// Clients stop reading at the last event, so its stream may never see END_STREAM: the call is still a whole
+/// one, timed to that event and not to the cut.
+#[test]
+fn a_stream_cut_after_its_last_event_is_recorded() {
+    use super::super::super::test_support::es_event;
+    use std::io::Write;
+    const SSE: &[u8] = b"data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-test\",\"usage\":{\"input_tokens\":125,\"output_tokens\":1}}}\n\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":15}}\n\ndata: {\"type\":\"message_stop\"}\n\n";
+    const PAUSE: Duration = Duration::from_millis(200);
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(SSE).expect("gzip");
+    gz.flush().expect("gzip");
+    let converse = es_event(
+        "metadata",
+        r#"{"usage":{"inputTokens":125,"outputTokens":15,"totalTokens":140}}"#,
+    );
+    let sse = &b"text/event-stream"[..];
+    let reset = frame(3, 0, 1, &[0, 0, 0, 8]);
+    for (content_type, coding, body) in [
+        (sse, &b""[..], SSE),
+        (sse, b"gzip", gz.get_ref()),
+        (b"application/vnd.amazon.eventstream", b"", &converse),
+    ] {
+        let mut head = [lit(b":status", b"200"), lit(b"content-type", content_type)].concat();
+        if !coding.is_empty() {
+            head.extend(lit(b"content-encoding", coding));
+        }
+        let reads = [frame(1, 0x4, 1, &head), frame(0, 0, 1, body)];
+        let mut conns = [(); 3].map(|()| conn_with_open_stream(&[&reads[0], &reads[1]]));
+        std::thread::sleep(PAUSE);
+        let mut calls = Vec::new();
+        let mut on = |e| match e {
+            H2Event::Recorded {
+                usage,
+                start,
+                status,
+                ..
+            } => {
+                assert!(start.elapsed() < PAUSE);
+                calls.push((usage.prompt_tokens, usage.completion_tokens, status));
+            }
+            _ => panic!("only a whole call"),
+        };
+        let [reset_conn, idle, closed] = &mut conns;
+        reset_conn.feed(LlmDirection::Read, &reset, H2Gap::None, &mut on);
+        assert_eq!((reset_conn.open_streams(), reset_conn.buffered), (0, 0));
+        let later = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
+        sweep_idle(&mut idle.streams, &mut idle.buffered, later, &mut on);
+        closed.feed(LlmDirection::Write, &reset, H2Gap::None, &mut on);
+        closed.open_calls().for_each(&mut on);
+        assert_eq!(calls, [(125, 15, Some(200)); 3]);
+    }
 }

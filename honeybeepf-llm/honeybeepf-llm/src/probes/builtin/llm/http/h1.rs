@@ -10,7 +10,7 @@ use super::eventstream::{EventStreamCursor, parse_event_stream_body};
 use super::registry::{PROVIDER_REGISTRY, detect_by_shape, is_llm_path};
 use super::sse::{SseCursor, parse_sse_body};
 use super::sse_stream::SseStream;
-use super::{Detected, ProtocolParser};
+use super::{CutUsage, Detected, ProtocolParser};
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
 /// Bytes the response heads, interim ones included, may take together, since each read parses them again.
@@ -69,12 +69,15 @@ impl ResponseProgress {
         self.sse.errored()
     }
 
-    /// The usage the stream in `buffer` had reported when it was cut before its end.
-    pub fn usage_so_far(&self, buffer: &[u8]) -> Option<UsageInfo> {
+    /// What the stream in `buffer` had reported when it was cut.
+    pub fn cut_usage(&self, buffer: &[u8]) -> Option<CutUsage> {
         self.sse
-            .usage_so_far()
-            .or_else(|| self.events.usage_so_far())
-            .or_else(|| SseStream::start_encoded(buffer)?.usage_so_far())
+            .cut_usage()
+            .or_else(|| self.events.cut_usage())
+            .or_else(|| {
+                let (framing, body, coding) = encoded_sse_body(buffer)?;
+                SseStream::cut_usage_of(framing, &coding, body)
+            })
     }
 
     /// Whether `buffer` is a whole 2xx SSE response read event by event to its end marker or `[DONE]`,

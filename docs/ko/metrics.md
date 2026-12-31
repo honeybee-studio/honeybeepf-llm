@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 526f52a2c5df -->
+<!-- translated from docs/en/metrics.md, git blob 6b3c44af771c -->
 
 # 메트릭 { #metrics }
 
@@ -96,13 +96,13 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `reason` | 호출을 포기한 이유 |
 |---|---|
 | `capture_lost` | 응답 읽기의 일부를 캡처 중에 잃음(첫 4 KB 이후 링 버퍼가 가득 찼거나, 한 번의 읽기가 16 KB를 넘음) |
-| `next_request` | 다음 요청이 시작되었을 때 완전한 HTTP/1.1 응답에 usage가 없었음 |
+| `next_request` | 다음 요청이 시작되었을 때 완전한 HTTP/1.1 응답이 최종 usage를 알려 주지 않은 상태였음. 스트림이 이미 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `connection_closed` | 최종 usage를 찾기 전에 연결이 닫혔거나, 유휴 상태로 남아 에이전트가 정리했거나, 서버가 HTTP/2 스트림을 리셋함. 예를 들어 취소된 요청. 스트림이 이미 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `request_too_large` | 캡처한 요청 바이트(각 쓰기의 처음 4 KB)가 8 MB 버퍼 한도를 넘음 |
 | `response_too_large` | 응답이 16 MB 버퍼 한도를 넘었고, 처음 또는 마지막 64 KB에 usage가 있는(JSON 배열이면 마지막 요소에 있는) 압축되지 않은 JSON 본문도, 압축되지 않은 SSE 스트림도 아님(압축된 응답은 항상 여기에 집계됨), 또는 HTTP/1.1 응답의 처음 64 KB(중간 응답(1xx) 포함) 안에 완전한 최종 헤드가 없었음 |
 | `background_unfinished` | `"background": true`로 한 OpenAI Responses 호출이, 노드가 본 어느 폴링에서도 usage가 없었음. 1시간 동안 폴링되지 않았거나, 이런 호출이 4096개 넘게 대기 중이었거나, usage 없이 끝남 |
 | `headers_lost` | 캡처 공백으로 HTTP/2 요청 헤드를 잃어서, 호출을 프로바이더에 매칭할 수 없었음 |
-| `usage_absent` | 완전한 2xx 응답(Content-Length로 길이가 정해진 HTTP/1.1 본문, 끝까지 읽은 HTTP/1.1 SSE 스트림, 끝난 HTTP/2 스트림)에 usage가 없었음. 예를 들어 usage를 반환하지 않는 `gemini-embedding-001` 임베딩, `stream_options.include_usage` 없이 보낸 채팅 스트림 |
+| `usage_absent` | 완전한 2xx 응답(Content-Length로 길이가 정해진 HTTP/1.1 본문, 끝까지 읽은 HTTP/1.1 SSE 스트림, 끝난 HTTP/2 스트림)에 최종 usage가 없었음. 예를 들어 usage를 반환하지 않는 `gemini-embedding-001` 임베딩, `stream_options.include_usage` 없이 보낸 채팅 스트림. HTTP/2 스트림이 마지막 이벤트 없이 끝났다면 그 전에 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `stream_error` | 응답 스트림이 마지막 usage 대신 프로바이더의 `event: error` 프레임으로 끝나서(Gemini Interactions, Anthropic Messages, OpenAI Responses에서, 상태 코드는 200인 응답) 정확한 토큰 수가 전송되지 않았음 |
 | `too_many_websockets` | 노드에서 다른 WebSocket 1024개를 읽고 있을 때 Realtime, Responses, Gemini Live WebSocket이 열림. 연결마다 한 번 집계하며, 그 연결의 호출은 읽지 않음 |
 | `parser_failed` | 연결의 데이터에서 파서가 실패함(에이전트의 버그). 그 연결은 버리고 더 이상 읽지 않지만, 노드의 다른 모든 연결은 계속 기록함 |

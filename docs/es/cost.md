@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 6b861d37ba60 -->
+<!-- translated from docs/en/cost.md, git blob ce85157a6d43 -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -101,7 +101,7 @@ Como en la factura de un proveedor. Una parte que vale cero no se añade, así q
 | `advisor` | una llamada a la herramienta advisor de Anthropic dentro de la llamada servida, bajo el modelo advisor y facturada a sus precios: solo tokens y costo, sin recuento de peticiones ni latencia |
 | `interrupted` | una respuesta en streaming cortada antes de su usage final, como una petición cancelada: solo los tokens que el proveedor había informado hasta entonces y su costo, sin recuento de peticiones ni latencia; la llamada en sí se cuenta como [no registrada](metrics.md#calls-seen-but-not-recorded) |
 
-Una fila `interrupted` contiene solo los números que el proveedor envió antes del corte. Claude envía primero los tokens de entrada y de caché y al final el recuento definitivo de salida, así que falta la mayor parte de la salida de una respuesta cancelada (el primer evento solo trae un pequeño valor inicial). Gemini envía recuentos con sus fragmentos. OpenAI envía el usage solo al final, así que una llamada así no tiene fila. Anthropic [cobra](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) una petición que iba a completarse con éxito cuando su cliente se desconectó, y Google [puede cobrar](https://aistudio.google.com/docs/billing) un stream cancelado después de su primer fragmento, por lo que estas filas forman parte de los totales; ninguna de las dos páginas dice que el importe registrado sea el facturado. `{attempt!="interrupted"}` las excluye.
+Una fila `interrupted` contiene solo los números que el proveedor envió antes del corte. Claude envía primero los tokens de entrada y de caché y al final el recuento definitivo de salida, así que falta la mayor parte de la salida de una respuesta cancelada (el primer evento solo trae un pequeño valor inicial). Gemini envía recuentos con sus fragmentos. OpenAI envía el usage solo al final, así que una llamada así no tiene fila. Anthropic [cobra](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) una petición que iba a completarse con éxito cuando su cliente se desconectó, y Google [puede cobrar](https://aistudio.google.com/docs/billing) un stream cancelado después de su primer fragmento, por lo que estas filas forman parte de los totales; ninguna de las dos páginas dice que el importe registrado sea el facturado. En HTTP/2, una llamada que sí terminó también puede aparecer como `interrupted` si el final de su respuesta se perdió en la captura. `{attempt!="interrupted"}` excluye estas filas, pero no las filas `declined` y `advisor` que puedan tener esas mismas llamadas.
 
 Las llamadas registradas como error no generan costo.
 

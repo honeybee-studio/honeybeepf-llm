@@ -195,10 +195,11 @@ pub(super) fn count_cut(
     transport: Transport,
     ctx: &CallContext,
 ) -> Outcome {
-    let counted = StreamProcessor::count_unparsed(reason, ctx);
     let Some(usage) = so_far.filter(|u| u.prompt_tokens > 0 || u.completion_tokens > 0) else {
-        return counted;
+        return StreamProcessor::count_unparsed(reason, ctx);
     };
+    // Its usage shows an LLM call, also when only its path matched.
+    StreamProcessor::count_llm_call(reason, ctx);
     let model = usage.model.as_deref().unwrap_or("unknown");
     crate::telemetry::record_llm_interrupted(
         usage,

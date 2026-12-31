@@ -409,22 +409,20 @@ impl StreamProcessor {
         }
 
         let fed = self.handle_event(direction, data, complete, background, ctx);
-        if matches!(dropped, Outcome::Unparsed(_) | Outcome::Interrupted(_)) {
-            dropped
-        } else {
+        if dropped == Outcome::Pending {
             fed
+        } else {
+            dropped
         }
     }
 
     /// End of the connection: an LLM call still without usage (request or response) is counted as unparsed.
     pub fn close(&mut self, ctx: &CallContext) -> Outcome {
-        // Each HTTP/2 stream still open at close was a detected call that never reported usage.
+        // Each HTTP/2 stream still open at close was a detected call not recorded yet.
         if let ProcessorState::Http2(conn) = &self.state {
             let mut outcome = Outcome::Pending;
-            for (matched, so_far) in conn.open_calls() {
-                let reason = UnparsedReason::ConnectionClosed;
-                let ctx = ctx.with_match(matched);
-                outcome = background::count_cut(reason, so_far.as_ref(), self.transport, &ctx);
+            for call in conn.open_calls() {
+                outcome = h2_route::settle_h2_call(call, self.transport, ctx);
             }
             self.state = ProcessorState::Finished;
             return outcome;
@@ -584,7 +582,8 @@ impl StreamProcessor {
         }
     }
 
-    /// Count the response in progress as unparsed rather than record it as a 0-token failure; a poll's is not a call.
+    /// Count the response in progress as unparsed rather than record it as a 0-token failure, unless its last
+    /// event was read; a poll's is not a call.
     fn drop_response(&mut self, reason: UnparsedReason, ctx: &CallContext) -> Outcome {
         // A session event stream is not a call: a later report catches up on what this one missed.
         if self.is_agent_stream() {
@@ -594,6 +593,10 @@ impl StreamProcessor {
         if !self.is_llm() {
             return Outcome::Pending;
         }
+        let start_time = match &self.state {
+            ProcessorState::ProcessingResponse { start_time, .. } => Some(*start_time),
+            _ => None,
+        };
         self.state = ProcessorState::Finished;
         // A poll cut short settles nothing: its call stays pending until a result or the TTL.
         if self.continuation.take().is_some() {
@@ -606,19 +609,28 @@ impl StreamProcessor {
         } else {
             reason
         };
-        let so_far = (reason.is_cut() && self.record_only.is_none())
+        let cut = (reason.is_cut() && self.record_only.is_none())
             .then(|| match &self.past_limit {
-                Some(followed) => followed.usage_so_far(),
-                None => self.read_progress.usage_so_far(&self.read_buf),
+                Some(followed) => followed.cut_usage(),
+                None => self.read_progress.cut_usage(&self.read_buf),
             })
-            .flatten()
-            .map(|u| self.named_by_request(u));
+            .flatten();
+        let ended = cut.as_ref().is_some_and(|c| c.ended);
+        let usage = cut.map(|c| self.named_by_request(c.usage));
         let ctx = ctx.with_match(self.matched);
-        background::count_cut(reason, so_far.as_ref(), self.transport, &ctx)
+        if let (true, Some(usage), Some(start_time)) = (ended, &usage, start_time) {
+            self.check_output_cap(usage, &ctx);
+            let status = http::Http11Parser::response_status(&self.read_buf);
+            // The answer ended with its last read; an idle connection is closed minutes later.
+            let start_time = start_time + self.last_activity.elapsed();
+            background::record_usage(usage, start_time, status, self.transport, &ctx);
+            return Outcome::Recorded;
+        }
+        background::count_cut(reason, usage.as_ref(), self.transport, &ctx)
     }
 
-    /// Count one LLM call as unparsed, in the metric and the log. A call matched by its path alone is
-    /// only an LLM call once its usage shows it, so without usage it is not counted.
+    /// Count a call without usage as unparsed. One matched by its path alone is only an LLM call once its
+    /// usage shows it, so it is not counted.
     pub(super) fn count_unparsed(reason: UnparsedReason, ctx: &CallContext) -> Outcome {
         if ctx.matched == MatchedBy::Shape {
             debug!(
@@ -627,6 +639,11 @@ impl StreamProcessor {
             );
             return Outcome::Unparsed(reason);
         }
+        Self::count_llm_call(reason, ctx)
+    }
+
+    /// Count one LLM call as unparsed, in the metric and the log.
+    fn count_llm_call(reason: UnparsedReason, ctx: &CallContext) -> Outcome {
         crate::telemetry::record_llm_unparsed(
             reason.as_str(),
             #[cfg(feature = "k8s")]
@@ -1015,10 +1032,10 @@ impl PastLimit {
         }
     }
 
-    fn usage_so_far(&self) -> Option<UsageInfo> {
+    fn cut_usage(&self) -> Option<http::CutUsage> {
         match self {
             Self::Json(_) => None,
-            Self::Sse(stream) => stream.usage_so_far(),
+            Self::Sse(stream) => stream.cut_usage(),
         }
     }
 }
