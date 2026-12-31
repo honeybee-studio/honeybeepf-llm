@@ -202,7 +202,7 @@ pub(super) fn record_usage(
     let model_str = usage.model.as_deref().unwrap_or("unknown");
     let is_error = usage.prompt_tokens == 0 && usage.completion_tokens == 0;
 
-    crate::telemetry::record_llm_request(
+    let list_cost = crate::telemetry::record_llm_request(
         usage,
         model_str,
         latency_secs,
@@ -247,8 +247,11 @@ pub(super) fn record_usage(
                 write.unwrap_or(0)
             ),
         };
+        let cost_str = list_cost
+            .map(|cost| format!(" | List cost: {cost}"))
+            .unwrap_or_default();
         info!(
-            "LLM SUCCESS | PID: {} | Model: {} | Transport: {} | Latency: {:.2}s | Tokens: {} (Prompt: {}, Compl: {}{}{}){}{}",
+            "LLM SUCCESS | PID: {} | Model: {} | Transport: {} | Latency: {:.2}s | Tokens: {} (Prompt: {}, Compl: {}{}{}){}{}{}",
             ctx.pid,
             model_str,
             transport.as_str(),
@@ -259,7 +262,8 @@ pub(super) fn record_usage(
             thoughts_str,
             cache_str,
             shape_str,
-            pod_str
+            pod_str,
+            cost_str
         );
     }
 }

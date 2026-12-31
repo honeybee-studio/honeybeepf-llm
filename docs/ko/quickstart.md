@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 7dd13f5df1e5 -->
+<!-- translated from docs/en/quickstart.md, git blob a0e565dee7f5 -->
 
 # 빠른 시작 { #quickstart }
 
@@ -31,11 +31,13 @@ kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
-LLM 호출 하나가 한 줄로 나오며, 모델, 토큰 수, 호출한 파드가 함께 표시됩니다.
+LLM 호출 하나가 한 줄로 나오며, 모델, 토큰 수, 호출한 파드, 정가 기준 비용이 함께 표시됩니다.
 
 ```
-LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
+
+`List cost`는 프로바이더의 정가로, [직접 정한 가격](guides/prices.md)이 있으면 그 가격으로 계산한 추정치이며 [청구서에 찍히는 금액이 아닙니다](cost.md#comparing-with-your-bill). `no price known`는 에이전트가 그 호출의 가격을 모른다는 뜻이지 무료였다는 뜻이 아닙니다.
 
 이 명령은 노드 50개까지 모든 노드의 에이전트를 따라갑니다. 노드가 더 많으면 `kubectl`이 그렇다는 오류를 내고 멈추므로 `--max-log-requests`를 늘리세요.
 

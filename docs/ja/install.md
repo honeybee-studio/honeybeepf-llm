@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 692d20c19954 -->
+<!-- translated from docs/en/install.md, git blob 9ab4efe98bd5 -->
 
 # インストール { #install }
 
@@ -31,7 +31,7 @@ kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f 
 このコマンドは、最大 50 ノードまで、すべてのノードのエージェントを追います (それより多い場合は `--max-log-requests` を増やしてください)。各種類の行の意味は[クイックスタート](quickstart.md#2-watch-the-calls)にあります。
 
 ```
-[pod/honeybeepf-llm-w2vch/honeybeepf-llm] 2026-10-26T08:43:35.510264Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+[pod/honeybeepf-llm-9xpjt/honeybeepf-llm] 2026-12-31T09:09:35.286973Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
 
 同梱の Prometheus は、`honeybeepf` Namespace 内の `honeybeepf-llm-prometheus-server` Service (ポート 80) です。クエリの例は[メトリクスリファレンス](metrics.md)に、コストダッシュボードの読み込み方は[Grafana ダッシュボード](grafana/README.md)にあります。

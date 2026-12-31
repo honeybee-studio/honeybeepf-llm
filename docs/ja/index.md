@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-<!-- translated from docs/en/index.md, git blob 7b34615b928e -->
+<!-- translated from docs/en/index.md, git blob 1df066471b81 -->
 
 <div class="hb-hero" markdown>
 
@@ -65,10 +65,10 @@ hide:
 </div>
 
 <div class="hb-step" markdown>
-<div class="hb-step__art hb-step__art--log"><span>pod</span>    team-b/support-bot
-<span>host</span>   api.anthropic.com
-<span>model</span>  claude-sonnet-4-6
-<span>tokens</span> 1,840  <b>$0.011</b></div>
+<div class="hb-step__art hb-step__art--log"><span>Model:</span>     claude-sonnet-4-5
+<span>Tokens:</span>    1900
+<span>Pod:</span>       team-b/support-bot
+<span>List cost:</span> <b>$0.0105</b></div>
 <div class="hb-step__n">2</div>
 <h3>すべての LLM 呼び出しを読み取る</h3>
 

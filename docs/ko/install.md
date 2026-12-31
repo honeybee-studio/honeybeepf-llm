@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 692d20c19954 -->
+<!-- translated from docs/en/install.md, git blob 9ab4efe98bd5 -->
 
 # 설치 { #install }
 
@@ -31,7 +31,7 @@ kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f 
 이 명령은 노드 50개까지 모든 노드의 에이전트를 따라갑니다(더 많으면 `--max-log-requests`를 늘리세요). 줄의 종류별 의미는 [빠른 시작](quickstart.md#2-watch-the-calls)에 있습니다.
 
 ```
-[pod/honeybeepf-llm-w2vch/honeybeepf-llm] 2026-10-26T08:43:35.510264Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+[pod/honeybeepf-llm-9xpjt/honeybeepf-llm] 2026-12-31T09:09:35.286973Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
 
 함께 제공되는 Prometheus는 `honeybeepf` 네임스페이스의 `honeybeepf-llm-prometheus-server` 서비스(포트 80)입니다. [메트릭 레퍼런스](metrics.md)에 예제 쿼리가 있고, [Grafana 대시보드](grafana/README.md)에서 비용 대시보드를 불러오는 방법을 설명합니다.
