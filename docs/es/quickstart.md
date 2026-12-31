@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
+<!-- translated from docs/en/quickstart.md, git blob 7dd13f5df1e5 -->
 
 # Inicio rápido { #quickstart }
 
@@ -28,7 +28,7 @@ El chart ejecuta un Pod del agente por nodo como DaemonSet. Sus aplicaciones, su
 
 ```bash
 kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
 Cada llamada al LLM ocupa una línea, con el modelo, los recuentos de tokens y el Pod que la hizo:
@@ -37,9 +37,9 @@ Cada llamada al LLM ocupa una línea, con el modelo, los recuentos de tokens y e
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` sigue un único Pod del agente. En un clúster con varios nodos, las llamadas de cada nodo están en el Pod del agente de ese nodo: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` los sigue a todos, en un máximo de 50 nodos.
+El comando sigue al agente en todos los nodos, hasta 50. En un clúster más grande, `kubectl` se detiene con un error que lo indica; aumente `--max-log-requests`.
 
-¿No aparece ninguna línea? Consulte [Solución de problemas](troubleshooting.md).
+`LLM FAILED/ERROR` es una llamada que no devolvió tokens, con su estado HTTP. `LLM UNPARSED` es una llamada que el agente vio pero no pudo registrar, con el [motivo](troubleshooting.md#calls-are-seen-but-not-recorded). `attach_failed` indica una biblioteca o un programa al que el agente no pudo conectar sus sondas. ¿No aparece ninguna línea? Consulte [Solución de problemas](troubleshooting.md).
 
 ## 3. Siguientes pasos { #3-next }
 

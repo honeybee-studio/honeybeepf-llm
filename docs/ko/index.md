@@ -5,7 +5,7 @@ hide:
   - navigation
   - toc
 ---
-<!-- translated from docs/en/index.md, git blob b9dee5fd8909 -->
+<!-- translated from docs/en/index.md, git blob 7b34615b928e -->
 
 <div class="hb-hero" markdown>
 
@@ -94,7 +94,7 @@ hide:
     kubectl create namespace honeybeepf
     helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm -n honeybeepf
     kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-    kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+    kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
     ```
 
     Grafana 비용 대시보드를 쓰려면 함께 제공되는 Prometheus와 OpenTelemetry Collector를 추가합니다. [설치](install.md)를 참고하세요.

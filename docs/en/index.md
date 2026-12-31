@@ -93,7 +93,7 @@ Tokens and dollars per namespace, pod and model in Prometheus, with a [Grafana d
     kubectl create namespace honeybeepf
     helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm -n honeybeepf
     kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-    kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+    kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
     ```
 
     For the Grafana cost dashboard, add the bundled Prometheus and OpenTelemetry Collector: see [Install](install.md).

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
+<!-- translated from docs/en/quickstart.md, git blob 7dd13f5df1e5 -->
 
 # クイックスタート { #quickstart }
 
@@ -28,7 +28,7 @@ helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm 
 
 ```bash
 kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
 LLM 呼び出し 1 件につき 1 行が出力され、モデル、トークン数、呼び出し元の Pod が含まれます。
@@ -37,9 +37,9 @@ LLM 呼び出し 1 件につき 1 行が出力され、モデル、トークン�
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` が追うのは 1 つのエージェント Pod だけです。複数のノードがあるクラスターでは、各ノードの呼び出しはそのノードのエージェント Pod に出力されます。すべてを追うには `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` を使います (最大 50 ノード)。
+このコマンドは、最大 50 ノードまで、すべてのノードのエージェントを追います。それより大きいクラスターでは `kubectl` がその旨のエラーを出して停止するので、`--max-log-requests` を増やしてください。
 
-行が出力されない場合は、[トラブルシューティング](troubleshooting.md)を参照してください。
+`LLM FAILED/ERROR` はトークンが返らなかった呼び出しで、HTTP ステータスが付きます。`LLM UNPARSED` はエージェントが検出したものの記録できなかった呼び出しで、[理由](troubleshooting.md#calls-are-seen-but-not-recorded)が付きます。`attach_failed` は、エージェントがプローブを取り付けられなかったライブラリまたはプログラムを示します。行がまったく出力されない場合は、[トラブルシューティング](troubleshooting.md)を参照してください。
 
 ## 3. 次のステップ { #3-next }
 

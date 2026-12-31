@@ -27,7 +27,7 @@ examples/demo/demo.sh up
 Watch the calls in the agent log:
 
 ```bash
-kubectl -n honeybeepf logs ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
 Open the dashboard:

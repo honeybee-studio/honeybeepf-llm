@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 4b5eceee3c9d -->
+<!-- translated from docs/en/install.md, git blob 692d20c19954 -->
 
 # 설치 { #install }
 
@@ -25,13 +25,13 @@ LLM 호출을 실시간으로 확인합니다.
 
 ```bash
 kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
-`ds/honeybeepf-llm`은 에이전트 파드 하나만 따라갑니다. 노드가 여러 개인 클러스터에서는 각 노드의 호출이 그 노드의 에이전트 파드에 남습니다.
+이 명령은 노드 50개까지 모든 노드의 에이전트를 따라갑니다(더 많으면 `--max-log-requests`를 늘리세요). 줄의 종류별 의미는 [빠른 시작](quickstart.md#2-watch-the-calls)에 있습니다.
 
 ```
-2026-10-26T08:43:35.510264Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+[pod/honeybeepf-llm-w2vch/honeybeepf-llm] 2026-10-26T08:43:35.510264Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
 함께 제공되는 Prometheus는 `honeybeepf` 네임스페이스의 `honeybeepf-llm-prometheus-server` 서비스(포트 80)입니다. [메트릭 레퍼런스](metrics.md)에 예제 쿼리가 있고, [Grafana 대시보드](grafana/README.md)에서 비용 대시보드를 불러오는 방법을 설명합니다.
