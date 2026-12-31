@@ -26,7 +26,7 @@ use conn_filter::ConnFilter;
 use honeybeepf_llm_common::{LlmEventHeader, LlmStat};
 use honeybeepf_llm_core::types::LlmDirection;
 use log::{debug, info, warn};
-use probed::{ProbeLink, ProbedFiles, Release};
+use probed::{ListPids, ProbeLink, ProbedFiles, Release};
 use processor::{CallContext, Outcome, StreamProcessor, UnparsedReason};
 
 use crate::audit;
@@ -631,16 +631,16 @@ impl LlmProbe {
         true
     }
 
-    /// Take the probes off files no longer used, so the kernel can free them.
-    fn release_unused(&self, bpf: &mut Ebpf, now: Instant, pids: impl Iterator<Item = u32>) {
+    /// Take the probes off files no longer used, so the kernel can free them. Returns whether one was forgotten: a
+    /// process that began to use it while its probes came off was taken for probed.
+    fn release_unused(&self, bpf: &mut Ebpf, now: Instant, pids: ListPids) -> bool {
         let released = self
             .probed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .poll(bpf, now, pids);
-        for (id, _open) in released {
-            self.forget(id);
-        }
+        let forget = |(id, _open): (FileId, std::fs::File)| self.forget(id);
+        released.into_iter().map(forget).count() > 0
     }
 
     /// Treat the file as never seen, so that it, or a new file with its inode number, is probed when it is used.
@@ -1038,7 +1038,7 @@ impl AeadScans {
 }
 
 impl DynamicProbe for LlmProbe {
-    fn poll(&self, bpf: &mut Ebpf) {
+    fn poll(&self, bpf: &mut Ebpf) -> bool {
         self.check_jvms(bpf);
         if let Some(scans) = &self.aead {
             scans
@@ -1046,7 +1046,7 @@ impl DynamicProbe for LlmProbe {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .scan_pending(bpf, &self.probed);
         }
-        self.release_unused(bpf, Instant::now(), probed::all_pids());
+        self.release_unused(bpf, Instant::now(), &probed::all_pids)
     }
 
     fn on_exec(&self, bpf: &mut Ebpf, process_info: &ProcessInfo) -> Result<()> {
@@ -1990,8 +1990,10 @@ mod tests {
                 new, id,
                 "the inode number is given out while the file is known"
             );
-            probe.release_unused(&mut bpf, start + polls * JVM_RECHECK, std::iter::empty());
-            if !known(&probe.known_targets) {
+            let now = start + polls * JVM_RECHECK;
+            let rescan = probe.release_unused(&mut bpf, now, &|| Ok(Vec::new()));
+            assert_eq!(rescan, !known(&probe.known_targets));
+            if rescan {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));

@@ -2,29 +2,44 @@
 //! come off, which is done once no process maps it any more.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
+    ffi::CString,
     fs::File,
     io,
-    os::{fd::AsRawFd, unix::fs::MetadataExt},
+    os::fd::{AsRawFd, RawFd},
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    sync::mpsc,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
-use aya::{Ebpf, programs::uprobe::UProbeLinkId};
+use anyhow::Result;
+use aya::{
+    Ebpf,
+    programs::uprobe::{UProbeLink, UProbeLinkId},
+};
 use log::{debug, warn};
 
 use crate::probes::{
-    discovery::{DELETED, FileId},
-    maps, take_uprobe,
+    discovery::{DELETED, FileId, resolve_in_root},
+    maps::{self, Mapping},
+    take_uprobe,
 };
 
 /// How often the files are checked for one nobody uses.
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 /// Checks in a row that must find no user: a process forked while one of them read `/proc` can be missed.
 const UNUSED_CHECKS: u8 = 2;
+/// Files of a probed file's name looked up per process at a check; one that maps more counts as a user.
+const MAX_ASKED: usize = 64;
 
 /// A program and the uprobe link it holds on a file.
 pub type ProbeLink = (&'static str, UProbeLinkId);
+/// Lists the processes, asked only when a file may be unused.
+pub type ListPids<'a> = &'a dyn Fn() -> io::Result<Vec<u32>>;
+/// A file no longer used and its links, still to be closed.
+type Released = (FileId, File, Vec<Result<UProbeLink>>);
 
 /// When the probes of a file no process maps come off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +64,7 @@ struct Probed {
 pub struct ProbedFiles {
     files: HashMap<FileId, Probed>,
     next_check: Option<Instant>,
-    /// Closes the links of released files, each of which waits for the kernel.
+    /// Closes the links of released files.
     detaching: Option<JoinHandle<Vec<(FileId, File)>>>,
 }
 
@@ -80,12 +95,7 @@ impl ProbedFiles {
 
     /// Start taking the probes off files none of `pids` uses when a check is due. Returns the files whose probes
     /// are off by now, to be forgotten and only then closed.
-    pub fn poll(
-        &mut self,
-        bpf: &mut Ebpf,
-        now: Instant,
-        pids: impl IntoIterator<Item = u32>,
-    ) -> Vec<(FileId, File)> {
+    pub fn poll(&mut self, bpf: &mut Ebpf, now: Instant, pids: ListPids) -> Vec<(FileId, File)> {
         if let Some(detaching) = self.detaching.take_if(|job| job.is_finished()) {
             return detaching.join().unwrap_or_default();
         }
@@ -107,44 +117,48 @@ impl ProbedFiles {
                 released.push((id, probed.file, links));
             }
         }
-        if !released.is_empty() {
-            let detach = |(id, file, links): (FileId, File, Vec<_>)| {
-                drop(links);
-                debug!(
-                    "Probes taken off a file no longer used (inode {})",
-                    id.ino()
-                );
-                (id, file)
-            };
-            self.detaching = Some(std::thread::spawn(move || {
-                released.into_iter().map(detach).collect()
-            }));
+        if released.is_empty() {
+            return Vec::new();
         }
-        Vec::new()
+        // Sent once the thread runs: without one the files are still here.
+        let (send, receive) = mpsc::channel();
+        let job = move || receive.recv().map(detach).unwrap_or_default();
+        match std::thread::Builder::new().spawn(job) {
+            Ok(job) => {
+                self.detaching = Some(job);
+                send.send(released)
+                    .map_or_else(|e| detach(e.0), |()| vec![])
+            }
+            Err(e) => {
+                warn!("No thread to take probes off, discovery waits for it: {e}");
+                detach(released)
+            }
+        }
     }
 
     /// Take out the files due for release that none of `pids` maps, at this check and the ones before.
-    fn take_unused(&mut self, pids: impl IntoIterator<Item = u32>) -> Vec<(FileId, Probed)> {
+    fn take_unused(&mut self, pids: ListPids) -> Vec<(FileId, Probed)> {
         let mut unseen = Vec::new();
-        for probed in self.files.values_mut() {
+        for (id, probed) in &mut self.files {
             let due = |links| probed.release == Release::Unused || links == 0;
-            match probed.file.metadata() {
-                Ok(meta) if due(meta.nlink()) => {
-                    unseen.push((Target::new(&probed.file, meta.ino()), probed));
+            match stat(probed.file.as_raw_fd(), b"") {
+                Some((links, ino)) if due(links) => {
+                    unseen.push((Target::new(*id, &probed.file, ino), probed));
                 }
                 _ => probed.unused_checks = 0,
             }
         }
         let last_users: Vec<u32> = unseen.iter().filter_map(|(_, p)| p.user).collect();
-        for pid in last_users.into_iter().chain(pids) {
-            if unseen.is_empty() {
-                break;
-            }
-            // A process that cannot be read may map any of them.
-            if let Err(e) = take_used(pid, &mut unseen) {
-                debug!("Probed files not checked: maps of PID {pid}: {e}");
-                return Vec::new();
-            }
+        let mut take = |pids: Vec<u32>| -> io::Result<bool> {
+            let mut pids = pids.into_iter();
+            pids.try_for_each(|pid| take_used(pid, &mut unseen))?;
+            Ok(unseen.is_empty())
+        };
+        let checked = take(last_users).and_then(|all| if all { Ok(all) } else { take(pids()?) });
+        // A process that cannot be read may map any of them.
+        if let Err(e) = checked {
+            debug!("Probed files not checked: {e}");
+            return Vec::new();
         }
         for (_, probed) in unseen {
             probed.unused_checks += 1;
@@ -157,16 +171,17 @@ impl ProbedFiles {
 
 /// What tells a mapping of a probed file.
 struct Target {
-    ino: u64,
+    /// When probed and now: on overlayfs a file written to in one container leaves the number others still show.
+    inos: [u64; 2],
     name: Option<String>,
 }
 
 impl Target {
-    fn new(file: &File, ino: u64) -> Self {
+    fn new(id: FileId, file: &File, ino: u64) -> Self {
         let path = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok();
         let name = path.as_ref().and_then(|p| p.file_name()?.to_str());
         Self {
-            ino,
+            inos: [id.ino(), ino],
             name: name.map(|n| n.trim_end_matches(DELETED).to_owned()),
         }
     }
@@ -174,22 +189,29 @@ impl Target {
 
 /// Take the files `pid` maps out of `unseen`. The device is not compared: each container's overlayfs has its own.
 fn take_used(pid: u32, unseen: &mut Vec<(Target, &mut Probed)>) -> io::Result<()> {
+    if unseen.is_empty() {
+        return Ok(());
+    }
     let maps = match maps::of(pid) {
         Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ESRCH)) => return Ok(()),
         maps => maps?,
     };
-    for map in maps.filter(|m| m.inode != 0) {
+    let (mut empty, mut asked) = (true, HashSet::new());
+    for map in maps {
+        empty = false;
         let name = map.file_name().map(|n| n.trim_end_matches(DELETED));
+        let differs = |t: &Target| {
+            name.is_some() && t.name.as_deref() == name && !t.inos.contains(&map.inode)
+        };
         // On overlayfs maps can show another inode number than stat does, so a file of the same name is asked.
-        let named = |t: &Target| name.is_some() && t.name.as_deref() == name;
-        let stat_ino = unseen
-            .iter()
-            .any(|(t, _)| named(t))
-            .then(|| std::fs::metadata(map.link(pid)).ok().map(|m| m.ino()))
-            .flatten();
+        let ask =
+            unseen.iter().any(|(t, _)| differs(t)) && asked.insert((map.name.clone(), map.inode));
+        // One that cannot be asked may be any of them.
+        let ino = ask.then(|| mapped_ino(pid, &map).filter(|_| asked.len() <= MAX_ASKED));
         unseen.retain_mut(|(target, probed)| {
-            let used = map.inode == target.ino
-                || named(target) && stat_ino.is_none_or(|ino| ino == target.ino);
+            let used = map.inode != 0 && target.inos.contains(&map.inode)
+                || differs(target)
+                    && ino.is_some_and(|ino| ino.is_none_or(|ino| target.inos.contains(&ino)));
             if used {
                 (probed.user, probed.unused_checks) = (Some(pid), 0);
             }
@@ -199,15 +221,62 @@ fn take_used(pid: u32, unseen: &mut Vec<(Target, &mut Probed)>) -> io::Result<()
             break;
         }
     }
+    // The maps of a process are those of its main thread, which can end before the others.
+    if empty && std::fs::read_dir(format!("/proc/{pid}/task")).is_ok_and(|t| t.count() > 1) {
+        return Err(io::Error::other("its main thread has ended"));
+    }
     Ok(())
 }
 
-/// Every process, `/proc` being read only once the first is asked for.
-pub fn all_pids() -> impl Iterator<Item = u32> {
-    std::iter::once_with(|| std::fs::read_dir("/proc"))
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+/// The inode number stat gives the mapped file. Its link opens for a process of another user only with a capability
+/// the chart does not give, so a file that was not deleted is looked up by its path.
+fn mapped_ino(pid: u32, map: &Mapping) -> Option<u64> {
+    let by_path = || {
+        let deleted = map
+            .name
+            .as_os_str()
+            .as_bytes()
+            .ends_with(DELETED.as_bytes());
+        let file = map.file().filter(|_| !deleted)?;
+        let path = resolve_in_root(Path::new(&format!("/proc/{pid}/root")), file)?;
+        stat(libc::AT_FDCWD, path.as_os_str().as_bytes())
+    };
+    let found = stat(libc::AT_FDCWD, map.link(pid).as_bytes()).or_else(by_path);
+    found.map(|(_, ino)| ino)
+}
+
+/// The link count and inode number of `path`, or of `fd` if it is empty. What the kernel has cached will do: a file
+/// server that does not answer must not stop discovery.
+fn stat(fd: RawFd, path: &[u8]) -> Option<(u32, u64)> {
+    let path = CString::new(path).ok()?;
+    let flags = libc::AT_EMPTY_PATH | libc::AT_NO_AUTOMOUNT | libc::AT_STATX_DONT_SYNC;
+    let mask = libc::STATX_NLINK | libc::STATX_INO;
+    // SAFETY: `path` ends in NUL, `buf` has room for one statx, and all zeroes is a valid one.
+    unsafe {
+        let mut buf: libc::statx = std::mem::zeroed();
+        let ret = libc::statx(fd, path.as_ptr(), flags, mask, &raw mut buf);
+        (ret == 0).then_some((buf.stx_nlink, buf.stx_ino))
+    }
+}
+
+/// Every process. An error is one, not an empty list: with no free descriptor every file would look unused.
+pub fn all_pids() -> io::Result<Vec<u32>> {
+    std::fs::read_dir("/proc")?
+        .filter_map(|e| e.map(|e| e.file_name().to_str()?.parse().ok()).transpose())
+        .collect()
+}
+
+/// Close the links, each of which waits for the kernel, and return the files.
+fn detach(released: Vec<Released>) -> Vec<(FileId, File)> {
+    let detach = |(id, file, links): Released| {
+        drop(links);
+        debug!(
+            "Probes taken off a file no longer used (inode {})",
+            id.ino()
+        );
+        (id, file)
+    };
+    released.into_iter().map(detach).collect()
 }
 
 #[cfg(test)]

@@ -284,7 +284,9 @@ impl HoneyBeeEngine {
                 },
                 _ = poll.tick() => {
                     for probe in &self.dynamic_probes {
-                        probe.poll(&mut self.bpf);
+                        if probe.poll(&mut self.bpf) {
+                            rescan.request();
+                        }
                     }
                 },
                 () = lib_notify.notified(), if self.nested_pidns => {

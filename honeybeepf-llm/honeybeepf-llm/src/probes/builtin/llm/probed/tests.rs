@@ -17,9 +17,13 @@ struct Shell {
 
 impl Shell {
     fn new(name: &str) -> Result<Self> {
+        Self::with_file_name(name, &format!("sh-{name}"))
+    }
+
+    fn with_file_name(name: &str, file: &str) -> Result<Self> {
         let dir = std::env::temp_dir().join(format!("hb-probed-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
-        let path = dir.join(format!("sh-{name}"));
+        let path = dir.join(file);
         // Copied by another process: this one would hold the file open for writing across a fork.
         let copied = Command::new("cp").arg("/bin/sh").arg(&path).status()?;
         anyhow::ensure!(copied.success(), "cp failed");
@@ -38,11 +42,18 @@ impl Shell {
         Ok((child, line.trim().to_owned()))
     }
 
+    fn id(&self) -> Result<FileId> {
+        let file = Pinned::open(&self.path.to_string_lossy())?;
+        file.id().context("no identity")
+    }
+
     fn probed(&self, release: Release) -> Result<ProbedFiles> {
-        let path = self.path.to_string_lossy();
-        let id = Pinned::open(&path)?.id().context("no identity")?;
+        self.probed_as(self.id()?, release)
+    }
+
+    fn probed_as(&self, id: FileId, release: Release) -> Result<ProbedFiles> {
         let mut files = ProbedFiles::default();
-        files.add(id, &path, Vec::new(), release);
+        files.add(id, &self.path.to_string_lossy(), Vec::new(), release);
         Ok(files)
     }
 }
@@ -60,7 +71,21 @@ fn stop(mut child: Child) -> io::Result<()> {
 
 /// Whether the one file is released within `checks` checks.
 fn released(files: &mut ProbedFiles, pids: &[u32], checks: u8) -> bool {
-    (0..checks).any(|_| files.take_unused(pids.iter().copied()).len() == 1)
+    (0..checks).any(|_| files.take_unused(&|| Ok(pids.to_vec())).len() == 1)
+}
+
+fn wait_until(what: &str, done: impl Fn() -> bool) -> Result<()> {
+    for _ in 0..500 {
+        if done() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    anyhow::bail!("not in 5 s: {what}")
+}
+
+fn maps_nothing(pid: u32) -> bool {
+    maps::of(pid).map_or(true, |mut maps| maps.next().is_none())
 }
 
 /// One of two processes of a deleted file ends: the probes stay for the other, and come off after it.
@@ -93,14 +118,7 @@ fn a_forked_child_keeps_the_probes() -> Result<()> {
     stop(parent)?;
     assert!(!released(&mut files, &[child], 3), "the child maps it");
     drop(stdin);
-    let gone = || maps::of(child).map_or(true, |mut maps| maps.next().is_none());
-    for _ in 0..500 {
-        if gone() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(gone(), "the child outlived its stdin");
+    wait_until("the child ends with its stdin", || maps_nothing(child))?;
     assert!(released(&mut files, &[child], 2));
     Ok(())
 }
@@ -132,5 +150,82 @@ fn a_process_that_cannot_be_read_holds_every_file() -> Result<()> {
         assert!(!released(&mut files, &[1], 5));
     }
     assert!(released(&mut files, &[], 2));
+    Ok(())
+}
+
+/// A process of another file with the same name holds the probes only while the two cannot be told apart: its link
+/// needs a capability, its path does not.
+#[test]
+fn another_file_of_the_same_name_is_told_apart_by_its_path() -> Result<()> {
+    let old = Shell::with_file_name("same-old", "sh-same")?;
+    let new = Shell::with_file_name("same-new", "sh-same")?;
+    let (running, _) = new.run("echo; read x")?;
+    let pids = [running.id()];
+    let mut files = old.probed(Release::Deleted)?;
+    let mut again = old.probed(Release::Deleted)?;
+    std::fs::remove_file(&old.path)?;
+    assert!(released(&mut files, &pids, 2));
+
+    let map = maps::of(running.id())?.find(|m| m.file_name() == Some("sh-same"));
+    let link = map.context("not mapped")?.link(running.id());
+    std::fs::remove_file(&new.path)?;
+    std::fs::write(new.dir.join("sh-same (deleted)"), "not the mapped file")?;
+    let opens = std::fs::metadata(link).is_ok();
+    assert_eq!(released(&mut again, &pids, 5), opens, "deleted too");
+    stop(running)?;
+    Ok(())
+}
+
+/// On overlayfs a file written to in one container gets a new inode number there, while the containers that share
+/// the image still show the one it had when probed.
+#[test]
+fn a_mapping_with_the_inode_number_at_the_attach_keeps_the_probes() -> Result<()> {
+    let (lower, upper) = (Shell::new("lower")?, Shell::new("upper")?);
+    let (other_container, _) = lower.run("echo; read x")?;
+    let mut files = upper.probed_as(lower.id()?, Release::Deleted)?;
+    std::fs::remove_file(&upper.path)?;
+    let pids = [other_container.id()];
+    assert!(!released(&mut files, &pids, 5));
+    stop(other_container)?;
+    assert!(released(&mut files, &pids, 2));
+    Ok(())
+}
+
+/// The maps of a process whose main thread ended read as empty while its other threads run on.
+#[test]
+fn a_process_without_its_main_thread_holds_every_file() -> Result<()> {
+    const SCRIPT: &str = "import ctypes, sys, threading
+threading.Thread(target=sys.stdin.read).start()
+ctypes.CDLL(None).pthread_exit(None)";
+    let shell = Shell::new("threads")?;
+    let mut files = shell.probed(Release::Unused)?;
+    let child = Command::new("python3")
+        .args(["-c", SCRIPT])
+        .stdin(Stdio::piped())
+        .spawn()
+        .context("python3")?;
+    let pids = [child.id()];
+    let stat = format!("/proc/{}/stat", child.id());
+    wait_until("the main thread ends", || {
+        std::fs::read_to_string(&stat).is_ok_and(|s| s.contains(") Z "))
+    })?;
+    assert!(maps_nothing(child.id()));
+    assert!(!released(&mut files, &pids, 5));
+    stop(child)?;
+    assert!(released(&mut files, &pids, 2));
+    Ok(())
+}
+
+/// With `/proc` unreadable no process is seen, which is not the same as none running.
+#[test]
+fn nothing_is_released_while_the_processes_cannot_be_listed() -> Result<()> {
+    let shell = Shell::new("unlisted")?;
+    let mut files = shell.probed(Release::Unused)?;
+    for _ in 0..5 {
+        let failed = || Err(io::Error::from_raw_os_error(libc::EMFILE));
+        assert!(files.take_unused(&failed).is_empty());
+    }
+    assert!(released(&mut files, &[], 2));
+    assert!(all_pids()?.contains(&std::process::id()));
     Ok(())
 }
