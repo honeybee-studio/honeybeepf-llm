@@ -421,7 +421,36 @@ impl StreamProcessor {
             return self.end_websocket(Some(UnparsedReason::ConnectionClosed), false, ctx);
         }
         self.read_closed(ctx)
+            .or_else(|| self.failed_closed(ctx))
             .unwrap_or_else(|| self.drop_response(UnparsedReason::ConnectionClosed, ctx))
+    }
+
+    /// Whether `status`, of the response in progress, is an error, which makes its call a failed one whatever the
+    /// body says: Bedrock and proxies send no `error` key. A background poll's error settles nothing, and a
+    /// call matched by its path alone may not be an LLM call.
+    fn answered_with_error(&self, status: Option<u16>) -> bool {
+        self.continuation.is_none()
+            && self.record_only.is_none()
+            && self.past_limit.is_none()
+            && self.matched != MatchedBy::Shape
+            && status.is_some_and(http::is_error_status)
+    }
+
+    /// Record an error response that ended with its connection as one failed call.
+    fn failed_closed(&mut self, ctx: &CallContext) -> Option<Outcome> {
+        let ProcessorState::ProcessingResponse { start_time, .. } = self.state else {
+            return None;
+        };
+        let status = http::Http11Parser::response_status(&self.read_buf);
+        if !self.answered_with_error(status) {
+            return None;
+        }
+        let usage = self.named_by_request(UsageInfo::default());
+        self.state = ProcessorState::Finished;
+        let start_time = start_time + self.last_activity.elapsed();
+        let ctx = ctx.with_match(self.matched);
+        background::record_usage(&usage, start_time, status, self.transport, &ctx);
+        Some(Outcome::Recorded)
     }
 
     /// Read a response whose re-read budget ran out one last time: the close is the end it was waiting for.
@@ -685,6 +714,19 @@ impl StreamProcessor {
                             return self.drop_response(UnparsedReason::UsageAbsent, ctx);
                         }
                         let status = http::Http11Parser::response_status(&self.read_buf);
+                        let failed = usage.is_none()
+                            && state.is_none()
+                            && !parser.writes_during_response()
+                            && self.answered_with_error(status)
+                            && http::Http11Parser::is_complete_response(
+                                &self.read_buf,
+                                &mut self.read_progress,
+                            );
+                        let usage = if failed {
+                            Some(self.named_by_request(UsageInfo::default()))
+                        } else {
+                            usage
+                        };
                         if let Some(outcome) = self.settle(
                             usage,
                             state,
