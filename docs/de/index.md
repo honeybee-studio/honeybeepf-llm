@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-<!-- translated from docs/en/index.md, git blob b9dee5fd8909 -->
+<!-- translated from docs/en/index.md, git blob 7b34615b928e -->
 
 <div class="hb-hero" markdown>
 
@@ -95,7 +95,7 @@ Token und Dollar pro Namespace, Pod und Modell in Prometheus, samt [Grafana-Dash
     kubectl create namespace honeybeepf
     helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm -n honeybeepf
     kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-    kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+    kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
     ```
 
     Für das Grafana-Kosten-Dashboard zusätzlich das mitgelieferte Prometheus und den OpenTelemetry Collector installieren: siehe [Installation](install.md).

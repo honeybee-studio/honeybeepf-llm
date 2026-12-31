@@ -1,4 +1,4 @@
-<!-- translated from docs/en/demo.md, git blob 810fb6085470 -->
+<!-- translated from docs/en/demo.md, git blob 06fe653b8e48 -->
 
 # 데모 실행 { #try-the-demo }
 
@@ -32,7 +32,7 @@ examples/demo/demo.sh up
 에이전트 로그에서 호출을 확인합니다.
 
 ```bash
-kubectl -n honeybeepf logs ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
 대시보드를 엽니다.

@@ -23,7 +23,7 @@ The chart runs one agent pod per node as a DaemonSet. Your apps, their SDKs and 
 
 ```bash
 kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
 Each LLM call is one line, with the model, the token counts and the pod that made it:
@@ -32,9 +32,9 @@ Each LLM call is one line, with the model, the token counts and the pod that mad
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` follows one agent pod. On a cluster with several nodes, each node's calls are in that node's agent pod: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` follows them all, on up to 50 nodes.
+The command follows the agent on every node, up to 50 nodes. On a larger cluster `kubectl` stops with an error that says so; raise `--max-log-requests`.
 
-No lines? See [Troubleshooting](troubleshooting.md).
+`LLM FAILED/ERROR` is a call that returned no tokens, with its HTTP status. `LLM UNPARSED` is a call the agent saw but could not record, with the [reason](troubleshooting.md#calls-are-seen-but-not-recorded). `attach_failed` names a library or program the agent could not probe. No lines at all? See [Troubleshooting](troubleshooting.md).
 
 ## 3. Next
 

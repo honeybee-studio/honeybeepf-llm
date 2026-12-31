@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob d6d3c40b790e -->
+<!-- translated from docs/en/troubleshooting.md, git blob 98842bd515aa -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -27,7 +27,7 @@ kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged
 
 아래 목록을 차례로 확인하세요. 대부분은 처음 세 가지 중 하나입니다.
 
-1. **맞는 노드를 봅니다.** `kubectl logs ds/honeybeepf-llm`은 에이전트 파드 하나만 따라갑니다. 어떤 파드의 호출은 같은 노드에 있는 에이전트의 로그에 있습니다.
+1. **모든 노드와 다른 종류의 줄도 봅니다.** 어떤 파드의 호출은 같은 노드에 있는 에이전트의 로그에 있는데, `kubectl logs ds/honeybeepf-llm`은 에이전트 파드 하나만 따라갑니다. [빠른 시작의 명령](quickstart.md#2-watch-the-calls)은 모든 에이전트를 따라가며, `LLM UNPARSED`([호출이 보이지만 기록되지 않음](#calls-are-seen-but-not-recorded) 참고)와 `attach_failed`도 보여 줍니다. `attach_failed`의 `error`에는 라이브러리나 프로그램에 프로브를 붙이지 못한 이유가 있습니다. 어떤 파드와 같은 노드에 있는 에이전트를 찾으려면 다음을 실행합니다.
 
     ```bash
     kubectl get pod -n <namespace> <pod> -o wide        # the NODE column

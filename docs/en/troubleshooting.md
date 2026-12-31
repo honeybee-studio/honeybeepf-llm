@@ -22,7 +22,7 @@ kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged
 
 Work down this list; most cases are one of the first three.
 
-1. **Look at the right node.** `kubectl logs ds/honeybeepf-llm` follows one agent pod. The calls of a pod are in the log of the agent on the same node:
+1. **Look at every node, and at the other lines.** The calls of a pod are in the log of the agent on the same node, and `kubectl logs ds/honeybeepf-llm` follows one agent pod only. The [Quickstart command](quickstart.md#2-watch-the-calls) follows them all and also shows `LLM UNPARSED` (see [Calls are seen but not recorded](#calls-are-seen-but-not-recorded)) and `attach_failed`, whose `error` says why a library or program could not be probed. To find the agent on one pod's node:
 
     ```bash
     kubectl get pod -n <namespace> <pod> -o wide        # the NODE column
