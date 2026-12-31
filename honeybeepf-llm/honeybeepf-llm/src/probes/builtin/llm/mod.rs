@@ -45,8 +45,7 @@ use crate::probes::{
 };
 // Re-export exec watch types and functions for lib.rs
 pub use crate::probes::{
-    ExecNotify, ExecPidQueue, LibOpenQueue, attach_lib_open_kprobe, prefer_lib_open_fentry,
-    setup_exec_watch, setup_lib_open_watch,
+    ExecNotify, ExecPidQueue, LibOpenQueue, setup_exec_watch, setup_lib_open_watch,
 };
 
 // Timing constants
