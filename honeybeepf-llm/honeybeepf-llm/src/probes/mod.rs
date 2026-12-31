@@ -12,7 +12,10 @@ use anyhow::{Context, Result};
 use aya::{
     Btf, Ebpf,
     maps::{HashMap as AyaHashMap, MapData, RingBuf},
-    programs::{FEntry, KProbe, TracePoint, UProbe, uprobe::UProbeLinkId},
+    programs::{
+        FEntry, KProbe, TracePoint, UProbe,
+        uprobe::{UProbeLink, UProbeLinkId},
+    },
 };
 use honeybeepf_llm_common::{ExecEvent, LibOpenEvent, LlmEventHeader, MAX_SSL_BUF_SIZE};
 use std::os::unix::io::AsRawFd;
@@ -367,6 +370,17 @@ pub fn detach_uprobe(bpf: &mut Ebpf, prog_name: &str, link_id: UProbeLinkId) -> 
     program
         .detach(link_id)
         .with_context(|| format!("Failed to detach {prog_name}"))
+}
+
+/// Take over a uprobe link returned by [`attach_uprobe`]: dropping it detaches the probe, on any thread.
+pub fn take_uprobe(bpf: &mut Ebpf, prog_name: &str, link_id: UProbeLinkId) -> Result<UProbeLink> {
+    let program: &mut UProbe = bpf
+        .program_mut(prog_name)
+        .with_context(|| format!("Failed to find program {prog_name}"))?
+        .try_into()?;
+    program
+        .take_link(link_id)
+        .with_context(|| format!("Failed to take the link of {prog_name}"))
 }
 
 /// Set up the `sched_process_exec` tracepoint and return a queue that collects
