@@ -235,6 +235,7 @@ impl HoneyBeeEngine {
             Some((exec_watch, setup_lib_open_watch(&mut self.bpf)?))
         };
         self.attach_probes()?;
+        release_free_memory();
         health::spawn_writer();
 
         // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
@@ -495,6 +496,15 @@ pub fn deny_dumps() {
     }
 }
 
+/// Give the memory freed since the start back to the system: the scan's peak would otherwise stay with the allocator.
+fn release_free_memory() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim takes no pointer and may be called at any time from any thread.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 fn bump_memlock_rlimit(kernel: Option<KernelVersion>) {
     let rlim = libc::rlimit {
         rlim_cur: libc::RLIM_INFINITY,
@@ -721,18 +731,36 @@ mod tests {
         elf
     }
 
-    // Leaves the process-wide shutdown flag set; no other test in this binary reads it.
-    #[test]
-    fn test_startup_error_stops_blocking_readers() {
+    /// Held by a test that calls run(), which leaves the process-wide shutdown flag set.
+    static RUN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The object has no programs or maps, so run() fails at the first one it needs.
+    fn engine_that_cannot_start() -> HoneyBeeEngine {
         let settings = Settings {
             builtin_probes: BuiltinProbes {
-                // The object has no programs or maps, so run() fails at the first one it needs.
                 llm: Some(true),
                 ..Default::default()
             },
         };
-        let engine =
-            HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads");
+        HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads")
+    }
+
+    #[test]
+    fn test_new_programs_are_watched_before_the_running_ones_are_scanned() {
+        let _run = RUN.lock();
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        let err = rt
+            .block_on(engine_that_cannot_start().run())
+            .expect_err("an empty object cannot start");
+        // The scan comes first if its LLM_STATS is what is missing.
+        assert!(format!("{err:#}").contains("probe_exec"), "{err:#}");
+    }
+
+    #[test]
+    fn test_startup_error_stops_blocking_readers() {
+        let _run = RUN.lock();
+        shutdown_flag().store(false, Ordering::Relaxed);
+        let engine = engine_that_cannot_start();
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
 
         let result = rt.block_on(async {
@@ -745,9 +773,7 @@ mod tests {
             });
             engine.run().await
         });
-        let err = result.expect_err("setting up the exec watch fails");
-        // Were running processes scanned before new ones are watched, the scan's LLM_STATS would be named.
-        assert!(format!("{err:#}").contains("probe_exec"), "{err:#}");
+        assert!(result.is_err(), "an empty object cannot start");
 
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
