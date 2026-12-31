@@ -14,6 +14,10 @@ pub(super) const FIXED_KEYS: [&str; 12] = [
     "tokenCount", "tokens", "trigger", "type",
 ];
 
+/// `usage.iterations` entry types the top-level usage leaves out whether or not a fallback ran.
+const ADVISOR: &str = "advisor_message";
+const COMPACTION: &str = "compaction";
+
 /// A provider instance created from configuration
 pub struct ConfigurableProvider {
     config: ProviderConfig,
@@ -80,23 +84,35 @@ impl ConfigurableProvider {
             .and_then(|path| get_nested_value(usage, path))
             .and_then(Value::as_array);
 
-        // The top level sums only the executor's `message` entries; each advisor call is billed
-        // apart at its own model's rates. Compaction entries are left alone.
-        for entry in entries.into_iter().flatten().filter(|e| is_advisor(e)) {
-            if let Some(mut advisor) = self.read_usage(entry, entry)
-                && advisor.model.is_some()
-            {
-                advisor.advisor = true;
-                info.iterations.push(advisor);
+        // The top level sums only the `message` entries; each advisor call is billed apart at its own
+        // model's rates, each compaction at this response's.
+        for entry in entries.into_iter().flatten() {
+            let kind = entry_type(entry);
+            if kind != Some(ADVISOR) && kind != Some(COMPACTION) {
+                continue;
             }
+            let Some(mut apart) = self.read_usage(entry, entry) else {
+                continue;
+            };
+            if kind == Some(COMPACTION) {
+                apart.compaction = true;
+                // The entry has no model, speed or region of its own.
+                apart.model.clone_from(&info.model);
+                apart.speed.clone_from(&info.speed);
+                apart.inference_geo.clone_from(&info.inference_geo);
+            } else if apart.model.is_some() {
+                apart.advisor = true;
+            } else {
+                continue;
+            }
+            info.iterations.push(apart);
         }
 
         // Server-side fallback: the served attempt is the final `fallback_message` entry that the
-        // top-level usage already counts. Compaction relates to the top level differently, so
-        // engage only when that entry is last.
+        // top-level usage already counts, so engage only when that entry is last.
         if let Some(entries) = entries
             && let Some(served) = entries.last()
-            && served.get("type").and_then(Value::as_str) == Some("fallback_message")
+            && entry_type(served) == Some("fallback_message")
         {
             // A mid-output streaming fallback names the requested (declined) model at the top level,
             // so take the served model from the fallback_message entry.
@@ -109,7 +125,7 @@ impl ConfigurableProvider {
             let categories = fallback_categories(json);
             for entry in entries[..entries.len() - 1]
                 .iter()
-                .filter(|e| !is_advisor(e))
+                .filter(|e| !matches!(entry_type(e), Some(ADVISOR | COMPACTION)))
             {
                 if let Some(mut attempt) = self.read_usage(entry, entry)
                     && attempt.model.is_some()
@@ -182,12 +198,13 @@ impl ConfigurableProvider {
             iterations: Vec::new(),
             cost_suppressed: false,
             advisor: false,
+            compaction: false,
         })
     }
 }
 
-fn is_advisor(entry: &Value) -> bool {
-    entry.get("type").and_then(Value::as_str) == Some("advisor_message")
+fn entry_type(entry: &Value) -> Option<&str> {
+    entry.get("type").and_then(Value::as_str)
 }
 
 struct Tokens {

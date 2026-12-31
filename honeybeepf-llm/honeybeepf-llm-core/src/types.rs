@@ -106,14 +106,27 @@ pub struct UsageInfo {
     pub speed: Option<String>,
     /// Where inference ran (Anthropic `global`, `us`).
     pub inference_geo: Option<String>,
-    /// Billed inferences the top-level usage leaves out (declined fallback attempts, advisor calls),
-    /// each under its own model; empty unless the response carried `usage.iterations`.
+    /// Billed inferences the top-level usage leaves out (declined fallback attempts, advisor calls,
+    /// compactions), each with the model it is billed as; empty unless the response carried `usage.iterations`.
     pub iterations: Vec<UsageInfo>,
     /// A declined fallback attempt whose refusal category is not billed before output: its tokens
     /// are still recorded, but no cost.
     pub cost_suppressed: bool,
     /// An advisor tool sub-inference, billed at the advisor model's rates, not a fallback attempt.
     pub advisor: bool,
+    /// A server-side compaction: the inference that summarized the conversation, billed as the response's model.
+    pub compaction: bool,
+}
+
+impl UsageInfo {
+    /// Whether no token was counted, as for a failed call. A compaction on demand writes no reply, so its
+    /// tokens are only in its own iteration.
+    pub fn is_empty(&self) -> bool {
+        let compacted = |i: &UsageInfo| i.compaction && !i.is_empty();
+        self.prompt_tokens == 0
+            && self.completion_tokens == 0
+            && !self.iterations.iter().any(compacted)
+    }
 }
 
 /// Lightweight struct for SSE chunk detection (only checks if usage field exists)

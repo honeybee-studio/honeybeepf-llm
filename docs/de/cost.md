@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
+<!-- translated from docs/en/cost.md, git blob 061b2ae3a687 -->
 
 # Kosten und Preise { #cost-and-prices }
 
@@ -99,6 +99,7 @@ Wie auf der Rechnung eines Anbieters. Anteile mit dem Wert null werden nicht add
 | `served` | der Anbieter hat ihn bedient |
 | `declined` | ein früherer serverseitiger Fallback-Versuch, den der Anbieter zwar abgerechnet, dann aber umgeleitet hat: nur Token und Kosten, keine Anfragezahl und keine Latenz |
 | `advisor` | ein Aufruf des Anthropic-Advisor-Tools innerhalb des bedienten Aufrufs, unter dem Advisor-Modell und zu dessen Preisen abgerechnet: nur Token und Kosten, keine Anfragezahl und keine Latenz |
+| `compaction` | eine Zusammenfassung der Unterhaltung, die Claude auf dem Server geschrieben hat (Compaction), unter dem Modell des bedienten Aufrufs und zu dessen Preisen abgerechnet: nur Token und Kosten, keine Anfragezahl und keine Latenz. Eine Anfrage, die nur die Zusammenfassung verlangt, zählt als ein `served`-Aufruf mit 0 Token |
 
 Für Aufrufe, die als Fehler erfasst werden, werden keine Kosten verbucht.
 
