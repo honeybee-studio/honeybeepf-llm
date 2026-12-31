@@ -224,7 +224,7 @@
     {
       "name": "gemini",
       "source": "https://ai.google.dev/gemini-api/docs/pricing",
-      "checked": "2026-12-19",
+      "checked": "2026-12-31",
       "models": {
         "gemini-4-neon": {"input": 3, "output": 15, "cache_read": 0.15},
         "gemini-nano-banana-3": {"input": 1.5, "output": 7.5, "modalities": {"image": {"output": 30}}},
@@ -262,6 +262,13 @@
         "gemini-3.5-live-translate-preview": {"modalities": {"audio": {"input": 3.5, "output": 21}}},
         "gemini-transcribe-1": {"output": 7.5, "modalities": {"audio": {"input": 1.25}}},
         "gemini-transcribe-live-1": {"output": 15, "modalities": {"audio": {"input": 2.5}}},
+        "gemini-3.8-flash-tts": {"input": 0.5, "output": 9,
+          "until": "2026-12-31", "then": {"input": 1, "output": 18}},
+        "gemini-3.8-flash-lite-tts": {"input": 0.5, "output": 6,
+          "until": "2026-12-31", "then": {"input": 1, "output": 12}},
+        "gemini-3.1-flash-tts-preview": {"input": 1, "output": 20},
+        "gemini-2.5-flash-preview-tts": {"input": 0.5, "output": 10},
+        "gemini-2.5-pro-preview-tts": {"input": 1, "output": 20},
         "gemini-3.1-flash-live-preview": {"input": 0.75, "output": 4.5, "modalities": {"audio": {"input": 3, "output": 12}, "image": {"input": 1}, "video": {"input": 1}}},
         "gemini-2.5-flash-native-audio-preview-12-2025": {"input": 0.5, "output": 2,
           "modalities": {"audio": {"input": 3, "output": 12}, "video": {"input": 3}}},

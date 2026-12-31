@@ -288,6 +288,16 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
         (DEC_31, call("gemini-transcribe-1", 60000, 2000).in_modalities(audio(60000)), Ok(0.09)),
         (DEC_31, call("gemini-transcribe-live-1", 60000, 2000).in_modalities(audio(60000)), Ok(0.18)),
         (DEC_31, call("gemini-transcribe-1", 1000, 100), MISSING),
+        // Text-to-speech answers in audio only, so a speech answer costs the same with or without its modality
+        // split: 200×$0.50 + 5000×$9, and twice that from January 1, 2027.
+        (DEC_31, call("gemini-3.8-flash-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0451)),
+        (DEC_31, call("gemini-3.8-flash-tts", 200, 5000), Ok(0.0451)),
+        (DEC_31 + 1, call("gemini-3.8-flash-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0902)),
+        (DEC_31, call("gemini-3.8-flash-lite-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0301)),
+        (DEC_31 + 1, call("gemini-3.8-flash-lite-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0602)),
+        (DEC_31, call("gemini-3.1-flash-tts-preview", 200, 5000).out_modalities(audio(5000)), Ok(0.1002)),
+        (DEC_31, call("gemini-2.5-flash-preview-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0501)),
+        (DEC_31, call("gemini-2.5-pro-preview-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.1002)),
         // The 2.5 native-audio preview: 100×$3 + 20×$0.50 + 40×$12.
         (NOV_30, gemini_voice("gemini-2.5-flash-native-audio-preview-12-2025"), Ok(0.00079)),
         (NOV_30, million("gemini-3.1-flash-live-preview").in_modalities(video(1_000_000)), Ok(1.0)),
