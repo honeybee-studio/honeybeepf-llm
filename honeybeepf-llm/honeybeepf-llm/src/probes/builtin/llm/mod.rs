@@ -223,13 +223,17 @@ fn tls_library_named(name: &str) -> Option<TlsLibrary> {
     }
 }
 
+pub(crate) fn is_tls_library(name: &str) -> bool {
+    tls_library_named(name).is_some()
+}
+
 fn is_jvm(name: &str) -> bool {
     name.starts_with("libjvm.so")
 }
 
 /// Whether the probes use a mapped file of this name: a TLS library, or the JVM's, which may load one later.
 pub(crate) fn uses_library(name: &str) -> bool {
-    tls_library_named(name).is_some() || is_jvm(name)
+    is_tls_library(name) || is_jvm(name)
 }
 
 /// Attach the SSL probes to `libssl_path`; `Ok(false)` if it does not export SSL_read and SSL_write.
@@ -1475,6 +1479,64 @@ mod tests {
         assert_eq!(library_kind("/lib/libgnutls.so.30"), "libgnutls");
         assert_eq!(library_kind("/lib/libssl.so.3"), "libssl");
     }
+
+    /// A process that still maps a library a package upgrade replaced is found by the scan at start and by the
+    /// one after an exec, as that kind of library; a replaced libcrypto is no target.
+    #[test]
+    fn a_replaced_library_is_reached_through_its_mapping() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("hb-llm-replaced-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        // Any library that loads will do: only its name is looked at.
+        let libc = maps::of(std::process::id())?
+            .find(|m| {
+                m.file_name()
+                    .is_some_and(|n| n.starts_with("libc.so") || n.starts_with("libc-"))
+            })
+            .context("no libc mapped")?
+            .name;
+        for (name, kind) in [
+            ("libssl.so.3", Some(TlsLibrary::OpenSsl)),
+            ("libgnutls.so.30", Some(TlsLibrary::GnuTls)),
+            ("libcrypto.so.3", None),
+        ] {
+            let (lib, new) = (dir.join(name), dir.join("new"));
+            std::fs::copy(&libc, &lib)?;
+            std::fs::copy(&libc, &new)?;
+            let mut child = std::process::Command::new("sleep")
+                .arg("30")
+                .env("LD_PRELOAD", &lib)
+                .spawn()?;
+            let pid = child.id();
+            // The loader is still at work after spawn(), and moves the bounds of a mapping as it goes.
+            let wait = |done: &dyn Fn() -> bool| {
+                (0..500).any(|_| {
+                    std::thread::sleep(Duration::from_millis(10));
+                    done()
+                })
+            };
+            let mapped = wait(&|| maps::of(pid).is_ok_and(|mut maps| maps.any(|m| m.name == lib)));
+            std::fs::rename(&new, &lib)?;
+            let kinds = |paths: &HashSet<String>| -> Vec<_> {
+                let links = format!("/proc/{pid}/map_files/");
+                paths
+                    .iter()
+                    .filter(|p| p.starts_with(&links))
+                    .map(|p| tls_library(p))
+                    .collect()
+            };
+            let want: Vec<_> = kind.into_iter().map(Some).collect();
+            let found = wait(&|| {
+                ProcessInfo::of(pid).is_some_and(|p| kinds(&p.libs) == want)
+                    && find_all_targets().is_ok_and(|paths| kinds(&paths) == want)
+            });
+            child.kill()?;
+            child.wait()?;
+            assert!(mapped && found, "{name}: mapped {mapped}, found {found}");
+        }
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
     use conn_filter::opens_foreign_request;
     use honeybeepf_llm_common::{EventMetadata, LlmEvent, MAX_SSL_BUF_SIZE};
 

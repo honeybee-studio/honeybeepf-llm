@@ -10,9 +10,9 @@ use log::{debug, warn};
 use object::{Object, ObjectSection, ObjectSymbol, read::ReadCache};
 use regex::Regex;
 
-use super::maps;
+use super::{builtin::llm::is_tls_library, maps};
 
-/// What the kernel appends to the target of a `/proc/<pid>/exe` link whose file is gone.
+/// What the kernel appends to the path of a file that is gone, in `/proc/<pid>/exe` and in maps.
 pub const DELETED: &str = " (deleted)";
 
 /// The path a `/proc/<pid>/exe` link names, without the deleted mark; `None` for any other path.
@@ -185,19 +185,8 @@ pub fn find_libraries_all(
                 continue;
             };
 
-            for map in maps {
-                if map.file_name().is_some_and(|name| pattern.is_match(name)) {
-                    let host_path = resolve_host_path(process.pid, &map.name);
-
-                    if host_path.exists() {
-                        let path_str = host_path.to_string_lossy().to_string();
-                        if !paths.contains(&path_str) {
-                            debug!("Found library: {} (from PID: {})", path_str, process.pid);
-                            paths.insert(path_str);
-                        }
-                    }
-                }
-            }
+            let wanted = maps.filter(|m| m.file_name().is_some_and(|name| pattern.is_match(name)));
+            paths.extend(mapped_paths(process.pid as u32, wanted));
         }
     }
 
@@ -387,32 +376,39 @@ pub fn find_process_executables() -> Vec<(u32, String)> {
 
 /// The files a process maps whose name is `wanted`; no other file is looked at.
 pub fn get_process_libraries(pid: u32, wanted: impl Fn(&str) -> bool) -> HashSet<String> {
-    let mut paths = HashSet::new();
-    let maps = match maps::of(pid) {
-        Ok(m) => m,
+    match maps::of(pid) {
+        Ok(maps) => mapped_paths(pid, maps.filter(|m| m.file_name().is_some_and(&wanted))),
         Err(e) => {
             debug!("Failed to read maps for process {pid}: {e}");
-            return paths;
-        }
-    };
-
-    for map in maps.filter(|m| m.file_name().is_some_and(&wanted)) {
-        let host_path = resolve_host_path(pid as i32, &map.name);
-        if host_path.exists() {
-            paths.insert(host_path.to_string_lossy().to_string());
-        } else if deleted_tcnative(&map.name) {
-            // Netty deletes the library it unpacked once it is loaded; the mapping still opens it.
-            paths.insert(map.link(pid));
+            HashSet::new()
         }
     }
-
-    paths
 }
 
-/// Whether `path` names a deleted netty-tcnative library, as a process's maps show it.
-fn deleted_tcnative(path: &Path) -> bool {
-    let path = path.to_string_lossy();
-    path.ends_with(DELETED) && path.contains("netty_tcnative")
+/// Host paths of the files behind `maps` of `pid`. A TLS library deleted since it was loaded (a package upgrade,
+/// or Netty removing the one it unpacked) has no path left, so it is one of its `/proc/<pid>/map_files` links.
+fn mapped_paths(pid: u32, maps: impl Iterator<Item = maps::Mapping>) -> HashSet<String> {
+    let mut paths = HashSet::new();
+    let mut deleted = HashSet::new();
+    for map in maps {
+        // Also right for a file whose own name ends in the mark: its link opens it too.
+        if map
+            .file_name()
+            .is_some_and(|name| name.ends_with(DELETED) && is_tls_library(name))
+        {
+            let link = map.link(pid);
+            // A library has several mappings, and each link would be opened to identify its file.
+            if deleted.insert((map.name, map.inode)) {
+                paths.insert(link);
+            }
+            continue;
+        }
+        let host_path = resolve_host_path(pid as i32, &map.name);
+        if host_path.exists() {
+            paths.insert(host_path.to_string_lossy().into_owned());
+        }
+    }
+    paths
 }
 
 #[cfg(test)]
@@ -511,6 +507,22 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir)?;
         assert!(found, "no libc found for the process");
         Ok(())
+    }
+
+    /// Each deleted TLS library gives one link however many mappings it has; other deleted files give none.
+    #[test]
+    fn a_deleted_tls_library_gives_one_link() {
+        let text = b"1000-2000 r--p 0 08:01 7 /usr/lib/libssl.so.3 (deleted)\n\
+            2000-3000 r-xp 1000 08:01 7 /usr/lib/libssl.so.3 (deleted)\n\
+            4000-5000 r-xp 0 08:01 8 /usr/lib/libssl.so.3 (deleted)\n\
+            5000-6000 r-xp 0 08:01 9 /usr/lib/libgnutls.so.30 (deleted)\n\
+            6000-7000 r-xp 0 08:01 10 /usr/lib/libcrypto.so.3 (deleted)\n\
+            7000-8000 r-xp 0 00:01 11 /memfd:libssl.so.3 (deleted)\n";
+        let links = ["1000-2000", "4000-5000", "5000-6000"];
+        assert_eq!(
+            mapped_paths(7, maps::Maps::new(&text[..])),
+            links.map(|l| format!("/proc/7/map_files/{l}")).into()
+        );
     }
 
     /// The offset of libc's `malloc` is where this process has that function mapped from the file.
