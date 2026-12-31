@@ -709,7 +709,7 @@ fn test_anthropic_every_compaction_is_priced_with_its_cache_and_the_response_mod
     let base: f64 = plain
         .iterations
         .iter()
-        .map(|u| table.cost(u).unwrap())
+        .map(|u| table.cost(u).expect("a priced model"))
         .map(|c| c.input + c.cache_read + c.cache_write + c.output)
         .sum();
     // Fast is 2x and US-only inference 1.1x.
