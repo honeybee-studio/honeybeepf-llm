@@ -227,19 +227,24 @@ impl HoneyBeeEngine {
             }
         }
 
+        // Before the scan of running processes: one that starts meanwhile is queued, and a file is probed only once.
+        let watches = if self.dynamic_probes.is_empty() {
+            None
+        } else {
+            let exec_watch = setup_exec_watch(&mut self.bpf)?;
+            Some((exec_watch, setup_lib_open_watch(&mut self.bpf)?))
+        };
         self.attach_probes()?;
         health::spawn_writer();
 
         // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
         let mut term = signal::unix::signal(SignalKind::terminate())?;
         // Start dynamic probe discovery if any dynamic probes are enabled
-        if self.dynamic_probes.is_empty() {
+        if let Some((exec_watch, lib_watch)) = watches {
+            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
+        } else {
             info!("Monitoring active. Press Ctrl-C to exit.");
             info!("{} received", stop_signal(&mut term).await);
-        } else {
-            let exec_watch = setup_exec_watch(&mut self.bpf)?;
-            let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
-            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         }
         telemetry::shutdown_metrics();
 
@@ -721,7 +726,7 @@ mod tests {
     fn test_startup_error_stops_blocking_readers() {
         let settings = Settings {
             builtin_probes: BuiltinProbes {
-                // The object has no LLM maps, so attaching the LLM probe fails inside run().
+                // The object has no programs or maps, so run() fails at the first one it needs.
                 llm: Some(true),
                 ..Default::default()
             },
@@ -740,8 +745,9 @@ mod tests {
             });
             engine.run().await
         });
-        let err = result.expect_err("attaching the LLM probe fails");
-        assert!(format!("{err:#}").contains("LLM_STATS"), "{err:#}");
+        let err = result.expect_err("setting up the exec watch fails");
+        // Were running processes scanned before new ones are watched, the scan's LLM_STATS would be named.
+        assert!(format!("{err:#}").contains("probe_exec"), "{err:#}");
 
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
