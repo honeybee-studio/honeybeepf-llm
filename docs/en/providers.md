@@ -22,10 +22,13 @@ Built in, no configuration:
 | Claude on Vertex AI, Google Cloud and Microsoft Foundry | ✅ | ✅ | ✅ read/write |
 | Amazon Bedrock Converse | ✅ | ✅ ConverseStream | ✅ read/write |
 | Amazon Bedrock InvokeModel (Claude models) | ✅ | ✅ every model | ✅ read/write |
+| Amazon Bedrock Messages (Claude models, `/anthropic/v1/messages`)² | ✅ | ✅ | ✅ read/write |
 | Meta Model API, Muse Spark (`api.meta.ai`) | ✅ | ✅ | |
 | [OpenAI-compatible providers](#openai-compatible-providers) | Chat Completions | | |
 
 ¹ Input tokens only. The response names no model, so the model comes from the request body; over HTTP/2 it is not read yet, and those calls are unpriced.
+
+² Recorded like Anthropic Messages, cache tokens included, but not yet checked against a recorded Bedrock response.
 
 Compressed responses (`gzip`, `br`, `zstd`, `deflate`) are decoded, streams included.
 

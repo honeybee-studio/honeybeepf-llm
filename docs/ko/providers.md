@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 2d0f2aaa7023 -->
+<!-- translated from docs/en/providers.md, git blob 18b88f3c4f8e -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -27,10 +27,13 @@
 | Vertex AI, Google Cloud, Microsoft Foundry의 Claude | ✅ | ✅ | ✅ 읽기/쓰기 |
 | Amazon Bedrock Converse | ✅ | ✅ ConverseStream | ✅ 읽기/쓰기 |
 | Amazon Bedrock InvokeModel (Claude 모델) | ✅ | ✅ 모든 모델 | ✅ 읽기/쓰기 |
+| Amazon Bedrock Messages (Claude 모델, `/anthropic/v1/messages`)² | ✅ | ✅ | ✅ 읽기/쓰기 |
 | Meta Model API, Muse Spark (`api.meta.ai`) | ✅ | ✅ | |
 | [OpenAI 호환 프로바이더](#openai-compatible-providers) | Chat Completions | | |
 
 ¹ 입력 토큰만 기록합니다. 응답에 모델 이름이 없어 요청 본문의 모델을 씁니다. HTTP/2에서는 아직 읽지 못해 그 호출에는 가격이 매겨지지 않습니다.
+
+² 캐시 토큰을 포함해 Anthropic Messages와 같은 방식으로 기록하지만, 녹화한 Bedrock 응답으로는 아직 확인하지 않았습니다.
 
 압축된 응답(`gzip`, `br`, `zstd`, `deflate`)은 스트림을 포함해 압축을 풀어 읽습니다.
 
