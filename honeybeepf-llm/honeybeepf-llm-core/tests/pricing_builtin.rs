@@ -211,6 +211,21 @@ fn claude_5_6_has_the_5_5_prices_on_every_platform_id() {
     }
 }
 
+// AWS does not say how a Bedrock Messages response spells its model, so every spelling of the request must be priced.
+#[test]
+fn a_bedrock_messages_model_is_priced_with_and_without_its_prefix() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    for prefix in ["", "anthropic.", "us.anthropic.", "global.anthropic."] {
+        // 6000×$2 + 4000×$0.20 + 2000×$10.
+        let call = call(&format!("{prefix}claude-sonnet-5"), 10000, 2000).read(4000);
+        assert_eq!(
+            table.cost_on(&call, DEC_31).map(total),
+            Ok(0.0328),
+            "{call:?}"
+        );
+    }
+}
+
 #[test]
 fn a_fine_tuned_model_has_its_base_snapshots_fine_tuning_prices() {
     let table = PriceTable::builtin().expect("built-in table loads");
