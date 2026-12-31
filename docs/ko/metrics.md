@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob a966ccf6ea62 -->
+<!-- translated from docs/en/metrics.md, git blob 619a9c2d28d0 -->
 
 # 메트릭 { #metrics }
 
@@ -54,7 +54,7 @@
 | `operation` | `chat`, `embeddings`, 또는 [Managed Agents 세션](#managed-agents-sessions)의 토큰이면 `agent_session`. 요청, 토큰, 지연 시간 메트릭에 있음 |
 | `modality` | `text`, `image`, `audio`, `video` 중 하나로, 토큰 메트릭에 있음. text는 나머지를 뺀 값 |
 | `status` | `success`. 실패한 호출이면 `error`: HTTP 상태가 400 이상이거나 본문에 오류가 있는 경우. 실패한 호출에는 토큰이 없음 |
-| `attempt` | `served`. 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한 앞선 폴백 시도면 `declined`, Anthropic advisor 도구 호출이면 advisor 모델 이름으로 `advisor`(둘 다 토큰과 비용만 있고 요청 수는 없음). [비용과 가격](cost.md#attempt-served-or-declined) 참고 |
+| `attempt` | `served`. 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한 앞선 폴백 시도면 `declined`, Anthropic advisor 도구 호출이면 advisor 모델 이름으로 `advisor`, Claude가 서버에서 쓴 대화 요약이면 처리된 호출의 모델 이름으로 `compaction`(셋 다 토큰과 비용만 있고 요청 수는 없음). [비용과 가격](cost.md#attempt-served-or-declined) 참고 |
 | `match` | 목록에 없는 호스트로 가는 호출을 [형태](guides/detect-by-shape.md)로 매칭했으면 `shape`. 호스트로 매칭한 호출에는 없으므로, `{match!="shape"}`는 호스트로 매칭한 호출만 남김 |
 | `hop` | `gateway: true`인 프로바이더 항목으로 가는 호출이면 `gateway`. 그 외에는 없으므로, `{hop!="gateway"}`는 클러스터 안의 게이트웨이를 거치는 호출을 한 번만 셈([게이트웨이를 거치는 호출](cost.md#calls-through-a-gateway)) |
 

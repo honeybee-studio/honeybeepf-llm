@@ -401,7 +401,8 @@ fn unique_new_files<'a>(
     paths.sort_by_key(|p| p.starts_with("/proc/"));
     let mut out: Vec<(&str, Pinned, FileId)> = Vec::new();
     for path in paths {
-        let Ok(file) = Pinned::open(path) else {
+        let opened = Pinned::open(path).inspect_err(|e| crate::probes::note_out_of_files(e));
+        let Ok(file) = opened else {
             continue;
         };
         let Some(id) = file.id() else {

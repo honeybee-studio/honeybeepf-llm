@@ -94,6 +94,7 @@ Like a provider's bill. A part that is zero is not added, so a call only has the
 | `served` | the provider served it |
 | `declined` | an earlier server-side fallback attempt the provider billed but routed away from: tokens and cost only, no request count or latency |
 | `advisor` | an Anthropic advisor tool call inside the served call, under the advisor model and billed at its prices: tokens and cost only, no request count or latency |
+| `compaction` | a summary of the conversation that Claude wrote on the server (compaction), under the served call's model and billed at its prices: tokens and cost only, no request count or latency. A request for the summary alone is one `served` call with 0 tokens |
 
 Calls recorded as an error record no cost.
 
