@@ -1420,8 +1420,8 @@ fn test_bedrock_converse_prompt_adds_cache_read_and_write() {
 #[test]
 fn test_new_defaults_parse_existing_bodies_like_before() {
     let registry = ProviderRegistry::with_defaults();
-    // Entries 0-10 are the OpenAI (embeddings, chat, image, Responses, transcription, Realtime), Gemini OpenAI-compatible, Anthropic and Gemini (embeddings, Live, chat) first-party providers.
-    let (before, _) = registry.providers.split_at(11);
+    // Entries 0-11 are the OpenAI (embeddings, chat, image, Responses, transcription, Realtime), Gemini OpenAI-compatible, Anthropic and Gemini (embeddings, batch embeddings, Live, chat) first-party providers.
+    let (before, _) = registry.providers.split_at(12);
 
     for response in [
         json!({"model": "gpt-4o", "usage": {"prompt_tokens": 2000, "completion_tokens": 40,
@@ -1951,8 +1951,36 @@ fn test_gemini_embeddings_entry_only_claims_embedding_envelopes() {
     assert_eq!(first(&embed).unwrap().operation, Operation::Embeddings);
 }
 
-// gemini-embedding-001 and synchronous :batchEmbedContents carry no usageMetadata, so no entry
-// records them; the agent counts the framed response as usage_absent instead.
+// A batch body holds its vectors in `embeddings`; the Gemini API's embedding calls name the split
+// `promptTokenDetails`, not generateContent's `promptTokensDetails`. Read over the default order, as the agent does.
+#[test]
+fn test_gemini_batch_embeddings_are_embeddings_with_their_modalities() {
+    let registry = ProviderRegistry::with_defaults();
+    let usage = json!({"promptTokenCount": 270, "promptTokenDetails": [
+        {"modality": "TEXT", "tokenCount": 12}, {"modality": "IMAGE", "tokenCount": 258}]});
+
+    for body in [
+        json!({"embeddings": [{"values": [0.1]}, {"values": [0.2]}], "usageMetadata": usage}),
+        json!({"embedding": {"values": [0.1]}, "usageMetadata": usage}),
+    ] {
+        let u = parse_in_order(&registry.providers, &body).expect("embeddings recorded");
+        assert_eq!(u.operation, Operation::Embeddings, "{body}");
+        assert_eq!((u.prompt_tokens, u.completion_tokens), (270, 0), "{body}");
+        assert_eq!(u.input_modalities.image, 258, "{body}");
+    }
+    for method in ["embedContent", "batchEmbedContents"] {
+        let path = format!("/v1beta/models/gemini-embedding-2:{method}");
+        let provider = registry.find_provider("generativelanguage.googleapis.com", &path);
+        assert_eq!(
+            provider.map(|p| p.operation),
+            Some(Operation::Embeddings),
+            "{path}"
+        );
+    }
+}
+
+// gemini-embedding-001 carries no usageMetadata on either path, so no entry records it; the agent
+// counts the framed response as usage_absent instead.
 #[test]
 fn test_gemini_embeddings_without_usage_are_not_recorded() {
     let providers: Vec<ConfigurableProvider> = ProviderRegistry::with_defaults()
