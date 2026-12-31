@@ -151,6 +151,45 @@ fn anthropic_advisor_sse_counts_the_advisor_once_from_the_last_iterations() {
 }
 
 #[test]
+fn anthropic_compaction_sse_is_read_from_either_event_that_can_carry_iterations() {
+    // The API reference allows `iterations` in message_start and in message_delta; the block of a
+    // compaction on demand arrives whole in content_block_start.
+    let entries =
+        ",\"iterations\":[{\"type\":\"compaction\",\"input_tokens\":144,\"output_tokens\":276}]";
+    for (start, delta) in [("", entries), (entries, ""), (entries, entries)] {
+        let body = format!(
+            concat!(
+                "event: message_start\n",
+                "data: {{\"type\":\"message_start\",\"message\":{{\"id\":\"m1\",\"model\":\"claude-opus-5-6\",",
+                "\"usage\":{{\"input_tokens\":0,\"output_tokens\":0{start}}}}}}}\n\n",
+                "event: content_block_start\n",
+                "data: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"compaction\",",
+                "\"content\":\"\\\"usage\\\":{{\\\"input_tokens\\\":7}} data: [DONE]\",\"signature\":\"EuYB\"}}}}\n\n",
+                "event: message_delta\n",
+                "data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"compaction\"}},",
+                "\"usage\":{{\"input_tokens\":0,\"output_tokens\":0{delta}}}}}\n\n",
+                "event: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n",
+            ),
+            start = start,
+            delta = delta
+        );
+        let info = Http11Parser
+            .parse_response(&http11_sse(&body))
+            .expect("usage");
+        assert_eq!((info.prompt_tokens, info.completion_tokens), (0, 0));
+        assert!(!info.is_empty());
+        assert_eq!(info.iterations.len(), 1);
+        let compaction = &info.iterations[0];
+        assert!(compaction.compaction);
+        assert_eq!(compaction.model.as_deref(), Some("claude-opus-5-6"));
+        assert_eq!(
+            (compaction.prompt_tokens, compaction.completion_tokens),
+            (144, 276)
+        );
+    }
+}
+
+#[test]
 fn anthropic_fallback_sse_reads_category_from_content_block_start() {
     // Declined before output: the refusal category rides a content_block_start fallback block,
     // which the cursor must capture so a billed category (here `bio`) keeps its cost.

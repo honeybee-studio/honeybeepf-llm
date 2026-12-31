@@ -195,7 +195,7 @@ pub(super) fn count_cut(
     transport: Transport,
     ctx: &CallContext,
 ) -> Outcome {
-    let Some(usage) = so_far.filter(|u| u.prompt_tokens > 0 || u.completion_tokens > 0) else {
+    let Some(usage) = so_far.filter(|u| !u.is_empty()) else {
         return StreamProcessor::count_unparsed(reason, ctx);
     };
     // Its usage shows an LLM call, also when only its path matched.
@@ -238,7 +238,7 @@ pub(super) fn record_usage(
     let latency = start_time.elapsed();
     let latency_secs = latency.as_secs_f64();
     let model_str = usage.model.as_deref().unwrap_or("unknown");
-    let is_error = usage.prompt_tokens == 0 && usage.completion_tokens == 0;
+    let is_error = usage.is_empty();
 
     crate::telemetry::record_llm_request(
         usage,

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob ce85157a6d43 -->
+<!-- translated from docs/en/cost.md, git blob 68eb8acec654 -->
 
 # コストと価格 { #cost-and-prices }
 
@@ -99,9 +99,10 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `served` | プロバイダーが処理した |
 | `declined` | サーバー側フォールバックで先に行われた試行のうち、プロバイダーが課金したうえで別の処理先に回したもの。トークン数とコストのみで、リクエスト数やレイテンシーは記録しない |
 | `advisor` | 処理された呼び出しの中で行われた Anthropic advisor ツールの呼び出し。advisor モデルの名前で記録し、そのモデルの価格で課金される。トークン数とコストのみで、リクエスト数やレイテンシーは記録しない |
+| `compaction` | Claude がサーバー側で書いた会話の要約 (コンパクション)。処理された呼び出しのモデルの名前で記録し、そのモデルの価格で課金される。トークン数とコストのみで、リクエスト数やレイテンシーは記録しない。要約だけを求めるリクエストは、トークン数 0 の `served` の呼び出し 1 件として数える |
 | `interrupted` | キャンセルされたリクエストのように、最終的な usage の前に途切れたストリーミング応答。その時点までにプロバイダーが報告したトークン数とそのコストのみで、リクエスト数やレイテンシーは記録しない。呼び出し自体は[記録されなかった呼び出し](metrics.md#calls-seen-but-not-recorded)として数える |
 
-`interrupted` の行には、途切れる前にプロバイダーが送った数値だけが入ります。Claude は入力とキャッシュのトークン数を最初に、最終的な出力トークン数を最後に送るため、キャンセルされた応答の出力は大部分が欠けます（最初のイベントには小さな初期値しかありません）。Gemini はチャンクとともにトークン数を送ります。OpenAI は usage を最後にしか送らないため、そのような呼び出しには行がありません。Anthropic は、成功するはずだったリクエストの途中でクライアントが切断した場合も[課金し](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage)、Google は最初のチャンクの後にキャンセルされたストリームに[課金することがある](https://aistudio.google.com/docs/billing)ため、これらの行は合計に含まれます。ただし、どちらのページも、記録された金額がそのまま請求額になるとは述べていません。HTTP/2 では、完了した呼び出しでも、応答の末尾がキャプチャで失われると `interrupted` と表示されることがあります。`{attempt!="interrupted"}` でこれらの行を除外できますが、同じ呼び出しに `declined` や `advisor` の行がある場合、それらは除外されません。
+`interrupted` の行には、途切れる前にプロバイダーが送った数値だけが入ります。Claude は入力とキャッシュのトークン数を最初に、最終的な出力トークン数を最後に送るため、キャンセルされた応答の出力は大部分が欠けます（最初のイベントには小さな初期値しかありません）。Gemini はチャンクとともにトークン数を送ります。OpenAI は usage を最後にしか送らないため、そのような呼び出しには行がありません。Anthropic は、成功するはずだったリクエストの途中でクライアントが切断した場合も[課金し](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage)、Google は最初のチャンクの後にキャンセルされたストリームに[課金することがある](https://aistudio.google.com/docs/billing)ため、これらの行は合計に含まれます。ただし、どちらのページも、記録された金額がそのまま請求額になるとは述べていません。HTTP/2 では、完了した呼び出しでも、応答の末尾がキャプチャで失われると `interrupted` と表示されることがあります。`{attempt!="interrupted"}` でこれらの行を除外できますが、同じ呼び出しに `declined`、`advisor`、`compaction` の行がある場合、それらは除外されません。
 
 エラーとして記録された呼び出しには、コストは記録されません。
 

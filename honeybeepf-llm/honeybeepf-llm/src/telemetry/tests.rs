@@ -813,6 +813,80 @@ fn llm_advisor_call_is_billed_at_its_own_model_on_an_advisor_row() -> Result<()>
 }
 
 #[test]
+fn llm_on_demand_compaction_is_one_successful_call_on_a_compaction_row() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(None));
+    let model = Some("claude-opus-5-6".to_string());
+    let usage = UsageInfo {
+        model: model.clone(),
+        iterations: vec![UsageInfo {
+            prompt_tokens: 144,
+            completion_tokens: 276,
+            model,
+            compaction: true,
+            ..UsageInfo::default()
+        }],
+        ..UsageInfo::default()
+    };
+    metrics.record_llm_call(
+        &usage,
+        "claude-opus-5-6",
+        1.0,
+        usage.is_empty(),
+        Transport::Tls,
+        |_, status, attempt| {
+            vec![
+                KeyValue::new("status", status.to_string()),
+                KeyValue::new("attempt", attempt.as_str()),
+            ]
+        },
+    );
+
+    let rm = collect(&reader)?;
+    let has = |attrs: &[KeyValue], key: &str, want: &str| {
+        attrs
+            .iter()
+            .any(|kv| kv.key.as_str() == key && kv.value.as_str() == want)
+    };
+    let requests = rm
+        .sum_u64("honeybeepf_llm_requests_total")
+        .context("requests")?;
+    assert_eq!(requests.data_points.len(), 1);
+    assert_eq!(requests.data_points[0].value, 1);
+    assert!(has(
+        &requests.data_points[0].attributes,
+        "status",
+        "success"
+    ));
+    let tokens = rm
+        .sum_u64("honeybeepf_llm_tokens_total")
+        .context("tokens")?;
+    let cost = rm
+        .sum_f64("honeybeepf_llm_cost_usd_total")
+        .context("cost")?;
+    let compacted: u64 = tokens
+        .data_points
+        .iter()
+        .filter(|p| has(&p.attributes, "attempt", "compaction"))
+        .map(|p| p.value)
+        .sum();
+    assert_eq!(compacted, 420);
+    assert_eq!(tokens.data_points.iter().map(|p| p.value).sum::<u64>(), 420);
+    let on_row = |p: &&Point<f64>| has(&p.attributes, "attempt", "compaction");
+    let usd: f64 = cost
+        .data_points
+        .iter()
+        .filter(on_row)
+        .map(|p| p.value)
+        .sum();
+    assert!((usd - 0.006_096).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
 fn llm_unparsed_calls_are_counted_by_reason() -> Result<()> {
     let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
     let provider = SdkMeterProvider::builder()
