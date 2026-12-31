@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob f976dd61769e -->
+<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
 
 # 常见问题 { #faq }
 
@@ -51,7 +51,7 @@ OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta 以及�
 
 ## 节点需要满足什么条件？ { #what-does-it-need-on-the-nodes }
 
-Linux 5.10 或更高版本，或 RHEL 8.10、9.6 或 9.7 内核，需启用 BTF，架构为 x86-64 或 arm64。agent 不是特权容器，但其权限覆盖整个节点：它共享主机的 PID 命名空间（`hostPID`），并添加 `BPF`、`PERFMON`、`SYS_ADMIN` 和 `SYS_PTRACE`（旧内核上还有 `NET_ADMIN` 和 `SYS_RESOURCE`），因此可以读取节点上任何进程的内存。各项说明见[安装](install.md#permissions-and-resources)和[安全评审](security-review.md#2-privileges)。它只在 Linux 节点上运行，在 EKS Fargate、GKE Autopilot 等拒绝带有这些设置的 DaemonSet 的环境中无法运行。
+Linux 5.10 或更高版本，或 RHEL 8.10、9.6 或 9.7 内核，需启用 BTF，架构为 x86-64 或 arm64。agent 不是特权容器，但其权限覆盖整个节点：它共享主机的 PID 命名空间（`hostPID`），并添加 `BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE` 和 `DAC_READ_SEARCH`（旧内核上还有 `NET_ADMIN` 和 `SYS_RESOURCE`），因此可以读取节点上任何进程的内存和任何文件。各项说明见[安装](install.md#permissions-and-resources)和[安全评审](security-review.md#2-privileges)。它只在 Linux 节点上运行，在 EKS Fargate、GKE Autopilot 等拒绝带有这些设置的 DaemonSet 的环境中无法运行。
 
 ## 没有 Kubernetes 能用吗？ { #does-it-work-without-kubernetes }
 

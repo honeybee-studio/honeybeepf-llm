@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 692d20c19954 -->
+<!-- translated from docs/en/install.md, git blob 54f78614f101 -->
 
 # 安装 { #install }
 
@@ -126,7 +126,7 @@ ServiceMonitor 抓取 Collector 的 `prometheus` 端口，即 8889。若要改�
 
 ## 权限与资源 { #permissions-and-resources }
 
-agent 需要 `hostPID` 以及 `BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE`、`NET_ADMIN` 和 `SYS_RESOURCE` 权能，每个节点请求 50m CPU / 128Mi（限制为 1 CPU / 1Gi）；参见 [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml)。
+agent 需要 `hostPID` 以及 `BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE`、`DAC_READ_SEARCH`、`NET_ADMIN` 和 `SYS_RESOURCE` 权能，每个节点请求 50m CPU / 128Mi（限制为 1 CPU / 1Gi）；参见 [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml)。
 
 其中两项权能只在较旧的内核上需要。chart 默认授予这两项，这样一次安装就能适用于所有节点；如果所有节点都运行较新的内核，可以移除它们：
 
@@ -135,15 +135,15 @@ agent 需要 `hostPID` 以及 `BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE`、`
 | `NET_ADMIN` | 6.9 之前的内核 | agent 在启动时会创建一个 socket map（即使关闭了明文捕获也是如此），而在这些内核上创建它需要 `NET_ADMIN` | 6.9 或更高版本 |
 | `SYS_RESOURCE` | 5.11 之前的内核 | 这些内核将 BPF map 内存计入 memlock 限制，agent 会在启动时提高该限制 | 5.11 或更高版本 |
 
-设置该列表会整体替换默认值，因此要保留另外四项。例如，所有节点都运行 6.9 或更高版本时：
+设置该列表会整体替换默认值，因此要保留另外五项。例如，所有节点都运行 6.9 或更高版本时：
 
 ```yaml
 securityContext:
   capabilities:
-    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE]
+    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE, DAC_READ_SEARCH]
 ```
 
-如果缺少节点内核所需的某项权能，agent 会在启动、创建 map 时报 `Operation not permitted` 并退出。
+如果缺少节点内核所需的某项权能，agent 会在启动、创建 map 时报 `Operation not permitted` 并退出。缺少 `DAC_READ_SEARCH` 时 agent 可以启动，但不会记录以非 root 用户运行且 TLS 库文件已被删除的程序：例如使用 netty-tcnative 的 Java（加载后即删除该库），或软件包升级替换了库文件后仍在运行的程序。
 
 ## 卸载 { #uninstall }
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob f976dd61769e -->
+<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
 
 # よくある質問 { #faq }
 
@@ -51,7 +51,7 @@ OpenAI、Anthropic、Gemini、Bedrock、Azure OpenAI、Vertex AI、Meta と、�
 
 ## ノードには何が必要ですか? { #what-does-it-need-on-the-nodes }
 
-x86-64 または arm64 で、BTF が有効な Linux 5.10 以降、または RHEL 8.10、9.6、9.7 のカーネルが必要です。エージェントは特権コンテナではありませんが、ノード全体に及ぶ権限を持ちます。ホストの PID 名前空間を共有し (`hostPID`)、`BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE` (古いカーネルでは `NET_ADMIN` と `SYS_RESOURCE` も) を追加するため、ノード上のどのプロセスのメモリも読めます。詳細は[インストール](install.md#permissions-and-resources)と[セキュリティレビュー](security-review.md#2-privileges)で説明しています。Linux ノードでのみ動作し、EKS Fargate や GKE Autopilot のように、これらの設定を持つ DaemonSet を拒否する環境では動きません。
+x86-64 または arm64 で、BTF が有効な Linux 5.10 以降、または RHEL 8.10、9.6、9.7 のカーネルが必要です。エージェントは特権コンテナではありませんが、ノード全体に及ぶ権限を持ちます。ホストの PID 名前空間を共有し (`hostPID`)、`BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE`、`DAC_READ_SEARCH` (古いカーネルでは `NET_ADMIN` と `SYS_RESOURCE` も) を追加するため、ノード上のどのプロセスのメモリも、どのファイルも読めます。詳細は[インストール](install.md#permissions-and-resources)と[セキュリティレビュー](security-review.md#2-privileges)で説明しています。Linux ノードでのみ動作し、EKS Fargate や GKE Autopilot のように、これらの設定を持つ DaemonSet を拒否する環境では動きません。
 
 ## Kubernetes なしでも動きますか? { #does-it-work-without-kubernetes }
 
