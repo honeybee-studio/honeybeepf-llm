@@ -302,6 +302,24 @@ fn parse_llm_record(item: &[u8]) -> Option<(&LlmEventHeader, &[u8])> {
     item.get(H..end).map(|payload| (header, payload))
 }
 
+/// Say once that the agent is out of file descriptors: a file it cannot open is skipped without a line of its own.
+pub fn note_out_of_files(error: &(dyn std::error::Error + 'static)) {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if out_of_files(error) {
+        SAID.call_once(|| {
+            warn!(
+                "Open-file limit reached: further libraries and programs are not probed and their calls are missed. Raise the hard limit (LimitNOFILE in systemd, ulimit -Hn) and restart the agent"
+            );
+        });
+    }
+}
+
+fn out_of_files(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |e| e.source())
+        .filter_map(|e| e.downcast_ref::<std::io::Error>())
+        .any(|e| e.raw_os_error() == Some(libc::EMFILE))
+}
+
 /// Loads the uprobe program `prog_name` unless it is loaded already.
 pub fn load_uprobe<'b>(bpf: &'b mut Ebpf, prog_name: &str) -> Result<&'b mut UProbe> {
     let program: &mut UProbe = bpf
@@ -326,6 +344,7 @@ pub fn attach_uprobe(
     // With a name, aya would read the whole file again for every program.
     program
         .attach(None, offset, path, None)
+        .inspect_err(|e| note_out_of_files(e))
         .with_context(|| format!("Failed to attach {prog_name} to {func_name}"))
 }
 
@@ -489,6 +508,21 @@ mod tests {
         assert_eq!(next_pass(1), Pass::Pause);
         assert_eq!(next_pass(DRAIN_BATCH - 1), Pass::Pause);
         assert_eq!(next_pass(DRAIN_BATCH), Pass::Again);
+    }
+
+    /// The kernel's error is found inside the one aya returns for a probe that does not attach.
+    #[test]
+    fn running_out_of_files_is_told_from_other_errors() {
+        let kernel = std::io::Error::from_raw_os_error;
+        let attach = |errno| {
+            aya::programs::ProgramError::from(aya::sys::SyscallError {
+                call: "perf_event_open",
+                io_error: kernel(errno),
+            })
+        };
+        assert!(out_of_files(&kernel(libc::EMFILE)));
+        assert!(out_of_files(&attach(libc::EMFILE)));
+        assert!(!out_of_files(&attach(libc::EACCES)));
     }
 
     fn event(data: &[u8], offset: u32, len: u32) -> LlmEvent {
