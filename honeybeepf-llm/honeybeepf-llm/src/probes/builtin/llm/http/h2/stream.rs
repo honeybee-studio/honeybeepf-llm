@@ -16,7 +16,7 @@ use super::super::h1::Framing as H1Framing;
 use super::super::json_ends::{Ends, array_tail_usage};
 use super::super::sse::{SseCursor, parse_sse_body};
 use super::super::sse_stream::SseStream;
-use super::super::{CutUsage, encoding};
+use super::super::{CutUsage, encoding, request_model};
 use crate::probes::builtin::llm::processor::{MAX_RESPONSE_BUFFER_SIZE, UnparsedReason};
 
 /// Keys every provider's response body carries (OpenAI, Anthropic, Gemini, Bedrock), usage or not. A speculative
@@ -31,6 +31,8 @@ const LLM_KEYS: [&[u8]; 6] = [
 ];
 /// Bytes of the previous DATA kept so a key split across frames is still found.
 const KEY_TAIL: usize = 15;
+/// Longest request body kept to read the model it names; a longer one names none.
+pub(super) const REQUEST_BODY_CAP: usize = 4096;
 
 /// How a stream's response body is read, chosen from its content type and coding.
 enum Body {
@@ -103,8 +105,10 @@ pub(super) struct H2Stream {
     matched: MatchedBy,
     /// The background Responses id this stream polls (`GET <responses path>/{id}`), if it is a poll.
     poll: Option<Box<str>>,
-    /// The model the request path names (Bedrock), for a response that names none.
+    /// The model the request's path (Bedrock) or body names, for a response that names none.
     request_model: Option<String>,
+    /// The request body so far, while the model may have to come from it; None once it ended or was given up.
+    request_body: Option<Vec<u8>>,
     /// The Managed Agents session whose event stream this is.
     session: Option<Box<str>>,
     /// Session events read from the last DATA, for the connection to hand on.
@@ -129,6 +133,7 @@ impl H2Stream {
             matched: MatchedBy::Host,
             poll: None,
             request_model: None,
+            request_body: None,
             session: None,
             session_events: Vec::new(),
             creates_session: false,
@@ -143,20 +148,52 @@ impl H2Stream {
         }
     }
 
-    /// A matched stream whose request path may name the model.
+    /// A matched stream whose request path may name the model; if it does not, the body is read for one.
     pub(super) fn open_for(
         start: Instant,
         record_only: Option<UnparsedReason>,
         matched: MatchedBy,
         path: &str,
     ) -> Self {
+        let request_model = request_model::from_path(path);
         Self {
-            request_model: super::super::request_model::from_path(path),
+            request_body: (request_model.is_none() && record_only.is_none()).then(Vec::new),
+            request_model,
             matched,
             creates_session: record_only == Some(UnparsedReason::AgentSession)
                 && creates_session(path),
             ..Self::open(start, record_only)
         }
+    }
+
+    /// Takes request DATA, giving the body up past `REQUEST_BODY_CAP` or the connection's `room`. Returns the
+    /// change in held bytes.
+    pub(super) fn request_data(&mut self, bytes: &[u8], room: usize) -> isize {
+        let Some(body) = &mut self.request_body else {
+            return 0;
+        };
+        let before = body.capacity();
+        if body.len() + bytes.len() > REQUEST_BODY_CAP || (before == 0 && room < REQUEST_BODY_CAP) {
+            return self.drop_request_body();
+        }
+        // Allocated once at its full size, so growing never takes more than is counted.
+        body.reserve_exact(REQUEST_BODY_CAP - body.len());
+        body.extend_from_slice(bytes);
+        body.capacity() as isize - before as isize
+    }
+
+    /// The request ended: reads the model its body names. Returns the change in held bytes.
+    pub(super) fn end_request(&mut self) -> isize {
+        if let Some(body) = &self.request_body {
+            self.request_model = request_model::from_body(body);
+        }
+        self.drop_request_body()
+    }
+
+    /// Frees the request body, read or not. Returns the change in held bytes.
+    pub(super) fn drop_request_body(&mut self) -> isize {
+        let body = self.request_body.take();
+        -(body.map_or(0, |b| b.capacity()) as isize)
     }
 
     /// Whether the stream was matched by its request path alone.
@@ -289,8 +326,12 @@ impl H2Stream {
         )
     }
 
-    /// Response body bytes this stream currently holds, returned to the connection budget when it ends.
+    /// Request and response body bytes this stream holds, returned to the connection budget when it ends.
     pub(super) fn held(&self) -> usize {
+        self.response_held() + self.request_body.as_ref().map_or(0, Vec::capacity)
+    }
+
+    fn response_held(&self) -> usize {
         match &self.body {
             Body::Buffered { buf, .. } => buf.len(),
             Body::Ends(ends) => ends.held(),
@@ -412,7 +453,7 @@ impl H2Stream {
     /// The change in held bytes after a streaming cursor read a DATA frame; an unfinished event that outgrows
     /// the buffer limit or the connection's budget drops the body.
     fn held_after_feed(&mut self, before: usize, room: usize) -> isize {
-        let after = self.held();
+        let after = self.response_held();
         if after <= MAX_RESPONSE_BUFFER_SIZE && after.saturating_sub(before) <= room {
             return after as isize - before as isize;
         }

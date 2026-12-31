@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::super::super::set_detect_by_shape;
+use super::super::stream::REQUEST_BODY_CAP;
 use super::*;
 use crate::probes::builtin::llm::agent_sessions::Totals;
 use crate::probes::builtin::llm::http::agent_session::Dropped;
@@ -1371,4 +1372,208 @@ fn a_stream_cut_after_its_last_event_is_recorded() {
         closed.open_calls().for_each(&mut on);
         assert_eq!(calls, [(125, 15, Some(200)); 3]);
     }
+}
+
+/// A Gemini Decisions request head without END_STREAM; its path names no model.
+fn decisions_head(stream: u32) -> Vec<u8> {
+    let block = [
+        lit(b":method", b"POST"),
+        lit(b":authority", b"generativelanguage.googleapis.com"),
+        lit(b":path", b"/v1beta/decisions"),
+    ]
+    .concat();
+    frame(1, 0x4, stream, &block)
+}
+
+/// A Decisions answer on `stream`, naming `model` if given.
+fn decisions_answer(stream: u32, model: Option<&str>) -> Vec<u8> {
+    let model = model.map_or(String::new(), |m| format!("\"model\":\"{m}\","));
+    let body = format!(
+        "{{{model}\"usage\":{{\"total_input_tokens\":412,\"total_output_tokens\":0,\"total_tokens\":412}}}}"
+    );
+    [
+        frame(1, 0x4, stream, &lit(b":status", b"200")),
+        frame(0, 0x1, stream, body.as_bytes()),
+    ]
+    .concat()
+}
+
+/// A connection fed the preface, a Decisions head on stream 1 and then `writes`.
+fn decisions_conn(writes: &[(&[u8], H2Gap)]) -> H2Conn {
+    let mut conn = H2Conn::new();
+    let start = [PREFACE.to_vec(), decisions_head(1)].concat();
+    conn.feed(LlmDirection::Write, &start, H2Gap::None, |_| {});
+    for (bytes, gap) in writes {
+        conn.feed(LlmDirection::Write, bytes, *gap, |_| {});
+    }
+    conn
+}
+
+/// The model of the one call recorded once `answer` arrives; the connection must then hold nothing.
+fn answered_model(mut conn: H2Conn, answer: &[u8]) -> Option<String> {
+    let mut models = Vec::new();
+    conn.feed(LlmDirection::Read, answer, H2Gap::None, |e| {
+        if let H2Event::Recorded { usage, .. } = e {
+            models.push(usage.model);
+        }
+    });
+    assert_eq!((models.len(), conn.buffered), (1, 0));
+    models.pop().flatten()
+}
+
+const DECISION: &[u8] = b"{\"model\":\"gemini-decision-1\",\"input\":\"hi\"}";
+
+/// `DECISION` padded inside its `input` to `size` bytes.
+fn decision_of(size: usize) -> Vec<u8> {
+    let pad = "x".repeat(size - DECISION.len());
+    format!("{{\"model\":\"gemini-decision-1\",\"input\":\"hi{pad}\"}}").into_bytes()
+}
+
+#[test]
+fn a_response_without_a_model_takes_it_from_the_request_body() {
+    let named = |body: &[u8]| {
+        let conn = decisions_conn(&[(body, H2Gap::None)]);
+        assert_eq!(conn.buffered, 0, "freed at the request's end");
+        answered_model(conn, &decisions_answer(1, None))
+    };
+    let want = Some("gemini-decision-1".to_string());
+    assert_eq!(named(&frame(0, 0x1, 1, DECISION)), want);
+
+    // Padding that looks like JSON is not part of the body.
+    let padded = [&[5][..], DECISION, b"}}}}}"].concat();
+    assert_eq!(named(&frame(0, 0x8 | 0x1, 1, &padded)), want);
+
+    // The body in one-byte frames, ended by an empty DATA frame or by trailers.
+    let bytes: Vec<u8> = DECISION
+        .iter()
+        .flat_map(|b| frame(0, 0, 1, &[*b]))
+        .collect();
+    let trailers = frame(1, 0x4 | 0x1, 1, &lit(b"x-trailer", b"1"));
+    for end in [frame(0, 0x1, 1, b""), trailers] {
+        assert_eq!(named(&[bytes.clone(), end].concat()), want);
+    }
+
+    // One frame read a byte at a time.
+    let whole = frame(0, 0x1, 1, DECISION);
+    let split: Vec<_> = whole.chunks(1).map(|b| (b, H2Gap::None)).collect();
+    let conn = decisions_conn(&split);
+    assert_eq!(answered_model(conn, &decisions_answer(1, None)), want);
+
+    // The response's own model wins, and a body that is not a JSON object with a model names none.
+    let conn = decisions_conn(&[(&whole, H2Gap::None)]);
+    let answer = decisions_answer(1, Some("gemini-decision-2"));
+    assert_eq!(
+        answered_model(conn, &answer).as_deref(),
+        Some("gemini-decision-2")
+    );
+    for body in [&b"\xff\xfe"[..], b"{\"input\":{\"model\":\"m\"}}", b""] {
+        assert_eq!(named(&frame(0, 0x1, 1, body)), None);
+    }
+}
+
+#[test]
+fn a_request_body_at_the_cap_names_the_model_and_one_past_it_does_not() {
+    for (size, want) in [
+        (REQUEST_BODY_CAP, Some("gemini-decision-1")),
+        (REQUEST_BODY_CAP + 1, None),
+    ] {
+        let body = decision_of(size);
+        assert_eq!(body.len(), size);
+        for step in [1000, size] {
+            let frames: Vec<u8> = body
+                .chunks(step)
+                .flat_map(|part| frame(0, 0, 1, part))
+                .collect();
+            let conn = decisions_conn(&[(&frames, H2Gap::None)]);
+            let held = want.map_or(0, |_| REQUEST_BODY_CAP);
+            assert_eq!(conn.buffered, held, "{size} in {step}");
+            let mut conn = conn;
+            let end = frame(0, 0x1, 1, b"");
+            conn.feed(LlmDirection::Write, &end, H2Gap::None, |_| {});
+            let model = answered_model(conn, &decisions_answer(1, None));
+            assert_eq!(model.as_deref(), want, "{size} in {step}");
+        }
+    }
+}
+
+#[test]
+fn an_unfinished_request_body_is_freed_when_its_stream_ends() {
+    let part = frame(0, 0, 1, &DECISION[..20]);
+    let rest = frame(0, 0x1, 1, &DECISION[20..]);
+    let rst = frame(3, 0, 1, b"\0\0\0\x08");
+    let held = || {
+        let conn = decisions_conn(&[(&part, H2Gap::None)]);
+        assert_eq!(
+            (conn.buffered, conn.held()),
+            (REQUEST_BODY_CAP, REQUEST_BODY_CAP)
+        );
+        conn
+    };
+    // The client's reset stops the body but keeps the call; the server's ends both.
+    for (dir, open) in [(LlmDirection::Write, 1), (LlmDirection::Read, 0)] {
+        let mut conn = held();
+        conn.feed(dir, &rst, H2Gap::None, |_| {});
+        assert_eq!((conn.buffered, conn.open_streams()), (0, open));
+    }
+    // An answer before the request's end frees it, and what the client still sends is not kept.
+    let mut conn = held();
+    conn.feed(
+        LlmDirection::Read,
+        &decisions_answer(1, None),
+        H2Gap::None,
+        |_| {},
+    );
+    conn.feed(LlmDirection::Write, &rest, H2Gap::None, |_| {});
+    assert_eq!((conn.buffered, conn.open_streams()), (0, 0));
+}
+
+#[test]
+fn a_request_body_with_a_capture_gap_names_no_model() {
+    // The bytes around the hole join into valid JSON that would name the wrong model.
+    let body = b"{\"model\":\"gemini-decision-1\",\"input\":\"hi\"}";
+    let whole = frame(0, 0x1, 1, body);
+    let cut = whole.len() - body.len() + b"{\"model\":\"gemini".len();
+    let lost = b"-decision-1".len();
+    let conn = decisions_conn(&[
+        (&whole[..cut], H2Gap::None),
+        (&whole[cut + lost..], H2Gap::Skip(lost)),
+    ]);
+    assert_eq!(conn.buffered, 0);
+    assert_eq!(answered_model(conn, &decisions_answer(1, None)), None);
+}
+
+#[test]
+fn request_bodies_stay_within_the_stream_count_and_the_connection_budget() {
+    let part = &DECISION[..20];
+    let mut conn = H2Conn::new();
+    conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, |_| {});
+    // Twice as many unfinished requests as streams are tracked.
+    for i in 0..2 * MAX_STREAMS as u32 {
+        let stream = 2 * i + 1;
+        let request = [decisions_head(stream), frame(0, 0, stream, part)].concat();
+        conn.feed(LlmDirection::Write, &request, H2Gap::None, |_| {});
+    }
+    assert_eq!(conn.buffered, MAX_STREAMS * REQUEST_BODY_CAP);
+
+    // A connection whose budget is taken by a response keeps no request body, and the call is still recorded.
+    let mut s = H2Stream::open_for(Instant::now(), None, MatchedBy::Host, "/v1beta/decisions");
+    assert_eq!(s.request_data(part, REQUEST_BODY_CAP - 1), 0);
+    assert_eq!((s.request_data(part, usize::MAX), s.held()), (0, 0));
+    // One that fits exactly is counted once, however many frames it takes.
+    let mut s = H2Stream::open_for(Instant::now(), None, MatchedBy::Host, "/v1beta/decisions");
+    let cap = REQUEST_BODY_CAP as isize;
+    assert_eq!(s.request_data(part, REQUEST_BODY_CAP), cap);
+    assert_eq!((s.request_data(part, 0), s.held()), (0, REQUEST_BODY_CAP));
+
+    // A path that names the model needs no body.
+    let path = "/model/amazon.nova-pro-v1%3A0/converse";
+    let mut s = H2Stream::open_for(Instant::now(), None, MatchedBy::Host, path);
+    assert_eq!(
+        (s.request_data(DECISION, usize::MAX), s.end_request()),
+        (0, 0)
+    );
+    assert_eq!(
+        s.failed_usage().model.as_deref(),
+        Some("amazon.nova-pro-v1:0")
+    );
 }

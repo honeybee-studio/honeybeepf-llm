@@ -26,7 +26,7 @@ Built in, no configuration:
 | Meta Model API, Muse Spark (`api.meta.ai`) | ✅ | ✅ | |
 | [OpenAI-compatible providers](#openai-compatible-providers) | Chat Completions | | |
 
-¹ Input tokens only. The response names no model, so the model comes from the request body; over HTTP/2 it is not read yet, and those calls are unpriced.
+¹ Input tokens only. The response names no model, so the model comes from the request body; over HTTP/2 only a body up to 4 KB is read for it, and a call with a longer one is unpriced.
 
 ² Recorded like Anthropic Messages, cache tokens included, but not yet checked against a recorded Bedrock response.
 
