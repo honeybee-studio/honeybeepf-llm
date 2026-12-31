@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
+<!-- translated from docs/en/cost.md, git blob 061b2ae3a687 -->
 
 # Costo y precios { #cost-and-prices }
 
@@ -99,6 +99,7 @@ Como en la factura de un proveedor. Una parte que vale cero no se añade, así q
 | `served` | el proveedor la sirvió |
 | `declined` | un intento anterior de fallback del lado del servidor que el proveedor facturó pero redirigió a otro destino: solo tokens y costo, sin recuento de peticiones ni latencia |
 | `advisor` | una llamada a la herramienta advisor de Anthropic dentro de la llamada servida, bajo el modelo advisor y facturada a sus precios: solo tokens y costo, sin recuento de peticiones ni latencia |
+| `compaction` | un resumen de la conversación que Claude escribió en el servidor (compactación), bajo el modelo de la llamada servida y facturado a sus precios: solo tokens y costo, sin recuento de peticiones ni latencia. Una petición que solo pide el resumen cuenta como una llamada `served` con 0 tokens |
 
 Las llamadas registradas como error no generan costo.
 

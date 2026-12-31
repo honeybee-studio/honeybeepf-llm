@@ -200,7 +200,7 @@ pub(super) fn record_usage(
     let latency = start_time.elapsed();
     let latency_secs = latency.as_secs_f64();
     let model_str = usage.model.as_deref().unwrap_or("unknown");
-    let is_error = usage.prompt_tokens == 0 && usage.completion_tokens == 0;
+    let is_error = usage.is_empty();
 
     crate::telemetry::record_llm_request(
         usage,
