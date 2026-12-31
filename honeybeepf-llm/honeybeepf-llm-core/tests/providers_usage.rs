@@ -701,7 +701,7 @@ fn test_anthropic_every_compaction_is_priced_with_its_cache_and_the_response_mod
         .map(|c| (c.compaction, c.prompt_tokens, c.cache_read_tokens))
         .collect();
     assert_eq!(counts, [(true, 104_000, Some(100_000)), (true, 2000, None)]);
-    let table = PriceTable::builtin().unwrap();
+    let table = PriceTable::builtin().expect("built-in prices");
     let mut plain = usage;
     for c in &mut plain.iterations {
         (c.speed, c.inference_geo) = (None, None);
