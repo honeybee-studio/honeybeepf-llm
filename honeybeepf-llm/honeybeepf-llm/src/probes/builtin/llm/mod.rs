@@ -54,6 +54,12 @@ const CONNECTION_RETENTION_SECS: u64 = 300; // Keep idle connections for 5 minut
 /// An idle WebSocket or session event stream is kept longer: a voice or agent session waits between turns,
 /// and a stream forgotten mid-session cannot be read again (a WebSocket's compression window is gone).
 const WEBSOCKET_RETENTION_SECS: u64 = 3600;
+/// A call whose answer has not begun is kept longer: nothing is sent while a provider works on a
+/// non-streaming call, for up to 60 minutes.
+const ANSWER_RETENTION_SECS: u64 = 3900;
+/// Most connections kept for that, and the bytes they may hold together; past either the longest idle go.
+const WAITING_MAX: usize = 1024;
+const WAITING_MAX_BYTES: usize = 64 * 1024 * 1024;
 const STATS_LOG_INTERVAL_SECS: u64 = 60; // How often to log event counters (only when changed)
 
 /// Kernel-side event pipeline counters (LLM_STATS map), set once when the probe attaches.
@@ -1368,15 +1374,43 @@ fn take_idle(
     streams: &mut HashMap<StreamKey, StreamProcessor>,
     now: std::time::Instant,
 ) -> Vec<(StreamKey, StreamProcessor)> {
+    let idle = |v: &StreamProcessor| now.duration_since(v.last_activity()).as_secs();
+    let waiting = waiting_calls(streams, idle);
     streams
-        .extract_if(|_, v| {
+        .extract_if(|k, v| {
             let keep = if v.is_long_lived() {
                 WEBSOCKET_RETENTION_SECS
+            } else if waiting.contains(k) {
+                ANSWER_RETENTION_SECS
             } else {
                 CONNECTION_RETENTION_SECS
             };
-            now.duration_since(v.last_activity()).as_secs() >= keep
+            idle(v) >= keep
         })
+        .collect()
+}
+
+/// The connections past `CONNECTION_RETENTION_SECS` that still wait for an answer to begin, the least idle
+/// first up to `WAITING_MAX` and `WAITING_MAX_BYTES`.
+fn waiting_calls(
+    streams: &HashMap<StreamKey, StreamProcessor>,
+    idle: impl Fn(&StreamProcessor) -> u64,
+) -> HashSet<StreamKey> {
+    let mut waiting: Vec<_> = streams
+        .iter()
+        .map(|(k, v)| (idle(v), k, v))
+        .filter(|(secs, _, v)| *secs >= CONNECTION_RETENTION_SECS && v.awaits_answer())
+        .collect();
+    waiting.sort_unstable_by_key(|(secs, ..)| *secs);
+    let mut held = 0;
+    waiting
+        .into_iter()
+        .take(WAITING_MAX)
+        .take_while(|(_, _, v)| {
+            held += v.held();
+            held <= WAITING_MAX_BYTES
+        })
+        .map(|(_, k, _)| *k)
         .collect()
 }
 
@@ -1602,10 +1636,11 @@ mod tests {
     fn test_a_stream_swept_as_idle_counts_its_unfinished_call() {
         let mut streams = HashMap::new();
         let mut background = BackgroundCalls::default();
+        let begun = [SSE_HEAD, OPENAI_DELTA].concat();
         let health = b"GET /healthz HTTP/1.1\r\nHost: internal\r\n\r\n";
         for e in [
             call(1, OPENAI, LlmDirection::Write, OPENAI_REQUEST),
-            call(1, OPENAI, LlmDirection::Read, SSE_HEAD),
+            call(1, OPENAI, LlmDirection::Read, &begun),
             call(1, ANTHROPIC, LlmDirection::Write, health),
         ] {
             route_event(
@@ -1632,6 +1667,64 @@ mod tests {
             [Outcome::Unparsed(UnparsedReason::ConnectionClosed)]
         );
         assert!(streams.is_empty());
+    }
+
+    /// Connections that have each sent `request` and read `response`.
+    fn connections(n: u64, request: &[u8], response: &[u8]) -> HashMap<StreamKey, StreamProcessor> {
+        let mut streams = HashMap::new();
+        for ssl in 0..n {
+            for (rw, data) in [
+                (LlmDirection::Write, request),
+                (LlmDirection::Read, response),
+            ] {
+                if data.is_empty() {
+                    continue;
+                }
+                let e = call(1, ssl, rw, data);
+                route_event(
+                    &mut streams,
+                    &mut BackgroundCalls::default(),
+                    &e.header,
+                    e.payload(),
+                    Transport::Tls,
+                    None,
+                    #[cfg(feature = "k8s")]
+                    || None,
+                );
+            }
+        }
+        streams
+    }
+
+    #[test]
+    fn test_a_call_with_no_answer_yet_outlives_an_idle_connection() {
+        let after = |secs| std::time::Instant::now() + Duration::from_secs(secs);
+        let interim = b"HTTP/1.1 100 Continue\r\n\r\n";
+        for no_answer in [&b""[..], interim, SSE_HEAD] {
+            let mut streams = connections(1, OPENAI_REQUEST, no_answer);
+            assert!(take_idle(&mut streams, after(CONNECTION_RETENTION_SECS)).is_empty());
+            assert_eq!(
+                take_idle(&mut streams, after(ANSWER_RETENTION_SECS)).len(),
+                1
+            );
+        }
+        let begun = [SSE_HEAD, OPENAI_DELTA].concat();
+        let refused = b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n";
+        for answer in [&begun[..], refused] {
+            let mut streams = connections(1, OPENAI_REQUEST, answer);
+            assert_eq!(
+                take_idle(&mut streams, after(CONNECTION_RETENTION_SECS)).len(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn test_calls_waiting_for_an_answer_are_limited() {
+        let mut streams = connections(WAITING_MAX as u64 + 5, OPENAI_REQUEST, b"");
+        let later = std::time::Instant::now() + Duration::from_secs(CONNECTION_RETENTION_SECS);
+        assert_eq!(take_idle(&mut streams, later).len(), 5);
+        assert_eq!(streams.len(), WAITING_MAX);
     }
 
     fn recorded(out: &[Outcome]) -> usize {

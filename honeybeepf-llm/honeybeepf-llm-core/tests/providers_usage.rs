@@ -628,7 +628,7 @@ fn test_anthropic_single_iteration_adds_no_declined_attempt() {
 fn opus_usage(usage: serde_json::Value) -> (UsageInfo, f64) {
     let provider = default_provider("api.anthropic.com", "/v1/messages");
     let response = json!({"type": "message", "model": "claude-opus-5-6", "usage": usage});
-    let usage = provider.parse_usage(&response).unwrap();
+    let usage = provider.parse_usage(&response).expect("usage");
     let table = PriceTable::builtin().expect("built-in prices");
     let usd: f64 = std::iter::once(&usage)
         .chain(&usage.iterations)

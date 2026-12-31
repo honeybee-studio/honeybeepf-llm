@@ -271,6 +271,27 @@ impl StreamProcessor {
         }
     }
 
+    /// Whether a call has been sent and no byte of its answer's body has arrived.
+    pub fn awaits_answer(&self) -> bool {
+        match &self.state {
+            ProcessorState::ProcessingRequest { .. } => true,
+            ProcessorState::ProcessingResponse { .. } => {
+                self.past_limit.is_none() && http::Http11Parser::awaits_body(&self.read_buf)
+            }
+            ProcessorState::Http2(conn) => conn.awaits_answer(),
+            _ => false,
+        }
+    }
+
+    /// Request and response bytes this connection holds.
+    pub fn held(&self) -> usize {
+        let http2 = match &self.state {
+            ProcessorState::Http2(conn) => conn.held(),
+            _ => 0,
+        };
+        self.write_buf.capacity() + self.read_buf.capacity() + http2
+    }
+
     /// Whether the kernel should now drop this connection's calls; asked once.
     pub fn take_skip(&mut self) -> bool {
         std::mem::take(&mut self.skip)
