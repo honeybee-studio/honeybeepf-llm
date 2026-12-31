@@ -65,6 +65,8 @@ pub(crate) enum H2Event {
     Unparsed {
         reason: UnparsedReason,
         matched: MatchedBy,
+        /// The usage the response had reported before it was cut.
+        so_far: Option<Box<UsageInfo>>,
     },
     /// A Managed Agents session event stream reported the session's totals or its agent's model.
     Session {
@@ -236,13 +238,18 @@ impl H2Conn {
         }
     }
 
-    /// Tracked streams still open, each a detected call with no usage yet; counted unparsed at close.
-    /// A stream matched by its path alone is left out: without usage it may not be an LLM call.
-    pub(crate) fn open_streams(&self) -> usize {
+    #[cfg(test)]
+    fn open_streams(&self) -> usize {
+        self.open_calls().count()
+    }
+
+    /// Tracked streams still open, each a detected call without its final usage: how it matched and what its
+    /// response had reported. Counted unparsed at close.
+    pub(crate) fn open_calls(&self) -> impl Iterator<Item = (MatchedBy, Option<UsageInfo>)> {
         self.streams
             .values()
-            .filter(|s| s.matched() != MatchedBy::Shape && s.counts_unparsed())
-            .count()
+            .filter(|s| s.counts_unparsed())
+            .map(|s| (s.matched(), s.usage_so_far()))
     }
 
     /// Whether a detected call still waits for the first byte of its answer's body.
@@ -441,10 +448,7 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
             on(H2Event::SessionCreated(Box::new(created)));
         }
         // Counted at its end; the usage is never read (a running session total, or misleading fields).
-        on(H2Event::Unparsed {
-            reason,
-            matched: s.matched(),
-        });
+        on(unparsed(&s, reason));
         return;
     }
     let (over, speculative, start, matched, status) = (
@@ -479,17 +483,11 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
         } else if !counts {
             // No LLM key in the body: another JSON API on the joined connection, not a missed call.
         } else if over {
-            on(H2Event::Unparsed {
-                reason: UnparsedReason::ResponseTooLarge,
-                matched,
-            });
+            on(unparsed(&s, UnparsedReason::ResponseTooLarge));
         } else {
             // A response tracked without its request (lost headers or a mid-join) that carried no usage
             // but an LLM key: count it, since it was an LLM call we could not identify.
-            on(H2Event::Unparsed {
-                reason: UnparsedReason::HeadersLost,
-                matched,
-            });
+            on(unparsed(&s, UnparsedReason::HeadersLost));
         }
         return;
     }
@@ -508,26 +506,29 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
             matched,
         });
     } else if over {
-        on(H2Event::Unparsed {
-            reason: UnparsedReason::ResponseTooLarge,
-            matched,
-        });
+        on(unparsed(&s, UnparsedReason::ResponseTooLarge));
     } else if let Some(BackgroundState::Running(id)) = background {
         on(H2Event::Deferred { id, start });
     } else if errored {
         // The stream ended on a provider `event: error` frame (a 200 whose SSE aborted), told apart
         // from a usage-absent completion and from capture loss.
-        on(H2Event::Unparsed {
-            reason: UnparsedReason::StreamError,
-            matched,
-        });
+        on(unparsed(&s, UnparsedReason::StreamError));
     } else if success {
         // A matched 2xx call whose completed stream carried no usage (an embedding with none, or a chunk
         // missed), apart from the capture-loss and too-large reasons.
-        on(H2Event::Unparsed {
-            reason: UnparsedReason::UsageAbsent,
-            matched,
-        });
+        on(unparsed(&s, UnparsedReason::UsageAbsent));
+    }
+}
+
+/// The event for a stream that ended without its final usage, with what its response had reported by then.
+fn unparsed(s: &H2Stream, reason: UnparsedReason) -> H2Event {
+    H2Event::Unparsed {
+        reason,
+        matched: s.matched(),
+        so_far: reason
+            .is_cut()
+            .then(|| s.usage_so_far().map(Box::new))
+            .flatten(),
     }
 }
 
@@ -545,10 +546,7 @@ fn sweep_idle(
         if !keep {
             *buffered = buffered.saturating_sub(s.held());
             if s.counts_unparsed() {
-                on(H2Event::Unparsed {
-                    reason: UnparsedReason::ConnectionClosed,
-                    matched: s.matched(),
-                });
+                on(unparsed(s, UnparsedReason::ConnectionClosed));
             }
         }
         keep
@@ -566,10 +564,7 @@ fn drop_stream(
     if let Some(s) = streams.remove(&stream) {
         *buffered = buffered.saturating_sub(s.held());
         if s.counts_unparsed() {
-            on(H2Event::Unparsed {
-                reason: UnparsedReason::ConnectionClosed,
-                matched: s.matched(),
-            });
+            on(unparsed(&s, UnparsedReason::ConnectionClosed));
         }
     }
 }

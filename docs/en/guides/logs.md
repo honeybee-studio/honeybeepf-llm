@@ -11,6 +11,7 @@ The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rus
 
 - One `LLM SUCCESS` line per recorded call: process, model, tokens and pod.
 - `LLM UNPARSED` for a call the agent saw but could not record, with the reason.
+- `LLM INTERRUPTED`, after `LLM UNPARSED`, with the tokens a streamed answer had reported when it was cut.
 - Kernel event counters and open streams, once a minute when they changed.
 - Audit events, below.
 

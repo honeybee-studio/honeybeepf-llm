@@ -9,6 +9,7 @@ use super::encoding;
 use super::eventstream::{EventStreamCursor, parse_event_stream_body};
 use super::registry::{PROVIDER_REGISTRY, detect_by_shape, is_llm_path};
 use super::sse::{SseCursor, parse_sse_body};
+use super::sse_stream::SseStream;
 use super::{Detected, ProtocolParser};
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
@@ -66,6 +67,14 @@ impl ResponseProgress {
     /// stream error rather than a generic no-usage end.
     pub fn stream_errored(&self) -> bool {
         self.sse.errored()
+    }
+
+    /// The usage the stream in `buffer` had reported when it was cut before its end.
+    pub fn usage_so_far(&self, buffer: &[u8]) -> Option<UsageInfo> {
+        self.sse
+            .usage_so_far()
+            .or_else(|| self.events.usage_so_far())
+            .or_else(|| SseStream::start_encoded(buffer)?.usage_so_far())
     }
 
     /// Whether `buffer` is a whole 2xx SSE response read event by event to its end marker or `[DONE]`,

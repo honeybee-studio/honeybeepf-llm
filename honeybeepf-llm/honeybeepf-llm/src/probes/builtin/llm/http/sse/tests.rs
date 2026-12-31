@@ -819,3 +819,45 @@ fn the_merged_weight_stays_that_of_the_whole_body() {
         assert_eq!(body.is_null(), i >= within, "event {i}");
     }
 }
+
+/// `sse` gzip-coded as far as a client that hung up had read it: flushed, with no end of the gzip stream.
+fn cut_gzip_sse(sse: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(sse.as_bytes()).expect("gzip");
+    gz.flush().expect("gzip");
+    let head =
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Encoding: gzip\r\n\r\n";
+    [&head[..], gz.get_ref()].concat()
+}
+
+#[test]
+fn a_cut_stream_gives_the_usage_each_provider_had_reported() {
+    const GEMINI: &str = concat!(
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":2},\"modelVersion\":\"gemini-test\"}\n\n",
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"b\"}]}}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":5},\"modelVersion\":\"gemini-test\"}\n\n",
+    );
+    const OPENAI: &str = "data: {\"model\":\"gpt-4o\",\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}],\"usage\":null}\n\n";
+    let created = &INTERACTIONS_SSE[..INTERACTIONS_SSE
+        .find("event: interaction.completed")
+        .unwrap()];
+    let failed = format!(
+        "{ANTHROPIC_SSE_CACHE_START}event: error\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\"}}}}\n\n"
+    );
+    for (sse, want) in [
+        (ANTHROPIC_SSE_CACHE_START, Some((102_050, 1))),
+        (GEMINI, Some((11, 5))),
+        (created, Some((7, 0))),
+        (OPENAI, None),
+        (failed.as_str(), None),
+    ] {
+        for response in [http11_sse(sse), cut_gzip_sse(sse)] {
+            let mut progress = ResponseProgress::default();
+            let ended = Http11Parser.parse_response_from(&response, &mut progress);
+            assert_eq!(tokens(ended), None, "{sse}");
+            assert_eq!(tokens(progress.usage_so_far(&response)), want, "{sse}");
+        }
+    }
+    let info = SseCursor::default();
+    assert_eq!(tokens(info.usage_so_far()), None);
+}

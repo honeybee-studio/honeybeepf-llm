@@ -67,6 +67,20 @@ impl SseStream {
     pub fn usage(&self) -> Option<UsageInfo> {
         self.events.usage()
     }
+
+    /// Reads a coded body without its framing; unlike a whole-body decode it can stop anywhere.
+    pub(super) fn start_coded_body(coding: &[u8], body: &[u8]) -> Option<Self> {
+        Self::take_over(
+            Framing::UntilClose,
+            Some(SseDecoder::new_for(coding)?),
+            body,
+        )
+    }
+
+    /// The usage reported so far, final or not.
+    pub fn usage_so_far(&self) -> Option<UsageInfo> {
+        self.events.usage_so_far()
+    }
 }
 
 #[cfg(test)]

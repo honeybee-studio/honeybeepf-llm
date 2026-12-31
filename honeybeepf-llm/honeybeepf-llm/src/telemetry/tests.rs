@@ -1844,3 +1844,64 @@ fn a_synced_table_change_reloads_with_the_users_prices_over_it() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn an_interrupted_call_adds_tokens_and_cost_but_no_request_or_latency() -> Result<()> {
+    let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
+    let provider = SdkMeterProvider::builder()
+        .with_reader(reader.clone())
+        .build();
+    let json = r#"{"version": "t", "providers": [{"name": "p", "source": "s", "checked": "2026-12-31",
+        "models": {"claude-test": {"input": 2, "output": 10, "cache_read": 0.1}}}]}"#;
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), load_prices(Some(json)));
+    let usage = UsageInfo {
+        prompt_tokens: 1050,
+        completion_tokens: 1,
+        model: Some("claude-test".to_string()),
+        cache_read_tokens: Some(1000),
+        ..UsageInfo::default()
+    };
+    metrics.record_interrupted(
+        &usage,
+        "claude-test",
+        Transport::Tls,
+        |model, _, attempt| {
+            vec![
+                KeyValue::new("model", model.to_string()),
+                KeyValue::new("attempt", attempt.as_str()),
+            ]
+        },
+    );
+
+    let rm = collect(&reader)?;
+    let interrupted = |attrs: &[KeyValue]| {
+        attrs
+            .iter()
+            .any(|kv| kv.key.as_str() == "attempt" && kv.value.as_str() == "interrupted")
+    };
+    let tokens = rm
+        .sum_u64("honeybeepf_llm_tokens_total")
+        .context("tokens")?;
+    assert!(
+        tokens
+            .data_points
+            .iter()
+            .all(|p| interrupted(&p.attributes))
+    );
+    assert_eq!(
+        tokens.data_points.iter().map(|p| p.value).sum::<u64>(),
+        1051
+    );
+    let cost = rm
+        .sum_f64("honeybeepf_llm_cost_usd_total")
+        .context("cost")?;
+    assert!(cost.data_points.iter().all(|p| interrupted(&p.attributes)));
+    // 50 x $2 + 1000 x $0.10 + 1 x $10 (per 1M).
+    let usd: f64 = cost.data_points.iter().map(|p| p.value).sum();
+    assert!((usd - 0.000_21).abs() < 1e-9, "{usd}");
+    let requests = rm.sum_u64("honeybeepf_llm_requests_total");
+    assert!(requests.is_none_or(|s| s.data_points.is_empty()));
+    let latency = rm.histogram_f64("honeybeepf_llm_latency_seconds");
+    assert!(latency.is_none_or(|h| h.data_points.is_empty()));
+    Ok(())
+}

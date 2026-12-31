@@ -82,6 +82,8 @@ pub enum Outcome {
     Deferred,
     /// The call was counted as unparsed instead of recorded.
     Unparsed(UnparsedReason),
+    /// Counted as unparsed, and the usage reported before the response was cut recorded.
+    Interrupted(UnparsedReason),
 }
 
 /// What a captured gap means for an HTTP/2 direction's next feed.
@@ -115,6 +117,15 @@ pub enum UnparsedReason {
 }
 
 impl UnparsedReason {
+    /// Whether the response only stopped early, so the usage it had reported still counts. After lost bytes
+    /// the call may have finished unseen, and an error event says it failed.
+    pub(crate) fn is_cut(self) -> bool {
+        matches!(
+            self,
+            Self::ConnectionClosed | Self::NextRequest | Self::UsageAbsent
+        )
+    }
+
     /// Value of the `reason` label on `honeybeepf_llm_responses_unparsed_total`.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -398,7 +409,7 @@ impl StreamProcessor {
         }
 
         let fed = self.handle_event(direction, data, complete, background, ctx);
-        if matches!(dropped, Outcome::Unparsed(_)) {
+        if matches!(dropped, Outcome::Unparsed(_) | Outcome::Interrupted(_)) {
             dropped
         } else {
             fed
@@ -409,12 +420,13 @@ impl StreamProcessor {
     pub fn close(&mut self, ctx: &CallContext) -> Outcome {
         // Each HTTP/2 stream still open at close was a detected call that never reported usage.
         if let ProcessorState::Http2(conn) = &self.state {
-            let open = conn.open_streams();
-            self.state = ProcessorState::Finished;
             let mut outcome = Outcome::Pending;
-            for _ in 0..open {
-                outcome = Self::count_unparsed(UnparsedReason::ConnectionClosed, ctx);
+            for (matched, so_far) in conn.open_calls() {
+                let reason = UnparsedReason::ConnectionClosed;
+                let ctx = ctx.with_match(matched);
+                outcome = background::count_cut(reason, so_far.as_ref(), self.transport, &ctx);
             }
+            self.state = ProcessorState::Finished;
             return outcome;
         }
         if self.is_websocket() {
@@ -594,7 +606,15 @@ impl StreamProcessor {
         } else {
             reason
         };
-        Self::count_unparsed(reason, &ctx.with_match(self.matched))
+        let so_far = (reason.is_cut() && self.record_only.is_none())
+            .then(|| match &self.past_limit {
+                Some(followed) => followed.usage_so_far(),
+                None => self.read_progress.usage_so_far(&self.read_buf),
+            })
+            .flatten()
+            .map(|u| self.named_by_request(u));
+        let ctx = ctx.with_match(self.matched);
+        background::count_cut(reason, so_far.as_ref(), self.transport, &ctx)
     }
 
     /// Count one LLM call as unparsed, in the metric and the log. A call matched by its path alone is
@@ -992,6 +1012,13 @@ impl PastLimit {
         match self {
             Self::Json(ends) => ends.usage.take().map(|u| *u),
             Self::Sse(stream) => stream.usage(),
+        }
+    }
+
+    fn usage_so_far(&self) -> Option<UsageInfo> {
+        match self {
+            Self::Json(_) => None,
+            Self::Sse(stream) => stream.usage_so_far(),
         }
     }
 }

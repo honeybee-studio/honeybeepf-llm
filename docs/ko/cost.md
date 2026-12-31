@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
+<!-- translated from docs/en/cost.md, git blob 6b861d37ba60 -->
 
 # 비용과 가격 { #cost-and-prices }
 
@@ -99,6 +99,9 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `served` | 프로바이더가 처리함 |
 | `declined` | 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한, 앞선 서버 측 폴백 시도. 토큰과 비용만 있고 요청 수나 지연 시간은 없음 |
 | `advisor` | 처리된 호출 안에서 일어난 Anthropic advisor 도구 호출. advisor 모델 이름으로 기록되고 그 모델의 가격으로 청구됨. 토큰과 비용만 있고 요청 수나 지연 시간은 없음 |
+| `interrupted` | 취소된 요청처럼 최종 usage가 오기 전에 끊긴 스트리밍 응답. 그때까지 프로바이더가 알려 준 토큰과 그 비용만 있고 요청 수나 지연 시간은 없음. 호출 자체는 [기록되지 않은 호출](metrics.md#calls-seen-but-not-recorded)로 집계됨 |
+
+`interrupted` 행에는 끊기기 전에 프로바이더가 보낸 숫자만 들어갑니다. Claude는 입력과 캐시 토큰을 먼저, 최종 출력 토큰 수를 마지막에 보내므로 취소된 응답의 출력은 대부분 빠집니다(첫 이벤트에는 작은 시작값만 있습니다). Gemini는 청크와 함께 토큰 수를 보냅니다. OpenAI는 usage를 끝에만 보내므로 그런 호출에는 행이 없습니다. Anthropic은 성공할 요청이었는데 클라이언트가 연결을 끊은 경우에도 [요금을 청구하고](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage), Google은 첫 청크 뒤에 취소된 스트림에 [요금을 청구할 수 있으므로](https://aistudio.google.com/docs/billing) 이 행은 합계에 포함됩니다. 다만 두 페이지 모두 기록된 금액이 곧 청구액이라고 하지는 않습니다. `{attempt!="interrupted"}`로 뺄 수 있습니다.
 
 오류로 기록된 호출에는 비용을 기록하지 않습니다.
 

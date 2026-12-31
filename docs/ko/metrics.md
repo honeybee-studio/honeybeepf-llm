@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob a966ccf6ea62 -->
+<!-- translated from docs/en/metrics.md, git blob 526f52a2c5df -->
 
 # 메트릭 { #metrics }
 
@@ -54,7 +54,7 @@
 | `operation` | `chat`, `embeddings`, 또는 [Managed Agents 세션](#managed-agents-sessions)의 토큰이면 `agent_session`. 요청, 토큰, 지연 시간 메트릭에 있음 |
 | `modality` | `text`, `image`, `audio`, `video` 중 하나로, 토큰 메트릭에 있음. text는 나머지를 뺀 값 |
 | `status` | `success`. 실패한 호출이면 `error`: HTTP 상태가 400 이상이거나 본문에 오류가 있는 경우. 실패한 호출에는 토큰이 없음 |
-| `attempt` | `served`. 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한 앞선 폴백 시도면 `declined`, Anthropic advisor 도구 호출이면 advisor 모델 이름으로 `advisor`(둘 다 토큰과 비용만 있고 요청 수는 없음). [비용과 가격](cost.md#attempt-served-or-declined) 참고 |
+| `attempt` | `served`. 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한 앞선 폴백 시도면 `declined`, Anthropic advisor 도구 호출이면 advisor 모델 이름으로 `advisor`, 최종 usage가 오기 전에 끊긴 스트리밍 응답이 그때까지 알려 준 값이면 `interrupted`(셋 다 토큰과 비용만 있고 요청 수는 없음). [비용과 가격](cost.md#attempt-served-or-declined) 참고 |
 | `match` | 목록에 없는 호스트로 가는 호출을 [형태](guides/detect-by-shape.md)로 매칭했으면 `shape`. 호스트로 매칭한 호출에는 없으므로, `{match!="shape"}`는 호스트로 매칭한 호출만 남김 |
 | `hop` | `gateway: true`인 프로바이더 항목으로 가는 호출이면 `gateway`. 그 외에는 없으므로, `{hop!="gateway"}`는 클러스터 안의 게이트웨이를 거치는 호출을 한 번만 셈([게이트웨이를 거치는 호출](cost.md#calls-through-a-gateway)) |
 
@@ -97,7 +97,7 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 |---|---|
 | `capture_lost` | 응답 읽기의 일부를 캡처 중에 잃음(첫 4 KB 이후 링 버퍼가 가득 찼거나, 한 번의 읽기가 16 KB를 넘음) |
 | `next_request` | 다음 요청이 시작되었을 때 완전한 HTTP/1.1 응답에 usage가 없었음 |
-| `connection_closed` | usage를 찾기 전에 연결이 닫혔거나, 에이전트가 연결을 버릴 때까지 유휴 상태로 남음 |
+| `connection_closed` | 최종 usage를 찾기 전에 연결이 닫혔거나, 유휴 상태로 남아 에이전트가 정리했거나, 서버가 HTTP/2 스트림을 리셋함. 예를 들어 취소된 요청. 스트림이 이미 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `request_too_large` | 캡처한 요청 바이트(각 쓰기의 처음 4 KB)가 8 MB 버퍼 한도를 넘음 |
 | `response_too_large` | 응답이 16 MB 버퍼 한도를 넘었고, 처음 또는 마지막 64 KB에 usage가 있는(JSON 배열이면 마지막 요소에 있는) 압축되지 않은 JSON 본문도, 압축되지 않은 SSE 스트림도 아님(압축된 응답은 항상 여기에 집계됨), 또는 HTTP/1.1 응답의 처음 64 KB(중간 응답(1xx) 포함) 안에 완전한 최종 헤드가 없었음 |
 | `background_unfinished` | `"background": true`로 한 OpenAI Responses 호출이, 노드가 본 어느 폴링에서도 usage가 없었음. 1시간 동안 폴링되지 않았거나, 이런 호출이 4096개 넘게 대기 중이었거나, usage 없이 끝남 |

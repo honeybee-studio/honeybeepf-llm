@@ -237,7 +237,12 @@ impl SseCursor {
 
     /// The merged usage once an end marker or `[DONE]` has been read.
     pub(super) fn usage(&self) -> Option<UsageInfo> {
-        if self.aborted || !self.ended {
+        self.ended.then(|| self.usage_so_far()).flatten()
+    }
+
+    /// The usage reported so far, final or not; none once an error event failed the call.
+    pub(super) fn usage_so_far(&self) -> Option<UsageInfo> {
+        if self.aborted {
             return None;
         }
         if self.fallbacks.is_empty() {

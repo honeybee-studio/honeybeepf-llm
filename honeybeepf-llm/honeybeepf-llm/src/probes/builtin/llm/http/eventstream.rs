@@ -95,6 +95,12 @@ impl EventStreamCursor {
         }
     }
 
+    /// The usage reported so far by a stream that has neither ended nor failed.
+    pub(super) fn usage_so_far(&self) -> Option<UsageInfo> {
+        let body = self.acc.body.as_ref()?;
+        (self.progress == Progress::Open).then(|| parse_response_json_value(body))?
+    }
+
     /// Read whole messages from the start of `buf`; returns the bytes they took.
     fn read_messages(&mut self, buf: &[u8]) -> usize {
         let mut used = 0;

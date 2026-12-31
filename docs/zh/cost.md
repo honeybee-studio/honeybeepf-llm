@@ -1,4 +1,4 @@
-<!-- translated from docs/en/cost.md, git blob 8db8d608eee6 -->
+<!-- translated from docs/en/cost.md, git blob 6b861d37ba60 -->
 
 # 成本与价格 { #cost-and-prices }
 
@@ -99,6 +99,9 @@ sum(increase(honeybeepf_llm_cost_usd_total{hop!="gateway"}[1d]))
 | `served` | 服务商处理了它 |
 | `declined` | 服务端回退中较早的一次尝试：服务商已对它计费，但随后转由别处处理；只有 token 和成本，没有请求数或延迟 |
 | `advisor` | 已处理调用中的一次 Anthropic advisor 工具调用：记在 advisor 模型名下，按该模型的价格计费；只有 token 和成本，没有请求数或延迟 |
+| `interrupted` | 在最终 usage 到达之前被切断的流式响应，例如被取消的请求：只有服务商到那时为止已报告的 token 及其成本，没有请求数或延迟；该调用本身计为[未记录的调用](metrics.md#calls-seen-but-not-recorded) |
+
+`interrupted` 行只包含服务商在切断之前发送的数字。Claude 先发送输入和缓存 token，最后才发送最终的输出数，因此被取消的响应的大部分输出会缺失（第一个事件只有一个很小的起始值）。Gemini 随数据块发送 token 数。OpenAI 只在末尾发送 usage，因此这样的调用没有对应的行。对于本来会成功、但客户端中途断开的请求，Anthropic [会收费](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage)；对于在第一个数据块之后被取消的流，Google [可能会收费](https://aistudio.google.com/docs/billing)，所以这些行计入总额；但两个页面都没有说记录的金额就是账单金额。用 `{attempt!="interrupted"}` 可以排除它们。
 
 被记录为错误的调用不记录成本。
 

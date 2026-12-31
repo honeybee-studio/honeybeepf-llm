@@ -49,7 +49,7 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 | `operation` | `chat`, `embeddings`, or `agent_session` for the tokens of a [Managed Agents session](#managed-agents-sessions); on requests, tokens and latency |
 | `modality` | `text`, `image`, `audio` or `video`, on tokens; text is what remains after the others |
 | `status` | `success`, or `error` for a call that failed: an HTTP status of 400 or above, or an error in the body. A failed call has no tokens |
-| `attempt` | `served`; `declined` for an earlier fallback attempt the provider billed but routed away from; `advisor` for an Anthropic advisor tool call, under the advisor model (both: tokens and cost, no request count); see [Cost and prices](cost.md#attempt-served-or-declined) |
+| `attempt` | `served`; `declined` for an earlier fallback attempt the provider billed but routed away from; `advisor` for an Anthropic advisor tool call, under the advisor model; `interrupted` for what a streamed answer had reported when it was cut before its final usage (all three: tokens and cost, no request count); see [Cost and prices](cost.md#attempt-served-or-declined) |
 | `match` | `shape` for a call to an unlisted host matched by its [shape](guides/detect-by-shape.md); absent for a call matched by its host, so `{match!="shape"}` keeps only those |
 | `hop` | `gateway` for a call to a provider entry with `gateway: true`; absent otherwise, so `{hop!="gateway"}` counts a call through an in-cluster gateway once ([Calls through a gateway](cost.md#calls-through-a-gateway)) |
 
@@ -92,7 +92,7 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 |---|---|
 | `capture_lost` | part of a response read was lost in capture (ring buffer full after its first 4 KB, or one read over 16 KB) |
 | `next_request` | a complete HTTP/1.1 response had no usage when the next request started |
-| `connection_closed` | the connection closed before usage was found, or was left idle until the agent dropped it |
+| `connection_closed` | the connection closed before the final usage was found, or was left idle until the agent dropped it, or the server reset the HTTP/2 stream; for example a cancelled request. Tokens a stream had already reported are recorded with [`attempt="interrupted"`](cost.md#attempt-served-or-declined) |
 | `request_too_large` | the captured request bytes (the first 4 KB of each write) passed the 8 MB buffer limit |
 | `response_too_large` | the response passed the 16 MB buffer limit and is neither an uncompressed JSON body with usage in its first or last 64 KB (for a JSON array, in its last element) nor an uncompressed SSE stream (compressed responses always count here), or the first 64 KB of an HTTP/1.1 response, interim (1xx) responses included, held no complete final head |
 | `background_unfinished` | an OpenAI Responses call made with `"background": true` had no usage in any poll the node saw: not polled for an hour, more than 4096 such calls waiting, or ended without usage |

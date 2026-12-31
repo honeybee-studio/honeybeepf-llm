@@ -4,7 +4,7 @@
 use crate::probes::builtin::llm::background::PendingCall;
 
 use super::agent_route::{session_created, session_event};
-use super::background::{defer, record_usage, settle_h2_poll};
+use super::background::{count_cut, defer, record_usage, settle_h2_poll};
 use super::*;
 
 impl StreamProcessor {
@@ -104,8 +104,13 @@ impl StreamProcessor {
             } => {
                 outcome = settle_h2_poll(id, usage.map(|u| *u), state, background, self.transport);
             }
-            http::H2Event::Unparsed { reason, matched } => {
-                outcome = Self::count_unparsed(reason, &ctx.with_match(matched));
+            http::H2Event::Unparsed {
+                reason,
+                matched,
+                so_far,
+            } => {
+                let ctx = ctx.with_match(matched);
+                outcome = count_cut(reason, so_far.as_deref(), self.transport, &ctx);
             }
             http::H2Event::Session { session, event } => {
                 if let Outcome::Recorded =
