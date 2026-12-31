@@ -436,6 +436,14 @@ impl H2Stream {
         (usage, background)
     }
 
+    /// A failed call's empty usage, with the request's model.
+    pub(super) fn failed_usage(&self) -> UsageInfo {
+        UsageInfo {
+            model: self.request_model.clone(),
+            ..UsageInfo::default()
+        }
+    }
+
     pub(super) fn finish(&self) -> (Option<UsageInfo>, Option<BackgroundState>) {
         match &self.body {
             Body::Streaming(cursor) => sse_result(cursor.usage()),
