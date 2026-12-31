@@ -228,8 +228,8 @@ fn take_used(pid: u32, unseen: &mut Vec<(Target, &mut Probed)>) -> io::Result<()
     Ok(())
 }
 
-/// The inode number stat gives the mapped file. Its link opens for a process of another user only with a capability
-/// the chart does not give, so a file that was not deleted is looked up by its path.
+/// The inode number stat gives the mapped file. Its link opens for a process of another user only with
+/// `CAP_DAC_READ_SEARCH`, so without it a file that was not deleted is looked up by its path.
 fn mapped_ino(pid: u32, map: &Mapping) -> Option<u64> {
     let by_path = || {
         let deleted = map
