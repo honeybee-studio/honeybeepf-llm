@@ -209,7 +209,7 @@ echo "demo: LLM clients in ${TEAMS[*]}";  clients
 
 cat <<EOF
 demo: up. Calls show in the agent log within seconds and in Grafana after a scrape (about a minute):
-  kubectl -n $NS logs ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+  kubectl logs -n $NS -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
   kubectl -n $DEMO_NS port-forward svc/grafana 3000:80   # then http://localhost:3000, "LLM Cost Observability"
 Remove it with: $0 down
 EOF

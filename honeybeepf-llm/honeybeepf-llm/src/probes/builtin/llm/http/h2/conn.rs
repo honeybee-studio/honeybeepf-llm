@@ -245,6 +245,17 @@ impl H2Conn {
             .count()
     }
 
+    /// Whether a detected call still waits for the first byte of its answer's body.
+    pub(crate) fn awaits_answer(&self) -> bool {
+        let waits = |s: &H2Stream| !s.started() && s.counts_unparsed();
+        self.streams.values().any(waits)
+    }
+
+    /// Response bytes held across all streams.
+    pub(crate) fn held(&self) -> usize {
+        self.buffered
+    }
+
     /// Whether a session event stream is open, which waits between turns like a WebSocket.
     pub(crate) fn has_session_stream(&self) -> bool {
         self.streams.values().any(H2Stream::reads_session)

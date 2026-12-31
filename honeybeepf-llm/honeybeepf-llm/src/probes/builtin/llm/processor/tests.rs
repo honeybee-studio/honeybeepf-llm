@@ -1605,6 +1605,25 @@ fn test_bedrock_streams_after_count_tokens_are_recorded() {
 }
 
 #[test]
+fn test_bedrock_messages_json_and_sse_are_recorded() {
+    let request = b"POST /anthropic/v1/messages HTTP/1.1\r\nHost: bedrock-runtime.us-east-1.amazonaws.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"us.anthropic.claude-sonnet-5\"}";
+    let sse = concat!(
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-sonnet-5\",\"usage\":{\"input_tokens\":25,\"output_tokens\":1}}}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":15}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    );
+    for (content_type, body) in [
+        ("application/json", MESSAGES_RESPONSE),
+        ("text/event-stream", sse),
+    ] {
+        let mut p = StreamProcessor::new();
+        let out = exchange(&mut p, request, &h1(content_type, body));
+        assert!(unparsed(&out).is_empty(), "{content_type}: {out:?}");
+        assert_eq!(count(&out, Outcome::Recorded), 1, "{content_type}: {out:?}");
+    }
+}
+
+#[test]
 fn test_bedrock_stream_over_buffer_limit_is_unparsed() {
     // ~16 KB messages, one per read as the server flushes them, until the stream passes 16 MB.
     let reads = bedrock_stream_reads(1050, 16_000, &converse_metadata());

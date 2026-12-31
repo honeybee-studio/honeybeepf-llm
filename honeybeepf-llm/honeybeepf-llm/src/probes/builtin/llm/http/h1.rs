@@ -236,6 +236,12 @@ impl Http11Parser {
         final_head(buffer).is_some_and(|head| head.framing.ended(head.body, &mut progress.end))
     }
 
+    /// Whether the response's body has yet to begin, after any 1xx interim responses.
+    pub fn awaits_body(buffer: &[u8]) -> bool {
+        final_head(buffer)
+            .is_none_or(|head| head.body.is_empty() && head.framing != Framing::Length(0))
+    }
+
     /// Whether a complete 2xx response framed by Content-Length is buffered. Only Content-Length is
     /// counted: a chunked body can reach its terminator with broken framing (capture loss), which is not
     /// a clean "provider returned no usage". SSE and event streams are read as they stream, not here.

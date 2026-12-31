@@ -519,6 +519,7 @@ fn a_stalled_response_is_swept_and_counted_closed() {
     let head = frame(1, 0x4, 1, &lit(b":status", b"200"));
     let part = frame(0, 0, 1, b"{\"partial\":");
     let mut conn = conn_with_open_stream(&[&head, &part]);
+    assert!(!conn.awaits_answer());
     let mut closed = 0;
     {
         let mut on = |e| {
@@ -538,6 +539,7 @@ fn a_stalled_response_is_swept_and_counted_closed() {
 fn a_stream_awaiting_its_first_byte_is_not_swept() {
     // A slow time-to-first-byte must not be mistaken for an abandoned stream, or its response is lost.
     let mut conn = conn_with_open_stream(&[]);
+    assert!(conn.awaits_answer());
     let mut closed = 0;
     {
         let mut on = |e| {

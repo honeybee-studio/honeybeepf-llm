@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob a2754a461cf5 -->
+<!-- translated from docs/en/metrics.md, git blob a966ccf6ea62 -->
 
 # 메트릭 { #metrics }
 
@@ -109,7 +109,7 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `agent_session` | Claude Managed Agents 세션 호출(`POST /v1/sessions`, `/v1/sessions/{id}/events`). 보이기는 하지만 usage가 세션의 누적 합계이므로, 호출은 일부러 여기에 집계하고 합계는 [늘어난 만큼](#managed-agents-sessions) 기록함. 버려진 호출이 아님 |
 | `usage_unsupported` | 읽으면 토큰 수가 틀리게 나오므로 에이전트가 usage를 읽지 않는 엔드포인트로 간 호출. `completion_tokens`에서 사고(thinking) 토큰이 빠지는 Gemini의 OpenAI 호환 Chat Completions(Gemini API와 Vertex AI)가 해당함([프로바이더](providers.md#openai-compatible-providers)). 토큰과 비용 없이 일부러 집계함. 버려진 호출이 아님 |
 
-링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`honeybeepf_llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스. WebSocket은 1시간 뒤)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다.
+링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`honeybeepf_llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다. WebSocket은 1시간, 응답이 아직 시작되지 않은 호출은 65분 동안 유지합니다. 스트리밍이 아닌 호출은 그만큼 걸릴 수 있기 때문입니다.
 
 평문 HTTP 수신은 64 KB까지 통째로 캡처합니다. 루프백이나 GRO 이후 skb 하나가 담을 수 있는 최대 크기입니다. 그보다 큰 수신은 호출이 여전히 기록되는지와 관계없이 `honeybeepf_llm_events_total{stage="plain_recv_truncated"}`에 집계되며, 그 usage는 처음 64 KB 안에 있을 때만 읽습니다.
 

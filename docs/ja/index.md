@@ -6,7 +6,7 @@ hide:
   - toc
 ---
 
-<!-- translated from docs/en/index.md, git blob b9dee5fd8909 -->
+<!-- translated from docs/en/index.md, git blob 7b34615b928e -->
 
 <div class="hb-hero" markdown>
 
@@ -95,7 +95,7 @@ Namespace、Pod、モデルごとのトークン数と金額を Prometheus で�
     kubectl create namespace honeybeepf
     helm install honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm -n honeybeepf
     kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-    kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+    kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
     ```
 
     Grafana のコストダッシュボードを使うには、同梱の Prometheus と OpenTelemetry Collector を追加します。[インストール](install.md)を参照してください。

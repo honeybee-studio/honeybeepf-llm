@@ -140,11 +140,12 @@
     },
     {
       "name": "anthropic",
-      "note": "Anthropic Messages across Claude API, Claude Platform on AWS, Bedrock Mantle /anthropic/v1, Claude on Google Cloud, and Claude in Microsoft Foundry /anthropic/v1. `$` keeps /v1/messages/count_tokens and /v1/messages/batches out.",
+      "note": "Anthropic Messages across Claude API, Claude Platform on AWS, Bedrock Mantle and Bedrock Runtime /anthropic/v1, Claude on Google Cloud, and Claude in Microsoft Foundry /anthropic/v1. `$` keeps /v1/messages/count_tokens and /v1/messages/batches out.",
       "hosts": [
         "api.anthropic.com",
         "aws-external-anthropic.*.api.aws",
         "bedrock-mantle.*.api.aws",
+        "bedrock-runtime.*.amazonaws.com",
         "claude.googleapis.com",
         "services.ai.azure.com"
       ],

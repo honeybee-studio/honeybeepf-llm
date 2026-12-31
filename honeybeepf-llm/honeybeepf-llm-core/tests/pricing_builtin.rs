@@ -211,6 +211,21 @@ fn claude_5_6_has_the_5_5_prices_on_every_platform_id() {
     }
 }
 
+// AWS does not say how a Bedrock Messages response spells its model, so every spelling of the request must be priced.
+#[test]
+fn a_bedrock_messages_model_is_priced_with_and_without_its_prefix() {
+    let table = PriceTable::builtin().expect("built-in table loads");
+    for prefix in ["", "anthropic.", "us.anthropic.", "global.anthropic."] {
+        // 6000×$2 + 4000×$0.20 + 2000×$10.
+        let call = call(&format!("{prefix}claude-sonnet-5"), 10000, 2000).read(4000);
+        assert_eq!(
+            table.cost_on(&call, DEC_31).map(total),
+            Ok(0.0328),
+            "{call:?}"
+        );
+    }
+}
+
 #[test]
 fn a_fine_tuned_model_has_its_base_snapshots_fine_tuning_prices() {
     let table = PriceTable::builtin().expect("built-in table loads");
@@ -288,6 +303,16 @@ fn test_builtin_realtime_and_audio_prices_split_audio_from_text() {
         (DEC_31, call("gemini-transcribe-1", 60000, 2000).in_modalities(audio(60000)), Ok(0.09)),
         (DEC_31, call("gemini-transcribe-live-1", 60000, 2000).in_modalities(audio(60000)), Ok(0.18)),
         (DEC_31, call("gemini-transcribe-1", 1000, 100), MISSING),
+        // Text-to-speech answers in audio only, so a speech answer costs the same with or without its modality
+        // split: 200×$0.50 + 5000×$9, and twice that from January 1, 2027.
+        (DEC_31, call("gemini-3.8-flash-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0451)),
+        (DEC_31, call("gemini-3.8-flash-tts", 200, 5000), Ok(0.0451)),
+        (DEC_31 + 1, call("gemini-3.8-flash-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0902)),
+        (DEC_31, call("gemini-3.8-flash-lite-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0301)),
+        (DEC_31 + 1, call("gemini-3.8-flash-lite-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0602)),
+        (DEC_31, call("gemini-3.1-flash-tts-preview", 200, 5000).out_modalities(audio(5000)), Ok(0.1002)),
+        (DEC_31, call("gemini-2.5-flash-preview-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.0501)),
+        (DEC_31, call("gemini-2.5-pro-preview-tts", 200, 5000).out_modalities(audio(5000)), Ok(0.1002)),
         // The 2.5 native-audio preview: 100×$3 + 20×$0.50 + 40×$12.
         (NOV_30, gemini_voice("gemini-2.5-flash-native-audio-preview-12-2025"), Ok(0.00079)),
         (NOV_30, million("gemini-3.1-flash-live-preview").in_modalities(video(1_000_000)), Ok(1.0)),

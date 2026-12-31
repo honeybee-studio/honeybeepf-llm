@@ -199,6 +199,7 @@ fn test_default_provider_hosts() {
             "api.anthropic.com",
             "aws-external-anthropic.*.api.aws",
             "bedrock-mantle.*.api.aws",
+            "bedrock-runtime.*.amazonaws.com",
             "claude.googleapis.com",
             "services.ai.azure.com",
         ],

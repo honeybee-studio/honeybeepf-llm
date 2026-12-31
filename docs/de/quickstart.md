@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob bb340c2a1ceb -->
+<!-- translated from docs/en/quickstart.md, git blob 7dd13f5df1e5 -->
 
 # Schnellstart { #quickstart }
 
@@ -28,7 +28,7 @@ Das Chart startet als DaemonSet einen Agent-Pod pro Node. Ihre Apps, ihre SDKs u
 
 ```bash
 kubectl rollout status ds/honeybeepf-llm -n honeybeepf
-kubectl logs -n honeybeepf ds/honeybeepf-llm -f | grep 'LLM SUCCESS'
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
 Jeder LLM-Aufruf ist eine Zeile mit dem Modell, den Token-Zahlen und dem Pod, der ihn abgesetzt hat:
@@ -37,9 +37,9 @@ Jeder LLM-Aufruf ist eine Zeile mit dem Modell, den Token-Zahlen und dem Pod, de
 LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
 ```
 
-`ds/honeybeepf-llm` verfolgt nur einen einzigen Agent-Pod. In einem Cluster mit mehreren Nodes stehen die Aufrufe jedes Nodes im Agent-Pod dieses Nodes: `kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --max-log-requests=50` verfolgt sie alle, bei bis zu 50 Nodes.
+Der Befehl verfolgt den Agenten auf jedem Node, bei bis zu 50 Nodes. In einem größeren Cluster bricht `kubectl` mit einer entsprechenden Fehlermeldung ab; erhöhen Sie dann `--max-log-requests`.
 
-Keine Zeilen? Siehe [Fehlerbehebung](troubleshooting.md).
+`LLM FAILED/ERROR` ist ein Aufruf, der keine Tokens zurückgegeben hat, mit seinem HTTP-Status. `LLM UNPARSED` ist ein Aufruf, den der Agent gesehen hat, aber nicht aufzeichnen konnte, mit dem [Grund](troubleshooting.md#calls-are-seen-but-not-recorded). `attach_failed` nennt Bibliotheken oder Programme, an die der Agent keine Probes anhängen konnte. Gar keine Zeilen? Siehe [Fehlerbehebung](troubleshooting.md).
 
 ## 3. Nächste Schritte { #3-next }
 

@@ -366,6 +366,9 @@ fn cloud_hosts_are_detected_on_http11() {
         "bedrock-runtime.us-east-1.amazonaws.com/model/m/converse"
     ));
     assert!(detect(
+        "bedrock-runtime.us-east-1.amazonaws.com/anthropic/v1/messages"
+    ));
+    assert!(detect(
         "claude.googleapis.com/v1/projects/p/locations/global/workspaces/w/invoke/v1/messages"
     ));
     assert!(detect("myres.services.ai.azure.com/anthropic/v1/messages"));
