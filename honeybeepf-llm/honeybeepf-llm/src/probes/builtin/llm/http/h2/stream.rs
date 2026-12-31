@@ -11,10 +11,12 @@ use super::super::agent_session::{
     Created, Dropped, EventStream, SessionEvent, created_body, creates_session,
 };
 use super::super::body::{BackgroundState, parse_response_json};
-use super::super::encoding;
 use super::super::eventstream::{EventStreamCursor, parse_event_stream_body};
+use super::super::h1::Framing as H1Framing;
 use super::super::json_ends::{Ends, array_tail_usage};
 use super::super::sse::{SseCursor, parse_sse_body};
+use super::super::sse_stream::SseStream;
+use super::super::{CutUsage, encoding};
 use crate::probes::builtin::llm::processor::{MAX_RESPONSE_BUFFER_SIZE, UnparsedReason};
 
 /// Keys every provider's response body carries (OpenAI, Anthropic, Gemini, Bedrock), usage or not. A speculative
@@ -434,6 +436,29 @@ impl H2Stream {
             u.model.clone_from(&self.request_model);
         }
         (usage, background)
+    }
+
+    /// What the response had reported when its stream was cut. A poll's usage belongs to another call, and
+    /// a record-only call's is never read.
+    pub(super) fn cut_usage(&self) -> Option<CutUsage> {
+        if self.poll.is_some() || self.record_only.is_some() {
+            return None;
+        }
+        let mut cut = match &self.body {
+            Body::Streaming(cursor) => cursor.cut_usage(),
+            Body::Events(cursor) => cursor.cut_usage(),
+            Body::Buffered {
+                coding,
+                framing: Framing::Sse,
+                buf,
+                ..
+            } => SseStream::cut_usage_of(H1Framing::UntilClose, coding, buf),
+            _ => None,
+        }?;
+        if cut.usage.model.is_none() {
+            cut.usage.model.clone_from(&self.request_model);
+        }
+        Some(cut)
     }
 
     /// A failed call's empty usage, with the request's model.

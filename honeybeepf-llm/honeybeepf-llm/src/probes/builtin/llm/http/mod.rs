@@ -45,6 +45,14 @@ pub struct Detected {
     pub matched: MatchedBy,
 }
 
+/// What a response had reported when it stopped before its framing ended.
+#[derive(Debug)]
+pub struct CutUsage {
+    pub usage: UsageInfo,
+    /// Its last event was read, so the usage is final.
+    pub ended: bool,
+}
+
 /// The reason a provider's calls are counted under instead of having their usage read, if any.
 fn record_only(p: &ProviderConfig) -> Option<UnparsedReason> {
     if p.record_only {

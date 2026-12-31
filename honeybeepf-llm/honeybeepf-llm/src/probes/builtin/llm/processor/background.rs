@@ -2,7 +2,7 @@
 
 use crate::probes::builtin::llm::background::PendingCall;
 use crate::probes::builtin::llm::http::BackgroundState;
-use crate::telemetry::MatchedBy;
+use crate::telemetry::{ListCost, MatchedBy};
 
 use super::*;
 
@@ -188,6 +188,51 @@ pub(crate) fn give_up(call: PendingCall) -> Outcome {
     )
 }
 
+/// Count a call whose response ended without its final usage, and record what it had reported by then.
+pub(super) fn count_cut(
+    reason: UnparsedReason,
+    so_far: Option<&UsageInfo>,
+    transport: Transport,
+    ctx: &CallContext,
+) -> Outcome {
+    let Some(usage) = so_far.filter(|u| !u.is_empty()) else {
+        return StreamProcessor::count_unparsed(reason, ctx);
+    };
+    // Its usage shows an LLM call, also when only its path matched.
+    StreamProcessor::count_llm_call(reason, ctx);
+    let model = usage.model.as_deref().unwrap_or("unknown");
+    let list_cost = crate::telemetry::record_llm_interrupted(
+        usage,
+        model,
+        transport,
+        ctx.matched,
+        #[cfg(feature = "k8s")]
+        ctx.pod_info.as_ref(),
+    );
+
+    #[cfg(feature = "k8s")]
+    let pod_str = fmt_pod(ctx.pod_info.as_ref());
+    #[cfg(not(feature = "k8s"))]
+    let pod_str = "";
+    info!(
+        "LLM INTERRUPTED | PID: {} | Model: {} | Transport: {} | Tokens reported before the end: Prompt: {}, Compl: {}{}{}",
+        ctx.pid,
+        model,
+        transport.as_str(),
+        usage.prompt_tokens,
+        usage.completion_tokens,
+        pod_str,
+        fmt_cost(list_cost)
+    );
+    Outcome::Interrupted(reason)
+}
+
+fn fmt_cost(list_cost: Option<ListCost>) -> String {
+    list_cost
+        .map(|cost| format!(" | List cost: {cost}"))
+        .unwrap_or_default()
+}
+
 /// Export one finished call's usage and log it.
 /// Record one call; `status` is its HTTP response status where known, logged with a failed call.
 pub(super) fn record_usage(
@@ -200,7 +245,7 @@ pub(super) fn record_usage(
     let latency = start_time.elapsed();
     let latency_secs = latency.as_secs_f64();
     let model_str = usage.model.as_deref().unwrap_or("unknown");
-    let is_error = usage.prompt_tokens == 0 && usage.completion_tokens == 0;
+    let is_error = usage.is_empty();
 
     let list_cost = crate::telemetry::record_llm_request(
         usage,
@@ -247,9 +292,6 @@ pub(super) fn record_usage(
                 write.unwrap_or(0)
             ),
         };
-        let cost_str = list_cost
-            .map(|cost| format!(" | List cost: {cost}"))
-            .unwrap_or_default();
         info!(
             "LLM SUCCESS | PID: {} | Model: {} | Transport: {} | Latency: {:.2}s | Tokens: {} (Prompt: {}, Compl: {}{}{}){}{}{}",
             ctx.pid,
@@ -263,7 +305,7 @@ pub(super) fn record_usage(
             cache_str,
             shape_str,
             pod_str,
-            cost_str
+            fmt_cost(list_cost)
         );
     }
 }

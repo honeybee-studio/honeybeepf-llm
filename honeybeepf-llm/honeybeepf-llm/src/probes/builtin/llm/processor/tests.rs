@@ -2605,3 +2605,164 @@ fn a_connection_answered_in_http2_frames_is_not_skipped() {
     send(&mut p, LlmDirection::Read, &server, None);
     assert!(!p.take_skip());
 }
+
+const MESSAGE_START: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-test\",\"usage\":{\"input_tokens\":125,\"output_tokens\":1}}}\n\n";
+
+/// An SSE response head and `sse`, without the end of the body.
+fn open_sse(sse: &str) -> Vec<u8> {
+    format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{sse}\r\n", sse.len()).into_bytes()
+}
+
+#[test]
+fn a_cut_http11_stream_is_counted_once_and_the_usage_it_reported_recorded() {
+    let gemini = b"POST /v1beta/models/gemini-test:streamGenerateContent?alt=sse HTTP/1.1\r\nHost: generativelanguage.googleapis.com\r\nContent-Type: application/json\r\n\r\n{\"contents\":[]}";
+    let gemini_chunk = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":2},\"modelVersion\":\"gemini-test\"}\n\n";
+    let openai_chunk = "data: {\"model\":\"gpt-4o\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}],\"usage\":null}\n\n";
+    let bedrock = es_chunk(
+        r#"{"type":"message_start","message":{"model":"claude-test","usage":{"input_tokens":125,"output_tokens":1}}}"#,
+    );
+    let bedrock = [
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.amazon.eventstream\r\n\r\n",
+        &bedrock[..],
+    ]
+    .concat();
+    let closed = UnparsedReason::ConnectionClosed;
+    for (request, response, want) in [
+        (
+            MESSAGES_REQUEST,
+            open_sse(MESSAGE_START),
+            Outcome::Interrupted(closed),
+        ),
+        (gemini, open_sse(gemini_chunk), Outcome::Interrupted(closed)),
+        (INVOKE_STREAM_REQUEST, bedrock, Outcome::Interrupted(closed)),
+        (REQUEST, open_sse(openai_chunk), Outcome::Unparsed(closed)),
+    ] {
+        for killed in [false, true] {
+            let mut p = StreamProcessor::new();
+            let mut out = exchange(&mut p, request, &response);
+            out.push(if killed {
+                p.close_idle(1)
+            } else {
+                p.close(&ctx())
+            });
+            out.push(p.close(&ctx()));
+            out.retain(|o| *o != Outcome::Pending);
+            assert_eq!(out.as_slice(), std::slice::from_ref(&want), "{killed}");
+        }
+    }
+}
+
+#[test]
+fn a_finished_stream_is_not_recorded_again_when_its_connection_closes() {
+    let end = "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":15}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let whole = h1("text/event-stream", &format!("{MESSAGE_START}{end}"));
+    let mut p = StreamProcessor::new();
+    let mut out = exchange(&mut p, MESSAGES_REQUEST, &whole);
+    // The retry of a cut call is a call of its own.
+    out.extend(exchange(&mut p, MESSAGES_REQUEST, &whole));
+    out.push(p.close(&ctx()));
+    out.retain(|o| *o != Outcome::Pending);
+    assert_eq!(out, [Outcome::Recorded, Outcome::Recorded]);
+}
+
+#[test]
+fn a_cut_stream_past_the_buffer_limit_keeps_the_usage_it_reported() {
+    let filler = format!(
+        "event: content_block_delta\ndata: {{\"type\":\"content_block_delta\",\"delta\":{{\"type\":\"text_delta\",\"text\":\"{}\"}}}}\n\n",
+        "x".repeat(15_000)
+    );
+    let chunk = format!("{:x}\r\n{filler}\r\n", filler.len());
+    let mut p = StreamProcessor::new();
+    exchange(&mut p, MESSAGES_REQUEST, &open_sse(MESSAGE_START));
+    for _ in 0..=MAX_RESPONSE_BUFFER_SIZE / chunk.len() {
+        send(&mut p, LlmDirection::Read, chunk.as_bytes(), None);
+    }
+    assert!(p.past_limit.is_some());
+    let closed = Outcome::Interrupted(UnparsedReason::ConnectionClosed);
+    assert_eq!(p.close(&ctx()), closed);
+}
+
+#[test]
+fn a_cut_http2_stream_is_recorded_when_its_connection_closes() {
+    use honeybeepf_llm_core::h2::frame::PREFACE;
+    let head = [
+        h2_lit(b":status", b"200"),
+        h2_lit(b"content-type", b"text/event-stream"),
+    ]
+    .concat();
+    let answer = [
+        h2_frame(1, 0x4, 1, &head),
+        h2_frame(0, 0, 1, MESSAGE_START.as_bytes()),
+    ]
+    .concat();
+    let mut p = StreamProcessor::new();
+    let request = h2_req(b"POST", b"api.anthropic.com", b"/v1/messages", 1);
+    let mut out = send(&mut p, LlmDirection::Write, PREFACE, None);
+    out.extend(send(&mut p, LlmDirection::Write, &request, None));
+    out.extend(send(&mut p, LlmDirection::Read, &answer, None));
+    let reset = h2_frame(3, 0, 1, &[0, 0, 0, 8]);
+    out.extend(send(&mut p, LlmDirection::Write, &reset, None));
+    out.push(p.close(&ctx()));
+    out.retain(|o| *o != Outcome::Pending);
+    let closed = Outcome::Interrupted(UnparsedReason::ConnectionClosed);
+    assert_eq!(out, [closed]);
+}
+
+/// A compressed stream is decoded at its framed end, which a client that stops at `[DONE]` never reads.
+#[test]
+fn a_coded_http11_stream_closed_after_its_last_event_is_recorded() {
+    use std::io::Write;
+    let usage = "data: {\"model\":\"gpt-4o\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":4}}\n\n";
+    let closed = Outcome::Interrupted(UnparsedReason::ConnectionClosed);
+    for (end, want) in [("data: [DONE]\n\n", Outcome::Recorded), ("", closed)] {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gz.write_all(format!("{usage}{end}").as_bytes())
+            .expect("gzip");
+        let body = gz.finish().expect("gzip");
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+            body.len()
+        );
+        let response = [head.as_bytes(), &body, b"\r\n"].concat();
+        let mut p = StreamProcessor::new();
+        let mut out = exchange(&mut p, REQUEST, &response);
+        out.push(p.close(&ctx()));
+        out.push(p.close(&ctx()));
+        out.retain(|o| *o != Outcome::Pending);
+        assert_eq!(out, [want]);
+    }
+}
+
+#[test]
+fn a_response_that_ended_without_its_last_event_keeps_the_usage_it_reported() {
+    // HTTP/1.1: only the next request shows that nothing more comes.
+    let mut p = StreamProcessor::new();
+    let ended = [&open_sse(MESSAGE_START)[..], b"0\r\n\r\n"].concat();
+    let whole = h1("application/json", MESSAGES_RESPONSE);
+    let mut out = exchange(&mut p, MESSAGES_REQUEST, &ended);
+    out.extend(exchange(&mut p, MESSAGES_REQUEST, &whole));
+    out.retain(|o| *o != Outcome::Pending);
+    let cut = Outcome::Interrupted(UnparsedReason::NextRequest);
+    assert_eq!(out, [cut, Outcome::Recorded]);
+
+    // HTTP/2: END_STREAM shows it.
+    let head = [
+        h2_lit(b":status", b"200"),
+        h2_lit(b"content-type", b"text/event-stream"),
+    ]
+    .concat();
+    let answer = [
+        h2_frame(1, 0x4, 1, &head),
+        h2_frame(0, 0x1, 1, MESSAGE_START.as_bytes()),
+    ]
+    .concat();
+    let request = h2_req(b"POST", b"api.anthropic.com", b"/v1/messages", 1);
+    let mut p = StreamProcessor::new();
+    let preface = honeybeepf_llm_core::h2::frame::PREFACE;
+    let mut out = send(&mut p, LlmDirection::Write, preface, None);
+    out.extend(send(&mut p, LlmDirection::Write, &request, None));
+    out.extend(send(&mut p, LlmDirection::Read, &answer, None));
+    out.push(p.close(&ctx()));
+    out.retain(|o| *o != Outcome::Pending);
+    assert_eq!(out, [Outcome::Interrupted(UnparsedReason::UsageAbsent)]);
+}

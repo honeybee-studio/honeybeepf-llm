@@ -370,3 +370,22 @@ fn resumed_parse_matches_a_fresh_parse_at_every_read_boundary() {
         }
     }
 }
+
+#[test]
+fn a_cut_invoke_stream_gives_the_usage_of_its_message_start() {
+    let start = es_chunk(
+        r#"{"type":"message_start","message":{"model":"claude-test","usage":{"input_tokens":50,"cache_read_input_tokens":1000,"output_tokens":1}}}"#,
+    );
+    let mut cursor = EventStreamCursor::default();
+    cursor.feed(&start);
+    assert_eq!(tokens(cursor.usage()), None);
+    let cut = cursor.cut_usage().expect("usage");
+    assert_eq!(
+        (tokens(Some(cut.usage)), cut.ended),
+        (Some((1050, 1)), false)
+    );
+    // Converse reports usage only in its last event.
+    let mut converse = EventStreamCursor::default();
+    converse.feed(&es_event("contentBlockDelta", r#"{"delta":{"text":"hi"}}"#));
+    assert!(converse.cut_usage().is_none());
+}

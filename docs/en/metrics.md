@@ -49,7 +49,7 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 | `operation` | `chat`, `embeddings`, or `agent_session` for the tokens of a [Managed Agents session](#managed-agents-sessions); on requests, tokens and latency |
 | `modality` | `text`, `image`, `audio` or `video`, on tokens; text is what remains after the others |
 | `status` | `success`, or `error` for a call that failed: an HTTP status of 400 or above, or an error in the body. A failed call has no tokens |
-| `attempt` | `served`; `declined` for an earlier fallback attempt the provider billed but routed away from; `advisor` for an Anthropic advisor tool call, under the advisor model (both: tokens and cost, no request count); see [Cost and prices](cost.md#attempt-served-or-declined) |
+| `attempt` | `served`; `declined` for an earlier fallback attempt the provider billed but routed away from; `advisor` for an Anthropic advisor tool call, under the advisor model; `compaction` for a conversation summary Claude wrote on the server, under the served call's model; `interrupted` for what a streamed answer had reported when it was cut before its final usage (all four: tokens and cost, no request count); see [Cost and prices](cost.md#attempt-served-or-declined) |
 | `match` | `shape` for a call to an unlisted host matched by its [shape](guides/detect-by-shape.md); absent for a call matched by its host, so `{match!="shape"}` keeps only those |
 | `hop` | `gateway` for a call to a provider entry with `gateway: true`; absent otherwise, so `{hop!="gateway"}` counts a call through an in-cluster gateway once ([Calls through a gateway](cost.md#calls-through-a-gateway)) |
 
@@ -91,13 +91,13 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 | `reason` | The call was given up because |
 |---|---|
 | `capture_lost` | part of a response read was lost in capture (ring buffer full after its first 4 KB, or one read over 16 KB) |
-| `next_request` | a complete HTTP/1.1 response had no usage when the next request started |
-| `connection_closed` | the connection closed before usage was found, or was left idle until the agent dropped it |
+| `next_request` | a complete HTTP/1.1 response had not given its final usage when the next request started. Tokens a stream had already reported are recorded with [`attempt="interrupted"`](cost.md#attempt-served-or-declined) |
+| `connection_closed` | the connection closed before the final usage was found, or was left idle until the agent dropped it, or the server reset the HTTP/2 stream; for example a cancelled request. Tokens a stream had already reported are recorded with [`attempt="interrupted"`](cost.md#attempt-served-or-declined) |
 | `request_too_large` | the captured request bytes (the first 4 KB of each write) passed the 8 MB buffer limit |
 | `response_too_large` | the response passed the 16 MB buffer limit and is neither an uncompressed JSON body with usage in its first or last 64 KB (for a JSON array, in its last element) nor an uncompressed SSE stream (compressed responses always count here), or the first 64 KB of an HTTP/1.1 response, interim (1xx) responses included, held no complete final head |
 | `background_unfinished` | an OpenAI Responses call made with `"background": true` had no usage in any poll the node saw: not polled for an hour, more than 4096 such calls waiting, or ended without usage |
 | `headers_lost` | an HTTP/2 request head was lost to a capture gap, so the call could not be matched to its provider |
-| `usage_absent` | a complete 2xx response (an HTTP/1.1 body framed by Content-Length, an HTTP/1.1 SSE stream read to its end, or a finished HTTP/2 stream) carried no usage, for example a `gemini-embedding-001` embedding, which returns none, or a chat stream sent without `stream_options.include_usage` |
+| `usage_absent` | a complete 2xx response (an HTTP/1.1 body framed by Content-Length, an HTTP/1.1 SSE stream read to its end, or a finished HTTP/2 stream) carried no final usage, for example a `gemini-embedding-001` embedding, which returns none, or a chat stream sent without `stream_options.include_usage`. Tokens an HTTP/2 stream had reported before it finished without its last event are recorded with [`attempt="interrupted"`](cost.md#attempt-served-or-declined) |
 | `stream_error` | a response stream ended on a provider `event: error` frame (Gemini Interactions, Anthropic Messages or OpenAI Responses, on an otherwise 200 response) instead of its final usage, so no exact token count reached the wire |
 | `too_many_websockets` | a Realtime, Responses or Gemini Live WebSocket opened while 1024 others were being read on the node; counted once per connection, whose calls are then not read |
 | `parser_failed` | the parser failed on a connection's data (a bug in the agent): that connection is dropped and no longer read, while every other connection on the node goes on being recorded |

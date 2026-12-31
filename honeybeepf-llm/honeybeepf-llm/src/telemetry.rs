@@ -143,7 +143,7 @@ impl Prices {
         Self { table, version }
     }
 
-    /// The cost of a call without metrics to record it in: that of the attempts `record_llm_call` records.
+    /// The cost of a call without metrics to record it in: that of the attempts they would record.
     fn list_cost(&self, usage: &UsageInfo) -> ListCost {
         std::iter::once(usage)
             .chain(usage.iterations.iter().filter(|a| has_tokens(a)))
@@ -157,13 +157,20 @@ fn has_tokens(usage: &UsageInfo) -> bool {
     usage.prompt_tokens > 0 || usage.completion_tokens > 0
 }
 
+fn total(a: Option<ListCost>, b: Option<ListCost>) -> Option<ListCost> {
+    a.into_iter().chain(b).reduce(ListCost::plus)
+}
+
 /// Which inference of a call a metric row is; a closed `attempt` label so a declined fallback
-/// attempt's or an advisor's billed tokens and cost are not read as a served call to that model.
+/// attempt's, an advisor's, a compaction's or an interrupted answer's tokens and cost are not read as a served call to
+/// that model.
 #[derive(Clone, Copy)]
 enum Attempt {
     Served,
     Declined,
     Advisor,
+    Compaction,
+    Interrupted,
 }
 
 impl Attempt {
@@ -172,6 +179,8 @@ impl Attempt {
             Attempt::Served => "served",
             Attempt::Declined => "declined",
             Attempt::Advisor => "advisor",
+            Attempt::Compaction => "compaction",
+            Attempt::Interrupted => "interrupted",
         }
     }
 }
@@ -437,8 +446,8 @@ impl HoneyBeeMetrics {
         Some(cost.into())
     }
 
-    /// Record a served call, then the billed tokens and cost of each declined fallback attempt and
-    /// advisor call under its own model. The served call owns the one request count and its latency;
+    /// Record a served call, then the billed tokens and cost of each declined fallback attempt,
+    /// advisor call and compaction under its own model. The served call owns the one request count and its latency;
     /// `attrs_for(model, status, attempt)` builds the label set, pod labels included. Returns the cost recorded.
     fn record_llm_call(
         &self,
@@ -450,13 +459,40 @@ impl HoneyBeeMetrics {
         attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
     ) -> Option<ListCost> {
         let status = if is_error { "error" } else { "success" };
-        let mut total = self.record_llm(
+        let served = self.record_llm(
             usage,
             latency_secs,
             is_error,
             transport,
             attrs_for(model, status, Attempt::Served),
         );
+        total(served, self.record_iterations(usage, transport, attrs_for))
+    }
+
+    /// Record the tokens and cost an answer had reported when it was cut before its end. It is no request and
+    /// has no latency: the call is counted as unparsed. Returns the cost recorded.
+    fn record_interrupted(
+        &self,
+        usage: &UsageInfo,
+        model: &str,
+        transport: Transport,
+        attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
+    ) -> Option<ListCost> {
+        let attrs = attrs_for(model, "success", Attempt::Interrupted);
+        let reported = self.record_tokens(usage, transport, attrs);
+        total(
+            reported,
+            self.record_iterations(usage, transport, attrs_for),
+        )
+    }
+
+    fn record_iterations(
+        &self,
+        usage: &UsageInfo,
+        transport: Transport,
+        attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
+    ) -> Option<ListCost> {
+        let mut sum = None;
         for attempt in &usage.iterations {
             if !has_tokens(attempt) {
                 continue;
@@ -464,13 +500,15 @@ impl HoneyBeeMetrics {
             let model = attempt.model.as_deref().unwrap_or("unknown");
             let kind = if attempt.advisor {
                 Attempt::Advisor
+            } else if attempt.compaction {
+                Attempt::Compaction
             } else {
                 Attempt::Declined
             };
             let cost = self.record_tokens(attempt, transport, attrs_for(model, "success", kind));
-            total = [total, cost].into_iter().flatten().reduce(ListCost::plus);
+            sum = total(sum, cost);
         }
-        total
+        sum
     }
 
     fn record_llm(
@@ -905,7 +943,7 @@ pub fn record_active_probe(probe_name: &str, count: u64) {
     }
 }
 
-/// Record LLM request metrics; returns the call's cost for its log line, None for a failed call.
+/// Record LLM request metrics; returns the cost for the log line of a call that did not fail.
 pub fn record_llm_request(
     usage: &UsageInfo,
     model: &str,
@@ -935,6 +973,31 @@ pub fn record_llm_request(
         )
     } else if is_error {
         None
+    } else {
+        PRICES.load().as_deref().map(|p| p.list_cost(usage))
+    }
+}
+
+/// Record the usage a call had reported when its answer was cut before the end, as `attempt="interrupted"`;
+/// returns its cost for the log line.
+pub fn record_llm_interrupted(
+    usage: &UsageInfo,
+    model: &str,
+    transport: Transport,
+    matched: MatchedBy,
+    #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
+) -> Option<ListCost> {
+    if let Some(m) = metrics() {
+        m.record_interrupted(usage, model, transport, |model, status, attempt| {
+            llm_attrs(
+                model,
+                status,
+                attempt,
+                matched,
+                #[cfg(feature = "k8s")]
+                pod_info,
+            )
+        })
     } else {
         PRICES.load().as_deref().map(|p| p.list_cost(usage))
     }

@@ -151,6 +151,45 @@ fn anthropic_advisor_sse_counts_the_advisor_once_from_the_last_iterations() {
 }
 
 #[test]
+fn anthropic_compaction_sse_is_read_from_either_event_that_can_carry_iterations() {
+    // The API reference allows `iterations` in message_start and in message_delta; the block of a
+    // compaction on demand arrives whole in content_block_start.
+    let entries =
+        ",\"iterations\":[{\"type\":\"compaction\",\"input_tokens\":144,\"output_tokens\":276}]";
+    for (start, delta) in [("", entries), (entries, ""), (entries, entries)] {
+        let body = format!(
+            concat!(
+                "event: message_start\n",
+                "data: {{\"type\":\"message_start\",\"message\":{{\"id\":\"m1\",\"model\":\"claude-opus-5-6\",",
+                "\"usage\":{{\"input_tokens\":0,\"output_tokens\":0{start}}}}}}}\n\n",
+                "event: content_block_start\n",
+                "data: {{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"compaction\",",
+                "\"content\":\"\\\"usage\\\":{{\\\"input_tokens\\\":7}} data: [DONE]\",\"signature\":\"EuYB\"}}}}\n\n",
+                "event: message_delta\n",
+                "data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"compaction\"}},",
+                "\"usage\":{{\"input_tokens\":0,\"output_tokens\":0{delta}}}}}\n\n",
+                "event: message_stop\ndata: {{\"type\":\"message_stop\"}}\n\n",
+            ),
+            start = start,
+            delta = delta
+        );
+        let info = Http11Parser
+            .parse_response(&http11_sse(&body))
+            .expect("usage");
+        assert_eq!((info.prompt_tokens, info.completion_tokens), (0, 0));
+        assert!(!info.is_empty());
+        assert_eq!(info.iterations.len(), 1);
+        let compaction = &info.iterations[0];
+        assert!(compaction.compaction);
+        assert_eq!(compaction.model.as_deref(), Some("claude-opus-5-6"));
+        assert_eq!(
+            (compaction.prompt_tokens, compaction.completion_tokens),
+            (144, 276)
+        );
+    }
+}
+
+#[test]
 fn anthropic_fallback_sse_reads_category_from_content_block_start() {
     // Declined before output: the refusal category rides a content_block_start fallback block,
     // which the cursor must capture so a billed category (here `bio`) keeps its cost.
@@ -818,4 +857,103 @@ fn the_merged_weight_stays_that_of_the_whole_body() {
         assert_eq!(acc.weight, json::weight(body), "event {i}");
         assert_eq!(body.is_null(), i >= within, "event {i}");
     }
+}
+
+/// `sse` gzip-coded as far as a client that hung up had read it: flushed, with no end of the gzip stream.
+fn cut_gzip_sse(sse: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(sse.as_bytes()).expect("gzip");
+    gz.flush().expect("gzip");
+    let head =
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Encoding: gzip\r\n\r\n";
+    [&head[..], gz.get_ref()].concat()
+}
+
+#[test]
+fn a_cut_stream_gives_the_usage_each_provider_had_reported() {
+    const GEMINI: &str = concat!(
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"}]}}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":2},\"modelVersion\":\"gemini-test\"}\n\n",
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"b\"}]}}],\"usageMetadata\":{\"promptTokenCount\":11,\"candidatesTokenCount\":5},\"modelVersion\":\"gemini-test\"}\n\n",
+    );
+    const OPENAI: &str = "data: {\"model\":\"gpt-4o\",\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}],\"usage\":null}\n\n";
+    let created = &INTERACTIONS_SSE[..INTERACTIONS_SSE
+        .find("event: interaction.completed")
+        .expect("completed event")];
+    let failed = format!(
+        "{ANTHROPIC_SSE_CACHE_START}event: error\ndata: {{\"type\":\"error\",\"error\":{{\"type\":\"overloaded_error\"}}}}\n\n"
+    );
+    for (sse, want) in [
+        (ANTHROPIC_SSE_CACHE_START, Some((102_050, 1))),
+        (GEMINI, Some((11, 5))),
+        (created, Some((7, 0))),
+        (OPENAI, None),
+        (failed.as_str(), None),
+    ] {
+        for response in [http11_sse(sse), cut_gzip_sse(sse)] {
+            let mut progress = ResponseProgress::default();
+            let ended = Http11Parser.parse_response_from(&response, &mut progress);
+            assert_eq!(tokens(ended), None, "{sse}");
+            let cut = progress.cut_usage(&response);
+            assert!(cut.as_ref().is_none_or(|c| !c.ended), "{sse}");
+            assert_eq!(tokens(cut.map(|c| c.usage)), want, "{sse}");
+        }
+    }
+    assert!(SseCursor::default().cut_usage().is_none());
+}
+
+/// A server-side fallback names its declined attempt only in the `message_delta` near the end, so a stream cut
+/// after that keeps the attempt and one cut before it has the first event's counts alone.
+#[test]
+fn a_cut_fallback_stream_keeps_the_declined_attempt_once_reported() {
+    const START: &str = concat!(
+        "data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-fable-5\",\"content\":[],\"usage\":{\"input_tokens\":412,\"output_tokens\":1}}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"fallback\",\"from\":{\"model\":\"claude-fable-5\"},\"to\":{\"model\":\"claude-opus-4-8\"},\"trigger\":{\"type\":\"refusal\",\"category\":\"cyber\"}}}\n\n",
+    );
+    const DELTA: &str = "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"input_tokens\":412,\"output_tokens\":264,\"iterations\":[{\"type\":\"message\",\"model\":\"claude-fable-5\",\"input_tokens\":535,\"output_tokens\":0},{\"type\":\"fallback_message\",\"model\":\"claude-opus-4-8\",\"input_tokens\":412,\"output_tokens\":264}]}}\n\n";
+    let mut cursor = SseCursor::default();
+    cursor.feed(START.as_bytes());
+    let cut = cursor.cut_usage().expect("usage");
+    assert!(!cut.ended && cut.usage.iterations.is_empty());
+    assert_eq!(cut.usage.model.as_deref(), Some("claude-fable-5"));
+    assert_eq!(tokens(Some(cut.usage)), Some((412, 1)));
+
+    cursor.feed(DELTA.as_bytes());
+    let cut = cursor.cut_usage().expect("usage");
+    assert!(!cut.ended);
+    assert_eq!(cut.usage.model.as_deref(), Some("claude-opus-4-8"));
+    let [declined] = &cut.usage.iterations[..] else {
+        panic!("one declined attempt: {:?}", cut.usage.iterations);
+    };
+    assert_eq!(declined.model.as_deref(), Some("claude-fable-5"));
+    assert!(declined.cost_suppressed, "`cyber` is not billed");
+    assert_eq!(tokens(Some(cut.usage)), Some((412, 264)));
+}
+
+#[test]
+fn the_completed_event_of_an_image_or_transcription_stream_ends_it() {
+    // An image event is megabytes of base64 with its usage after it.
+    let image = "A".repeat(json::EVENT_LIMIT + 1);
+    let usage = r#""usage":{"total_tokens":150,"input_tokens":50,"output_tokens":100,"input_tokens_details":{"text_tokens":10,"image_tokens":40}}"#;
+    for kind in ["image_generation", "image_edit"] {
+        let partial = format!(
+            "event: {kind}.partial_image\ndata: {{\"type\":\"{kind}.partial_image\",\"b64_json\":\"{image}\",\"partial_image_index\":0}}\n\n"
+        );
+        let completed = format!(
+            "event: {kind}.completed\ndata: {{\"type\":\"{kind}.completed\",\"b64_json\":\"{image}\",{usage}}}\n\n"
+        );
+        assert_eq!(tokens(parse_sse_body(partial.as_bytes())), None);
+        let whole = partial + &completed;
+        let got = tokens(parse_sse_body(whole.as_bytes()));
+        assert_eq!(got, Some((50, 100)), "{kind}");
+    }
+
+    let delta =
+        "data: {\"type\":\"transcript.text.delta\",\"delta\":\"\\\"transcript.text.done\\\"\"}\n\n";
+    let done = "data: {\"type\":\"transcript.text.done\",\"text\":\"hi\",\"usage\":{\"type\":\"tokens\",\"input_tokens\":14,\"input_token_details\":{\"text_tokens\":0,\"audio_tokens\":14},\"output_tokens\":45,\"total_tokens\":59}}\n\n";
+    let mut cursor = SseCursor::default();
+    cursor.feed(delta.as_bytes());
+    assert!(!cursor.ended());
+    cursor.feed(done.as_bytes());
+    assert_eq!(tokens(cursor.usage()), Some((14, 45)));
 }
