@@ -1,6 +1,24 @@
 # Find the workloads that are not seen
 
-A workload with no recorded calls may make none, or may make calls the agent cannot read. One metric tells them apart.
+A workload with no recorded calls may make none, or may make calls the agent cannot read. A log line and a metric tell them apart, both in Kubernetes builds.
+
+## In the log
+
+The agent names each workload in which it found no TLS it can read, once, at `info`. A workload whose TLS it recognizes but cannot read (`openssl_not_hooked`, `go`, `java`) gets a line of its own; those without a TLS library the agent can read (`other`) share one line per scan, since most of them, such as a cache or a static web server, make no TLS calls:
+
+```
+LLM COVERAGE | Workload: team-a/Deployment/chat-java | Pods: 2 | TLS: java | TLS calls not readable: no probe for Java's own TLS (JSSE) | See https://honeybee-studio.github.io/honeybeepf-llm/guides/coverage/#what-to-do-about-each
+LLM COVERAGE | TLS: other | 2 workloads with no TLS library the agent can read: team-a/Deployment/redis, team-a/Deployment/web | rustls, one built into the program, or no TLS at all | See https://honeybee-studio.github.io/honeybeepf-llm/guides/coverage/#what-to-do-about-each
+```
+
+Neither line says that a workload calls an LLM: the agent cannot know that. `TLS` has the values of the table below, and `Pods` counts the pods on that agent's node.
+
+- A workload is named when two scans in a row, a minute apart, find it not readable, so a pod that is still loading its TLS library is not.
+- Each agent names a workload once per `TLS` value, and again after the agent restarts. For a bare pod or a Job, a new name that differs only in its generated suffix counts as the same workload.
+- One scan logs at most 10 workloads with a line of their own and counts the rest, which the next scans name. The `other` line names at most 10 and ends with how many more there are; those are not named later, but the metric lists them all.
+- A workload with at least one readable pod on the node is not named, and neither is the agent itself. The metric still counts those pods.
+
+## In the metrics
 
 `honeybeepf_llm_tls_coverage_pods` (gauge, Kubernetes builds) counts the pods on each node by whether the TLS probes can read their calls, so a workload with no recorded calls can be told apart from one the agent cannot see. Labels: `target_namespace`, `target_workload_kind`, `target_workload_name` and `tls`. Every minute the agent looks at each pod's processes and counts the pod under its best one:
 

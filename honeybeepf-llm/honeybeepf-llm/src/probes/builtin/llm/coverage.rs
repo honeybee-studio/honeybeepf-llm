@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use log::info;
 use object::{Object, read::ReadCache};
 use regex::Regex;
 
@@ -15,6 +16,8 @@ use crate::probes::IdentityResolver;
 use crate::probes::discovery::{DELETED, FileId, get_process_exe, resolve_host_path};
 use crate::probes::maps;
 use crate::probes::pinned::Pinned;
+
+mod unseen;
 
 /// How often every process on the node is classified again.
 const SCAN_INTERVAL_SECS: u64 = 60;
@@ -46,10 +49,14 @@ impl Tls {
     }
 }
 
+/// (namespace, workload kind, workload name)
+type Workload = (String, String, String);
+
 /// Pods per workload and TLS state: (namespace, workload kind, workload name, state) → pods.
 pub(crate) type Coverage = HashMap<(String, String, String, Tls), u64>;
 
-/// Classify every process now and then, keeping the result in `out` for the coverage gauge.
+/// Classify every process now and then, keeping the result in `out` for the coverage gauge and logging the
+/// workloads that cannot be read.
 pub(super) fn spawn(
     attached: Arc<Mutex<HashSet<FileId>>>,
     resolver: IdentityResolver,
@@ -58,9 +65,14 @@ pub(super) fn spawn(
     let shutdown = crate::probes::shutdown_flag();
     std::thread::spawn(move || {
         let mut go_exes = HashMap::new();
+        let mut own = None;
+        let mut unseen = unseen::Unseen::default();
         while !shutdown.load(Ordering::Relaxed) {
             let attached = attached.lock().map(|a| a.clone()).unwrap_or_default();
-            let now = scan(&attached, &resolver, &mut go_exes);
+            let now = scan(&attached, &resolver, &mut go_exes, &mut own);
+            for line in unseen.lines(&now, own.as_ref()) {
+                info!("{line}");
+            }
             if let Ok(mut out) = out.lock() {
                 merge(&mut out, now);
             }
@@ -79,11 +91,12 @@ fn merge(out: &mut Coverage, now: Coverage) {
     out.extend(now);
 }
 
-/// Pods per workload and state for every pod process on the node right now.
+/// Pods per workload and state for every pod process on the node right now; sets `own` to the agent's workload.
 fn scan(
     attached: &HashSet<FileId>,
     resolver: &IdentityResolver,
     go_exes: &mut HashMap<FileId, bool>,
+    own: &mut Option<Workload>,
 ) -> Coverage {
     let ssl = Regex::new(r"^lib(ssl|gnutls)\.so|netty_tcnative").expect("static regex");
     let mut pods: HashMap<String, (Arc<PodInfo>, Tls)> = HashMap::new();
@@ -95,6 +108,9 @@ fn scan(
         let Some(pod) = resolver.pod_of_pid(pid) else {
             continue;
         };
+        if pid == std::process::id() {
+            *own = Some(workload(&pod));
+        }
         let key = format!("{}/{}", pod.namespace, pod.pod_name);
         if pods.get(&key).is_some_and(|(_, t)| *t == Tls::Hooked) {
             continue;
@@ -106,21 +122,24 @@ fn scan(
     }
     let mut out = Coverage::new();
     for (pod, tls) in pods.into_values() {
-        let or_unattributed = |v: &Option<String>| {
-            v.as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or(UNATTRIBUTED)
-                .to_string()
-        };
-        let key = (
-            pod.namespace.clone(),
-            or_unattributed(&pod.workload_kind),
-            or_unattributed(&pod.workload_name),
-            tls,
-        );
-        *out.entry(key).or_default() += 1;
+        let (namespace, kind, name) = workload(&pod);
+        *out.entry((namespace, kind, name, tls)).or_default() += 1;
     }
     out
+}
+
+fn workload(pod: &PodInfo) -> Workload {
+    let or_unattributed = |v: &Option<String>| {
+        v.as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(UNATTRIBUTED)
+            .to_string()
+    };
+    (
+        pod.namespace.clone(),
+        or_unattributed(&pod.workload_kind),
+        or_unattributed(&pod.workload_name),
+    )
 }
 
 fn classify(

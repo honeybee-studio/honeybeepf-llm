@@ -12,6 +12,7 @@ The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rus
 - One `LLM SUCCESS` line per recorded call: process, model, tokens, pod and list cost.
 - `LLM UNPARSED` for a call the agent saw but could not record, with the reason.
 - `LLM INTERRUPTED`, after `LLM UNPARSED`, with the tokens a streamed answer had reported when it was cut and their list cost.
+- `LLM COVERAGE`, once per workload whose TLS the agent cannot read, with the reason, and one line per scan for all new workloads without a TLS library it can read; see [Find the workloads that are not seen](coverage.md#in-the-log).
 - Kernel event counters and open streams, once a minute when they changed.
 - Audit events, below.
 - With `builtinProbes.llm.callEvents` on, one [`llm_call` event](call-events.md) per recorded call, with its tokens and list cost as fields.
