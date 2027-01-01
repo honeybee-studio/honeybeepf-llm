@@ -637,7 +637,7 @@ fn llm_fallback_attempt_label_separates_declined_tokens_from_served() -> Result<
                 model,
                 status,
                 attempt,
-                MatchedBy::Host,
+                MatchedBy::Unknown,
                 #[cfg(feature = "k8s")]
                 None,
             )
@@ -1647,8 +1647,8 @@ fn shape_matched_calls_carry_match_shape_and_host_matched_calls_no_match_label()
         .map(|kv| kv.value.as_str().into_owned())
     };
     assert_eq!(has_match(MatchedBy::Shape).as_deref(), Some("shape"));
-    assert_eq!(has_match(MatchedBy::Host), None);
-    assert_eq!(has_match(MatchedBy::Gateway), None);
+    assert_eq!(has_match(MatchedBy::Host("openai")), None);
+    assert_eq!(has_match(MatchedBy::Gateway("litellm")), None);
 }
 
 #[test]
@@ -1666,8 +1666,11 @@ fn gateway_calls_carry_hop_gateway_and_other_calls_no_hop_label() {
         .find(|kv| kv.key.as_str() == "hop")
         .map(|kv| kv.value.as_str().into_owned())
     };
-    assert_eq!(hop(MatchedBy::Gateway).as_deref(), Some("gateway"));
-    assert_eq!(hop(MatchedBy::Host), None);
+    assert_eq!(
+        hop(MatchedBy::Gateway("litellm")).as_deref(),
+        Some("gateway")
+    );
+    assert_eq!(hop(MatchedBy::Host("openai")), None);
     assert_eq!(hop(MatchedBy::Shape), None);
 }
 
@@ -2014,7 +2017,7 @@ fn a_call_has_a_cost_for_its_log_line_without_an_otlp_endpoint() {
             1.0,
             is_error,
             Transport::Tls,
-            MatchedBy::Host,
+            MatchedBy::Unknown,
             #[cfg(feature = "k8s")]
             None,
         )
@@ -2057,12 +2060,251 @@ fn the_logged_cost_of_an_interrupted_call_is_the_recorded_one_with_or_without_me
         &usage,
         "m",
         Transport::Tls,
-        MatchedBy::Host,
+        MatchedBy::Unknown,
         #[cfg(feature = "k8s")]
         None,
     );
     PRICES.store(None);
     assert_eq!(without_metrics, Some(logged));
+    Ok(())
+}
+
+/// The `fields` of each call event `record` logs as JSON, with the events turned on.
+fn call_events(record: impl FnOnce()) -> Result<Vec<serde_json::Value>> {
+    use std::sync::atomic::Ordering::Relaxed;
+    call_event::enable();
+    let out = crate::audit::tests::capture(true, record);
+    call_event::ENABLED.store(false, Relaxed);
+    out.lines()
+        .map(|line| {
+            let mut line: serde_json::Value = serde_json::from_str(line)?;
+            assert_eq!(line["target"], "llm_call");
+            Ok(line["fields"].take())
+        })
+        .collect()
+}
+
+#[test]
+#[serial]
+fn each_billed_attempt_of_a_call_is_one_event_with_these_fields_only() -> Result<()> {
+    let usage = UsageInfo {
+        cache_read_tokens: Some(8_000),
+        cache_write_tokens: Some(1_000),
+        thoughts_tokens: Some(40),
+        iterations: vec![
+            call_of("x", 5, 6),
+            UsageInfo {
+                cost_suppressed: true,
+                ..call_of("m", 7, 0)
+            },
+            UsageInfo {
+                compaction: true,
+                ..call_of("m", 1_000, 100)
+            },
+            call_of("m", 0, 0),
+        ],
+        ..call_of("m", 10_000, 100)
+    };
+    let record = |is_error| {
+        record_llm_request(
+            &usage,
+            "m",
+            1.5,
+            is_error,
+            Transport::Tls,
+            MatchedBy::Gateway("litellm"),
+            #[cfg(feature = "k8s")]
+            Some(&Arc::new(PodInfo {
+                pod_name: "p-1".into(),
+                namespace: "team-a".into(),
+                workload_kind: Some("Deployment".into()),
+                workload_name: None,
+                pod_labels: vec![],
+            })),
+        );
+    };
+    METRICS.store(None);
+    PRICES.store(list_prices().map(Arc::new));
+    assert_eq!(crate::audit::tests::capture(true, || record(false)), "");
+    let events = call_events(|| record(false));
+    PRICES.store(None);
+
+    let version = list_prices().map(|prices| prices.version.value.to_string());
+    let event = |own: serde_json::Value| {
+        let mut all = serde_json::json!({
+            "message": "call recorded", "event": "llm_call", "provider": "litellm", "hop": "gateway",
+            "status": "success", "operation": "chat", "transport": "tls",
+        });
+        #[cfg(feature = "k8s")]
+        merge(
+            &mut all,
+            serde_json::json!({
+                "target_namespace": "team-a", "target_pod_name": "p-1",
+                "target_workload_kind": "Deployment", "target_workload_name": "unattributed",
+            }),
+        );
+        merge(&mut all, own);
+        all
+    };
+    assert_eq!(
+        events?,
+        [
+            event(serde_json::json!({
+                "attempt": "served", "model": "m", "latency_seconds": 1.5,
+                "prompt_tokens": 10_000, "cache_read_tokens": 8_000, "cache_write_tokens": 1_000,
+                "completion_tokens": 100, "reasoning_tokens": 40,
+                "cost_usd_input": 0.002, "cost_usd_cache_read": 0.0016,
+                "cost_usd_cache_write": 0.0025, "cost_usd_output": 0.001, "price_table_version": version,
+            })),
+            event(serde_json::json!({
+                "attempt": "declined", "model": "x", "prompt_tokens": 5, "completion_tokens": 6,
+                "unpriced_reason": "unknown_model", "price_table_version": version,
+            })),
+            event(serde_json::json!({
+                "attempt": "declined", "model": "m", "prompt_tokens": 7, "completion_tokens": 0,
+            })),
+            event(serde_json::json!({
+                "attempt": "compaction", "model": "m", "prompt_tokens": 1_000, "completion_tokens": 100,
+                "cost_usd_input": 0.002, "cost_usd_cache_read": 0.0, "cost_usd_cache_write": 0.0,
+                "cost_usd_output": 0.001, "price_table_version": version,
+            })),
+        ]
+    );
+    Ok(())
+}
+
+fn merge(into: &mut serde_json::Value, from: serde_json::Value) {
+    if let (Some(into), serde_json::Value::Object(from)) = (into.as_object_mut(), from) {
+        into.extend(from);
+    }
+}
+
+#[test]
+#[serial]
+fn failed_and_interrupted_calls_are_events_without_what_they_lack() -> Result<()> {
+    METRICS.store(None);
+    PRICES.store(list_prices().map(Arc::new));
+    let events = call_events(|| {
+        record_llm_request(
+            &UsageInfo::default(),
+            "unknown",
+            1.0,
+            true,
+            Transport::Plain,
+            MatchedBy::Shape,
+            #[cfg(feature = "k8s")]
+            None,
+        );
+        record_llm_interrupted(
+            &call_of("m", 1_000, 1),
+            "m",
+            Transport::Tls,
+            MatchedBy::Unknown,
+            #[cfg(feature = "k8s")]
+            None,
+        );
+    });
+    PRICES.store(None);
+    let version = list_prices().map(|prices| prices.version.value.to_string());
+    assert_eq!(
+        events?,
+        [
+            serde_json::json!({
+                "message": "call recorded", "event": "llm_call", "model": "unknown", "status": "error",
+                "attempt": "served", "match": "shape", "operation": "chat", "transport": "plain",
+                "latency_seconds": 1.0, "prompt_tokens": 0, "completion_tokens": 0,
+            }),
+            serde_json::json!({
+                "message": "call recorded", "event": "llm_call", "model": "m", "status": "success",
+                "attempt": "interrupted", "operation": "chat", "transport": "tls",
+                "prompt_tokens": 1_000, "completion_tokens": 1, "cost_usd_input": 0.002,
+                "cost_usd_cache_read": 0.0, "cost_usd_cache_write": 0.0, "cost_usd_output": 0.00001,
+                "price_table_version": version,
+            }),
+        ]
+    );
+    Ok(())
+}
+
+/// A call and a background call with its poll, through the parser: the entry's name is in the event, and no
+/// key, prompt, answer or host is.
+#[test]
+#[serial]
+fn a_call_event_names_the_provider_and_holds_no_body_header_or_host() -> Result<()> {
+    use crate::probes::builtin::llm::processor::{CallContext, StreamProcessor};
+    use honeybeepf_llm_core::types::LlmDirection::{Read, Write};
+    const HEADERS: &str =
+        "Host: api.openai.com\r\nAuthorization: Bearer sk-HBTEST\r\nx-hb: HBTEST\r\n";
+    const USAGE: &str = r#"{"input_tokens":40,"input_tokens_details":{"cached_tokens":0},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":42}"#;
+    let request =
+        |line: &str, body: &str| format!("{line}?key=HBTEST HTTP/1.1\r\n{HEADERS}\r\n{body}");
+    let answer = |body: String| {
+        format!(
+            "HTTP/1.1 200 OK\r\nx-hb: HBTEST\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+    };
+    let response = |status: &str, usage: &str| {
+        answer(format!(
+            r#"{{"id":"resp_HBTEST","object":"response","model":"m","status":"{status}","background":true,"error":null,"output":"HBTEST","usage":{usage}}}"#
+        ))
+    };
+    let exchanges = [
+        (
+            request(
+                "POST /v1/chat/completions",
+                r#"{"messages":[{"role":"user","content":"HBTEST"}]}"#,
+            ),
+            answer(
+                r#"{"model":"m","choices":[{"message":{"content":"HBTEST"}}],"usage":{"prompt_tokens":11,"completion_tokens":2}}"#
+                    .to_string(),
+            ),
+        ),
+        (
+            request("POST /v1/responses", r#"{"background":true,"input":"HBTEST"}"#),
+            response("queued", "null"),
+        ),
+        (
+            request("GET /v1/responses/resp_HBTEST", ""),
+            response("completed", USAGE),
+        ),
+    ];
+    let ctx = CallContext {
+        pid: 1,
+        #[cfg(feature = "k8s")]
+        pod_info: None,
+        matched: MatchedBy::Unknown,
+    };
+    let events = call_events(|| {
+        let mut background = Default::default();
+        for (request, answer) in &exchanges {
+            let mut p = StreamProcessor::new();
+            for (direction, data) in [(Write, request), (Read, answer)] {
+                let len = data.len() as u32;
+                p.handle_fragment(
+                    direction,
+                    data.as_bytes(),
+                    0,
+                    len,
+                    false,
+                    &mut background,
+                    &ctx,
+                );
+            }
+        }
+    })?;
+    let seen: Vec<_> = events
+        .iter()
+        .map(|e| (e["provider"].as_str(), e["prompt_tokens"].as_u64()))
+        .collect();
+    assert_eq!(
+        seen,
+        [(Some("openai"), Some(11)), (Some("openai"), Some(40))]
+    );
+    for event in events.iter().map(ToString::to_string) {
+        assert!(!event.contains("HBTEST"), "{event}");
+        assert!(!event.contains("api.openai.com"), "{event}");
+    }
     Ok(())
 }
 
@@ -2146,7 +2388,7 @@ fn a_shape_matched_call_that_was_cut_is_counted_once_it_reported_usage() -> Resu
             workload_name: None,
             pod_labels: vec![],
         })),
-        matched: MatchedBy::Host,
+        matched: MatchedBy::Unknown,
     };
     let reader = SharedReader(Arc::new(ManualReader::builder().build()));
     let provider = SdkMeterProvider::builder()

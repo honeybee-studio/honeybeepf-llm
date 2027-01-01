@@ -250,7 +250,7 @@ impl StreamProcessor {
             h2_next_client: 0,
             h2_next_server: 0,
             record_only: None,
-            matched: MatchedBy::Host,
+            matched: MatchedBy::Unknown,
             transport: Transport::Tls,
             skip: false,
             not_http_windows: 0,
@@ -497,7 +497,7 @@ impl StreamProcessor {
             pid,
             #[cfg(feature = "k8s")]
             pod_info: self.pod_info.clone(),
-            matched: MatchedBy::Host,
+            matched: MatchedBy::Unknown,
         };
         self.close(&ctx)
     }
@@ -873,7 +873,7 @@ impl StreamProcessor {
     /// Next state for the request bytes buffered so far.
     fn detect(&mut self, background: &BackgroundCalls, ctx: &CallContext) -> ProcessorState {
         self.record_only = None;
-        self.matched = MatchedBy::Host;
+        self.matched = MatchedBy::Unknown;
         if let Some(upgrade) = http::websocket::detect_upgrade(&self.write_buf) {
             debug!(
                 "[LLM] Detected WebSocket: {} (PID: {})",
@@ -1004,7 +1004,7 @@ impl StreamProcessor {
         self.h2_gap_server = H2Gap::None;
         (self.h2_next_client, self.h2_next_server) = (0, 0);
         self.record_only = None;
-        self.matched = MatchedBy::Host;
+        self.matched = MatchedBy::Unknown;
     }
 }
 

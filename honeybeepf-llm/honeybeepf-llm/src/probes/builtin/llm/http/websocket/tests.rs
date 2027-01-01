@@ -169,7 +169,7 @@ fn an_upgrade_to_a_listed_realtime_or_responses_path_is_detected() {
         Some(Upgrade {
             path: "/v1/realtime".into(),
             model: Some("gpt-realtime".into()),
-            matched: MatchedBy::Host,
+            matched: MatchedBy::Host("openai"),
             dialect: Dialect::OpenAi,
         })
     );
@@ -476,7 +476,7 @@ fn an_upgrade_to_gemini_live_is_detected_without_its_key() {
             path: "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
                 .into(),
             model: None,
-            matched: MatchedBy::Host,
+            matched: MatchedBy::Host("gemini"),
             dialect: Dialect::Gemini,
         })
     );

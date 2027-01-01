@@ -65,10 +65,10 @@ fn record_only(p: &ProviderConfig) -> Option<UnparsedReason> {
 }
 
 /// How a request matched: by a listed host (a gateway's or not), else by its path alone.
-fn matched_by(by_host: Option<&ProviderConfig>) -> MatchedBy {
+fn matched_by(by_host: Option<&'static ProviderConfig>) -> MatchedBy {
     match by_host {
-        Some(p) if p.gateway => MatchedBy::Gateway,
-        Some(_) => MatchedBy::Host,
+        Some(p) if p.gateway => MatchedBy::Gateway(&p.name),
+        Some(p) => MatchedBy::Host(&p.name),
         None => MatchedBy::Shape,
     }
 }
@@ -213,17 +213,17 @@ mod tests {
 
     #[test]
     fn test_calls_to_a_gateway_entry_are_marked_and_other_calls_are_not() {
-        let registry = ProviderRegistry::from_json(
+        let registry = Box::leak(Box::new(ProviderRegistry::from_json(
             r#"{"providers": [
                 {"name": "litellm", "hosts": ["litellm.ai.svc"], "paths": ["/chat/completions"], "gateway": true},
                 {"name": "ollama", "hosts": ["ollama.internal"], "paths": ["/api/chat"]}
             ]}"#,
         )
-        .expect("providers parse");
+        .expect("providers parse")));
         let gateway = registry.find_provider("litellm.ai.svc", "/v1/chat/completions");
-        assert_eq!(matched_by(gateway), MatchedBy::Gateway);
+        assert_eq!(matched_by(gateway), MatchedBy::Gateway("litellm"));
         let direct = registry.find_provider("ollama.internal", "/api/chat");
-        assert_eq!(matched_by(direct), MatchedBy::Host);
+        assert_eq!(matched_by(direct), MatchedBy::Host("ollama"));
         assert_eq!(matched_by(None), MatchedBy::Shape);
     }
 }

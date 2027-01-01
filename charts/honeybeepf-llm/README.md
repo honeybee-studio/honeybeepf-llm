@@ -54,6 +54,7 @@ a Collector and the Grafana cost dashboard, and covers uninstall.
 | `builtinProbes.llm.enabled` | `true` | Record LLM calls; `false` loads no eBPF program |
 | `builtinProbes.llm.namespaces` | `[]` | Record only the pods of these namespaces; other pods' TLS data never leaves the kernel ([guide](https://honeybee-studio.github.io/honeybeepf-llm/guides/namespace-scope/)) |
 | `builtinProbes.llm.podLabels` | `[]` | Pod labels copied onto the metrics, e.g. `team` or `cost-center` |
+| `builtinProbes.llm.callEvents` | `false` | Log one `llm_call` event per recorded call, with tokens and list cost, for a log pipeline or FOCUS rows ([guide](https://honeybee-studio.github.io/honeybeepf-llm/guides/call-events/)) |
 | `builtinProbes.llm.prices` | `{}` | Your prices or discounts, reloaded without a restart |
 | `builtinProbes.llm.priceSync.enabled` | `false` | A CronJob takes each new signed price table between releases ([guide](https://honeybee-studio.github.io/honeybeepf-llm/guides/prices/#keep-the-built-in-table-current)) |
 | `builtinProbes.llm.providers` | `[]` | More providers by host, path and usage fields, incl. in-cluster plain HTTP |
