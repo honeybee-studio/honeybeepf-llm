@@ -38,7 +38,9 @@ kubectl -n llm-demo port-forward svc/grafana 3000:80
 
 Then open <http://localhost:3000> and the **LLM Cost Observability** dashboard. Calls show in the agent log within seconds, and in Grafana after the first scrape, about a minute.
 
-![Agent log on k3s: LLM calls from pods in team-a (OpenAI), team-b (Anthropic) and team-c (Gemini), each line showing the model and the token counts the agent recorded, then the USD spent per team from Prometheus](../images/demo.svg)
+![Agent log on k3s: LLM calls from pods in team-a (OpenAI), team-b (Anthropic) and team-c (Gemini), each line showing the model, the token counts the agent recorded and the call's list cost, then the USD spent per team from Prometheus](../images/demo.svg)
+
+On the `$0.0225` lines, [`List cost` also covers](guides/logs.md#what-info-logs) a Claude Opus attempt that was declined first, while `Tokens` counts the served answer only.
 
 `team-c` uses the official Node.js image, whose `node` binary has OpenSSL built in, so the agent hooks the executable rather than a shared `libssl`.
 

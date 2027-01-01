@@ -1,4 +1,4 @@
-<!-- translated from docs/en/demo.md, git blob 06fe653b8e48 -->
+<!-- translated from docs/en/demo.md, git blob 86ab45948360 -->
 
 # 데모 실행 { #try-the-demo }
 
@@ -43,7 +43,9 @@ kubectl -n llm-demo port-forward svc/grafana 3000:80
 
 그런 다음 <http://localhost:3000>에서 **LLM Cost Observability** 대시보드를 엽니다. 호출은 몇 초 안에 에이전트 로그에 나타나고, Grafana에는 첫 스크레이프 뒤(약 1분) 나타납니다.
 
-![k3s의 에이전트 로그: team-a(OpenAI), team-b(Anthropic), team-c(Gemini) 파드의 LLM 호출. 각 줄에 모델과 에이전트가 기록한 토큰 수가 나오고, 이어서 Prometheus에서 가져온 팀별 USD 지출이 나옴](../images/demo.svg)
+![k3s의 에이전트 로그: team-a(OpenAI), team-b(Anthropic), team-c(Gemini) 파드의 LLM 호출. 각 줄에 모델, 에이전트가 기록한 토큰 수, 그 호출의 정가 기준 비용이 나오고, 이어서 Prometheus에서 가져온 팀별 USD 지출이 나옴](../images/demo.svg)
+
+`$0.0225`인 줄의 [`List cost`](guides/logs.md#what-info-logs)에는 먼저 거절된 Claude Opus 시도의 비용도 들어 있고, `Tokens`는 실제로 답한 호출의 토큰만 셉니다.
 
 `team-c`는 공식 Node.js 이미지를 쓰며, 이 이미지의 `node` 바이너리에는 OpenSSL이 내장되어 있으므로, 에이전트는 공유 `libssl`이 아니라 실행 파일에 훅을 겁니다.
 
