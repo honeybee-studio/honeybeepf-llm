@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob 2ea3dec3f07e -->
+<!-- translated from docs/en/troubleshooting.md, git blob b025975b6c8e -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -34,7 +34,7 @@ kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged
     kubectl get pod -n honeybeepf -o wide --field-selector spec.nodeName=<node>
     ```
 
-2. **워크로드가 보이는지 확인합니다.** 메트릭을 켜면 커버리지 메트릭이 에이전트가 워크로드의 TLS를 읽을 수 있는지 알려 줍니다. [보이지 않는 워크로드 찾기](guides/coverage.md)를 참고하세요.
+2. **워크로드가 보이는지 확인합니다.** 에이전트 로그의 `LLM COVERAGE` 줄은 에이전트가 읽을 수 있는 TLS를 찾지 못한 워크로드의 이름을 약 2분 안에 알려 줍니다. 메트릭을 켜면 커버리지 메트릭도 같은 내용을 알려 줍니다. [보이지 않는 워크로드 찾기](guides/coverage.md)를 참고하세요.
 
     ```promql
     sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_tls_coverage_pods{tls!="hooked"}) > 0

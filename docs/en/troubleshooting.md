@@ -29,7 +29,7 @@ Work down this list; most cases are one of the first three.
     kubectl get pod -n honeybeepf -o wide --field-selector spec.nodeName=<node>
     ```
 
-2. **Check that the workload is seen.** With metrics on, the coverage metric says whether the agent can read a workload's TLS; see [Find the workloads that are not seen](guides/coverage.md).
+2. **Check that the workload is seen.** An `LLM COVERAGE` line in the agent's log names a workload in which the agent found no TLS it can read, within about two minutes. With metrics on, the coverage metric says the same; see [Find the workloads that are not seen](guides/coverage.md).
 
     ```promql
     sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_tls_coverage_pods{tls!="hooked"}) > 0
