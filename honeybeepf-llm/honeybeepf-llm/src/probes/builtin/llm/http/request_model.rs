@@ -167,7 +167,10 @@ mod tests {
     #[test]
     fn a_body_cut_after_its_model_names_it() {
         let body = br#"{"input":[{"model":"nested"},"\"model\":\"text\""],"model":"gemini-decision-1","questions":{}}"#;
-        let named = body.windows(3).position(|w| w == b"-1\"").unwrap() + 3;
+        let named = body
+            .windows(3)
+            .position(|w| w == b"-1\"")
+            .map_or(0, |at| at + 3);
         for end in 0..=body.len() {
             let want = (end >= named).then_some("gemini-decision-1");
             assert_eq!(from_body(&body[..end]).as_deref(), want, "{end}");
