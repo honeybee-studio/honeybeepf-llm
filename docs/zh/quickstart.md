@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 7dd13f5df1e5 -->
+<!-- translated from docs/en/quickstart.md, git blob a0e565dee7f5 -->
 
 # 快速开始 { #quickstart }
 
@@ -31,11 +31,13 @@ kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
-每次 LLM 调用占一行，包含模型、token 数以及发起调用的 Pod：
+每次 LLM 调用占一行，包含模型、token 数、发起调用的 Pod 以及按标价计算的成本：
 
 ```
-LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
+
+`List cost` 是按服务商标价计算的估算值，如果设置了[自定义价格](guides/prices.md)则按该价格计算，[并不是账单上的金额](cost.md#comparing-with-your-bill)。`no price known` 表示 agent 没有该调用的价格，而不是说它免费。
 
 该命令会跟踪每个节点上的 agent，最多 50 个节点。在更大的集群上，`kubectl` 会报错说明这一点并停止；请调大 `--max-log-requests`。
 

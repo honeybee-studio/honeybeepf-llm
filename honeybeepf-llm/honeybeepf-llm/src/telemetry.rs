@@ -19,7 +19,7 @@ use opentelemetry_otlp::{WithExportConfig, WithTonicConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 use tonic::transport::{Certificate, ClientTlsConfig};
 
@@ -29,8 +29,10 @@ use crate::probes::builtin::llm::agent_sessions::{Growth, Total};
 #[cfg(feature = "k8s")]
 use crate::probes::builtin::llm::coverage::Coverage;
 
+mod list_cost;
 mod prices;
 mod rotate;
+pub use list_cost::ListCost;
 use prices::{PriceFile, PriceInputs, inline_prices, load_prices_over, start_price_reload};
 
 /// Metric export interval in seconds
@@ -50,6 +52,9 @@ const LLM_LATENCY_BOUNDARIES_SECS: [f64; 18] = [
 
 /// The metrics of the current provider; replaced when the provider is rebuilt (see `rotate`).
 static METRICS: ArcSwapOption<HoneyBeeMetrics> = ArcSwapOption::const_empty();
+
+/// The price table behind the cost metrics and each call's log line; loaded with or without an OTLP endpoint.
+static PRICES: LazyLock<Arc<ArcSwapOption<Prices>>> = LazyLock::new(Default::default);
 
 /// The current MeterProvider, for the rebuild and for graceful shutdown.
 static METER_PROVIDER: Mutex<Option<SdkMeterProvider>> = Mutex::new(None);
@@ -137,6 +142,23 @@ impl Prices {
         let version = KeyValue::new("price_table_version", Arc::<str>::from(table.version()));
         Self { table, version }
     }
+
+    /// The cost of a call without metrics to record it in: that of the attempts they would record.
+    fn list_cost(&self, usage: &UsageInfo) -> ListCost {
+        std::iter::once(usage)
+            .chain(usage.iterations.iter().filter(|a| has_tokens(a)))
+            .filter(|attempt| !attempt.cost_suppressed)
+            .map(|attempt| self.table.cost(attempt).into())
+            .fold(ListCost::default(), ListCost::plus)
+    }
+}
+
+fn has_tokens(usage: &UsageInfo) -> bool {
+    usage.prompt_tokens > 0 || usage.completion_tokens > 0
+}
+
+fn total(a: Option<ListCost>, b: Option<ListCost>) -> Option<ListCost> {
+    a.into_iter().chain(b).reduce(ListCost::plus)
 }
 
 /// Which inference of a call a metric row is; a closed `attempt` label so a declined fallback
@@ -378,15 +400,14 @@ impl HoneyBeeMetrics {
         (cost, savings, unpriced)
     }
 
-    /// Record a call's cost by category, or its tokens as unpriced with the reason.
-    fn record_cost(&self, usage: &UsageInfo, labels: &mut Vec<KeyValue>) {
+    /// Record a call's cost by category, or its tokens as unpriced with the reason; returns it for the log.
+    fn record_cost(&self, usage: &UsageInfo, labels: &mut Vec<KeyValue>) -> Option<ListCost> {
         let prices = self.prices.load();
-        let Some(Prices { table, version }) = prices.as_deref() else {
-            return;
-        };
+        let Prices { table, version } = prices.as_deref()?;
         let base = labels.len();
         labels.push(version.clone());
-        match table.cost(usage) {
+        let cost = table.cost(usage);
+        match cost {
             Ok(cost) => {
                 let parts = [
                     ("input", cost.input),
@@ -422,11 +443,12 @@ impl HoneyBeeMetrics {
             }
         }
         labels.truncate(base);
+        Some(cost.into())
     }
 
     /// Record a served call, then the billed tokens and cost of each declined fallback attempt,
     /// advisor call and compaction under its own model. The served call owns the one request count and its latency;
-    /// `attrs_for(model, status, attempt)` builds the label set, pod labels included.
+    /// `attrs_for(model, status, attempt)` builds the label set, pod labels included. Returns the cost recorded.
     fn record_llm_call(
         &self,
         usage: &UsageInfo,
@@ -435,30 +457,33 @@ impl HoneyBeeMetrics {
         is_error: bool,
         transport: Transport,
         attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
-    ) {
+    ) -> Option<ListCost> {
         let status = if is_error { "error" } else { "success" };
-        self.record_llm(
+        let served = self.record_llm(
             usage,
             latency_secs,
             is_error,
             transport,
             attrs_for(model, status, Attempt::Served),
         );
-        self.record_iterations(usage, transport, attrs_for);
+        total(served, self.record_iterations(usage, transport, attrs_for))
     }
 
     /// Record the tokens and cost an answer had reported when it was cut before its end. It is no request and
-    /// has no latency: the call is counted as unparsed.
+    /// has no latency: the call is counted as unparsed. Returns the cost recorded.
     fn record_interrupted(
         &self,
         usage: &UsageInfo,
         model: &str,
         transport: Transport,
         attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
-    ) {
+    ) -> Option<ListCost> {
         let attrs = attrs_for(model, "success", Attempt::Interrupted);
-        self.record_tokens(usage, transport, attrs);
-        self.record_iterations(usage, transport, attrs_for);
+        let reported = self.record_tokens(usage, transport, attrs);
+        total(
+            reported,
+            self.record_iterations(usage, transport, attrs_for),
+        )
     }
 
     fn record_iterations(
@@ -466,9 +491,10 @@ impl HoneyBeeMetrics {
         usage: &UsageInfo,
         transport: Transport,
         attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
-    ) {
+    ) -> Option<ListCost> {
+        let mut sum = None;
         for attempt in &usage.iterations {
-            if attempt.prompt_tokens == 0 && attempt.completion_tokens == 0 {
+            if !has_tokens(attempt) {
                 continue;
             }
             let model = attempt.model.as_deref().unwrap_or("unknown");
@@ -479,8 +505,10 @@ impl HoneyBeeMetrics {
             } else {
                 Attempt::Declined
             };
-            self.record_tokens(attempt, transport, attrs_for(model, "success", kind));
+            let cost = self.record_tokens(attempt, transport, attrs_for(model, "success", kind));
+            sum = total(sum, cost);
         }
+        sum
     }
 
     fn record_llm(
@@ -490,7 +518,7 @@ impl HoneyBeeMetrics {
         is_error: bool,
         transport: Transport,
         attrs: Vec<KeyValue>,
-    ) {
+    ) -> Option<ListCost> {
         // Requests and latency carry `operation` and `transport`; cost and cache rows do not.
         let mut call_attrs = attrs.clone();
         call_attrs.push(KeyValue::new("operation", usage.operation.as_str()));
@@ -499,14 +527,20 @@ impl HoneyBeeMetrics {
         self.budget
             .note("llm_latency_seconds", &call_attrs, rotate::Total::Hist);
         self.llm_latency_seconds.record(latency_secs, &call_attrs);
-        if !is_error {
-            self.record_tokens(usage, transport, attrs);
+        if is_error {
+            return None;
         }
+        self.record_tokens(usage, transport, attrs)
     }
 
     /// The tokens, cache, reasoning and cost of one billed attempt; only the token counts carry the
     /// transport label.
-    fn record_tokens(&self, usage: &UsageInfo, transport: Transport, mut attrs: Vec<KeyValue>) {
+    fn record_tokens(
+        &self,
+        usage: &UsageInfo,
+        transport: Transport,
+        mut attrs: Vec<KeyValue>,
+    ) -> Option<ListCost> {
         if let Some(n) = usage.cache_read_tokens {
             self.count("llm_cache_read_tokens_total", n, &attrs);
         }
@@ -517,9 +551,11 @@ impl HoneyBeeMetrics {
             self.count("llm_reasoning_tokens_total", n, &attrs);
         }
         // A fallback attempt declined before output in a non-billed category records tokens but no cost.
-        if !usage.cost_suppressed {
-            self.record_cost(usage, &mut attrs);
-        }
+        let cost = if usage.cost_suppressed {
+            None
+        } else {
+            self.record_cost(usage, &mut attrs)
+        };
         attrs.push(KeyValue::new("transport", transport.as_str()));
         attrs.push(KeyValue::new("operation", usage.operation.as_str()));
         self.record_token_modalities(
@@ -534,6 +570,7 @@ impl HoneyBeeMetrics {
             "completion",
             &mut attrs,
         );
+        cost
     }
 
     /// Split one direction's tokens across `honeybeepf_llm_tokens_total` by modality; text is the remainder, so
@@ -659,20 +696,8 @@ fn otlp_tls(endpoint: &str) -> Result<Option<ClientTlsConfig>> {
     ))
 }
 
-/// Initialize OpenTelemetry metrics provider
-///
-/// Configures metrics export to OTLP Collector via gRPC.
-/// Skips initialization if OTEL_EXPORTER_OTLP_ENDPOINT is not set.
-pub fn init_metrics() -> Result<()> {
-    let Some(endpoint) = get_otlp_endpoint() else {
-        info!("OTEL_EXPORTER_OTLP_ENDPOINT not set. Metrics export disabled.");
-        return Ok(());
-    };
-
-    info!("Initializing OpenTelemetry metrics exporter");
-    info!("OTLP endpoint: {endpoint}");
-    let provider = build_provider(&endpoint)?;
-
+/// Load the price table and follow the user's and the synced price file.
+fn init_prices() {
     let file = |var| std::env::var(var).ok().map(PriceFile::new);
     let mut files = PriceInputs {
         synced: file("LLM_PRICES_SYNCED_FILE"),
@@ -689,20 +714,34 @@ pub fn init_metrics() -> Result<()> {
         .and_then(PriceFile::changed)
         .map(str::to_owned)
         .or_else(inline_prices);
-    let prices = Arc::new(ArcSwapOption::from_pointee(load_prices_over(
-        synced.as_deref(),
-        custom.as_deref(),
-    )));
+    PRICES.store(load_prices_over(synced.as_deref(), custom.as_deref()).map(Arc::new));
+    if (files.synced.is_some() || files.custom.is_some()) && PRICES.load().is_some() {
+        start_price_reload(PRICES.clone(), files);
+    }
+}
+
+/// Load the prices, then initialize the OpenTelemetry metrics provider
+///
+/// Configures metrics export to OTLP Collector via gRPC.
+/// Exports no metrics if OTEL_EXPORTER_OTLP_ENDPOINT is not set.
+pub fn init_metrics() -> Result<()> {
+    init_prices();
+    let Some(endpoint) = get_otlp_endpoint() else {
+        info!("OTEL_EXPORTER_OTLP_ENDPOINT not set. Metrics export disabled.");
+        return Ok(());
+    };
+
+    info!("Initializing OpenTelemetry metrics exporter");
+    info!("OTLP endpoint: {endpoint}");
+    let provider = build_provider(&endpoint)?;
+
     let export = std::env::var("OTEL_METRIC_EXPORT_INTERVAL").ok();
     let scrape = std::env::var("METRICS_SCRAPE_INTERVAL").ok();
     let hold = first_value_hold(export.as_deref(), scrape.as_deref());
     info!("New counter series are exported at 0 for {hold:?}");
     let _ = FIRST_VALUE_HOLD.set(hold);
-    install(provider, prices.clone());
-    if (files.synced.is_some() || files.custom.is_some()) && prices.load().is_some() {
-        start_price_reload(prices.clone(), files);
-    }
-    rotate::spawn(move || Ok(install(build_provider(&endpoint)?, prices.clone())));
+    install(provider, PRICES.clone());
+    rotate::spawn(move || Ok(install(build_provider(&endpoint)?, PRICES.clone())));
 
     info!("OpenTelemetry metrics initialized successfully");
     Ok(())
@@ -904,7 +943,7 @@ pub fn record_active_probe(probe_name: &str, count: u64) {
     }
 }
 
-// Record LLM request metrics
+/// Record LLM request metrics; returns the cost for the log line of a call that did not fail.
 pub fn record_llm_request(
     usage: &UsageInfo,
     model: &str,
@@ -913,7 +952,7 @@ pub fn record_llm_request(
     transport: Transport,
     matched: MatchedBy,
     #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
-) {
+) -> Option<ListCost> {
     if let Some(m) = metrics() {
         m.record_llm_call(
             usage,
@@ -931,18 +970,23 @@ pub fn record_llm_request(
                     pod_info,
                 )
             },
-        );
+        )
+    } else if is_error {
+        None
+    } else {
+        PRICES.load().as_deref().map(|p| p.list_cost(usage))
     }
 }
 
-/// Record the usage a call had reported when its answer was cut before the end, as `attempt="interrupted"`.
+/// Record the usage a call had reported when its answer was cut before the end, as `attempt="interrupted"`;
+/// returns its cost for the log line.
 pub fn record_llm_interrupted(
     usage: &UsageInfo,
     model: &str,
     transport: Transport,
     matched: MatchedBy,
     #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
-) {
+) -> Option<ListCost> {
     if let Some(m) = metrics() {
         m.record_interrupted(usage, model, transport, |model, status, attempt| {
             llm_attrs(
@@ -953,7 +997,9 @@ pub fn record_llm_interrupted(
                 #[cfg(feature = "k8s")]
                 pod_info,
             )
-        });
+        })
+    } else {
+        PRICES.load().as_deref().map(|p| p.list_cost(usage))
     }
 }
 

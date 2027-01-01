@@ -38,7 +38,7 @@ kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
-Without `output.otlp.endpoint` the agent records calls in its log only. The
+Without `output.otlp.endpoint` the agent records calls, each with its estimated cost, in its log only. The
 [install guide](https://honeybee-studio.github.io/honeybeepf-llm/install/) also sets up a Prometheus,
 a Collector and the Grafana cost dashboard, and covers uninstall.
 

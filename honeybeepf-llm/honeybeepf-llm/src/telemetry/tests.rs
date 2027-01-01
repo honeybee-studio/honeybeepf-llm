@@ -1919,6 +1919,153 @@ fn a_synced_table_change_reloads_with_the_users_prices_over_it() -> Result<()> {
     Ok(())
 }
 
+/// Model `m` at $2 in, $0.20 cache read, $2.50 cache write and $10 out per million tokens, and a free `free`.
+fn list_prices() -> Option<Prices> {
+    load_prices(Some(
+        r#"{"version": "t", "providers": [{"name": "p", "source": "s", "checked": "2026-10-01", "models": {
+            "m": {"input": 2, "cache_read": 0.2, "cache_write": 2.5, "output": 10},
+            "free": {"input": 0, "output": 0}}}]}"#,
+    ))
+}
+
+fn call_of(model: &str, prompt_tokens: u64, completion_tokens: u64) -> UsageInfo {
+    UsageInfo {
+        prompt_tokens,
+        completion_tokens,
+        model: Some(model.to_string()),
+        ..UsageInfo::default()
+    }
+}
+
+#[test]
+fn list_cost_shows_small_and_unknown_costs_for_what_they_are() -> Result<()> {
+    let prices = list_prices().context("prices")?;
+    let cached = UsageInfo {
+        cache_read_tokens: Some(8_000),
+        cache_write_tokens: Some(1_000),
+        ..call_of("m", 10_000, 100)
+    };
+    let with = |attempt: UsageInfo| UsageInfo {
+        iterations: vec![attempt],
+        ..call_of("m", 1_000, 900)
+    };
+    let suppressed = UsageInfo {
+        cost_suppressed: true,
+        ..call_of("m", 1_000_000, 0)
+    };
+    for (usage, shown) in [
+        (call_of("m", 1_000, 900), "$0.0110"),
+        (call_of("m", 1_000_000, 1_000_000), "$12.0000"),
+        (cached, "$0.0071"),
+        (call_of("m", 25, 0), "$0.0001"),
+        (call_of("m", 24, 0), "<$0.0001"),
+        (call_of("m", 1, 0), "<$0.0001"),
+        (call_of("free", 1_000, 900), "$0.0000"),
+        (call_of("x", 1_000, 900), "no price known (unknown_model)"),
+        (with(call_of("m", 1_000, 0)), "$0.0130"),
+        (with(suppressed), "$0.0110"),
+        (
+            with(call_of("x", 1_000, 0)),
+            "$0.0110 + no price known (unknown_model)",
+        ),
+    ] {
+        assert_eq!(prices.list_cost(&usage).to_string(), shown, "{usage:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_logged_cost_is_the_recorded_one_and_the_same_without_metrics() -> Result<()> {
+    let (provider, reader) = manual_provider();
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), list_prices());
+    let usage = UsageInfo {
+        cache_read_tokens: Some(500),
+        iterations: vec![call_of("m", 700, 30), call_of("x", 5, 5)],
+        ..call_of("m", 1_000, 900)
+    };
+    let record = |is_error| {
+        metrics.record_llm_call(&usage, "m", 1.0, is_error, Transport::Tls, |_, _, _| vec![])
+    };
+    let logged = record(false).context("no cost for the log")?;
+    let recorded: f64 = collect(&reader)?
+        .sum_f64("honeybeepf_llm_cost_usd_total")
+        .context("cost")?
+        .data_points
+        .iter()
+        .map(|p| p.value)
+        .sum();
+    assert!((logged.usd - recorded).abs() < 1e-12);
+    assert_eq!(
+        Some(logged),
+        list_prices().map(|prices| prices.list_cost(&usage))
+    );
+    Ok(())
+}
+
+#[test]
+#[serial]
+fn a_call_has_a_cost_for_its_log_line_without_an_otlp_endpoint() {
+    METRICS.store(None);
+    PRICES.store(list_prices().map(Arc::new));
+    let cost = |is_error| {
+        record_llm_request(
+            &call_of("m", 1_000, 900),
+            "m",
+            1.0,
+            is_error,
+            Transport::Tls,
+            MatchedBy::Host,
+            #[cfg(feature = "k8s")]
+            None,
+        )
+        .map(|cost| cost.to_string())
+    };
+    assert_eq!(cost(false).as_deref(), Some("$0.0110"));
+    assert_eq!(cost(true), None);
+    PRICES.store(None);
+    assert_eq!(cost(false), None);
+}
+
+#[test]
+#[serial]
+fn the_logged_cost_of_an_interrupted_call_is_the_recorded_one_with_or_without_metrics() -> Result<()>
+{
+    let (provider, reader) = manual_provider();
+    let metrics = HoneyBeeMetrics::new(&provider.meter("test"), list_prices());
+    let usage = UsageInfo {
+        cache_read_tokens: Some(500),
+        iterations: vec![call_of("m", 700, 30)],
+        ..call_of("m", 1_000, 1)
+    };
+    let logged = metrics
+        .record_interrupted(&usage, "m", Transport::Tls, |_, _, _| vec![])
+        .context("no cost for the log")?;
+    let recorded: f64 = collect(&reader)?
+        .sum_f64("honeybeepf_llm_cost_usd_total")
+        .context("cost")?
+        .data_points
+        .iter()
+        .map(|p| p.value)
+        .sum();
+    assert!((logged.usd - recorded).abs() < 1e-12);
+    // 500 x $2 + 500 x $0.20 + 1 x $10, then 700 x $2 + 30 x $10 (per 1M).
+    assert_eq!(logged.to_string(), "$0.0028");
+
+    METRICS.store(None);
+    PRICES.store(list_prices().map(Arc::new));
+    let without_metrics = record_llm_interrupted(
+        &usage,
+        "m",
+        Transport::Tls,
+        MatchedBy::Host,
+        #[cfg(feature = "k8s")]
+        None,
+    );
+    PRICES.store(None);
+    assert_eq!(without_metrics, Some(logged));
+    Ok(())
+}
+
 #[test]
 fn an_interrupted_call_adds_tokens_and_cost_but_no_request_or_latency() -> Result<()> {
     let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));

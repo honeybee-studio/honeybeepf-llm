@@ -26,7 +26,7 @@ kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f 
 The command follows the agent on every node, up to 50 nodes (raise `--max-log-requests` for more). The [Quickstart](quickstart.md#2-watch-the-calls) says what each kind of line means.
 
 ```
-[pod/honeybeepf-llm-w2vch/honeybeepf-llm] 2026-10-26T08:43:35.510264Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+[pod/honeybeepf-llm-9xpjt/honeybeepf-llm] 2026-12-31T09:09:35.286973Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
 
 The bundled Prometheus is the `honeybeepf-llm-prometheus-server` service (port 80) in the `honeybeepf` namespace; the [metrics reference](metrics.md) has example queries, and [Grafana dashboards](grafana/README.md) shows how to load the cost dashboard.

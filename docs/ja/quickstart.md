@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 7dd13f5df1e5 -->
+<!-- translated from docs/en/quickstart.md, git blob a0e565dee7f5 -->
 
 # クイックスタート { #quickstart }
 
@@ -31,11 +31,13 @@ kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
-LLM 呼び出し 1 件につき 1 行が出力され、モデル、トークン数、呼び出し元の Pod が含まれます。
+LLM 呼び出し 1 件につき 1 行が出力され、モデル、トークン数、呼び出し元の Pod、定価でのコストが含まれます。
 
 ```
-LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
+
+`List cost` はプロバイダーの定価 ([独自の価格](guides/prices.md)を設定した場合はその価格) で計算した推定値で、[請求書の金額ではありません](cost.md#comparing-with-your-bill)。`no price known` は、エージェントがその呼び出しの価格を持っていないという意味で、無料だったという意味ではありません。
 
 このコマンドは、最大 50 ノードまで、すべてのノードのエージェントを追います。それより大きいクラスターでは `kubectl` がその旨のエラーを出して停止するので、`--max-log-requests` を増やしてください。
 

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 54f78614f101 -->
+<!-- translated from docs/en/install.md, git blob 0c0dcb8dc1bc -->
 
 # Installation { #install }
 
@@ -31,7 +31,7 @@ kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f 
 Der Befehl verfolgt den Agenten auf jedem Node, bei bis zu 50 Nodes (erhöhen Sie `--max-log-requests` für mehr). Der [Schnellstart](quickstart.md#2-watch-the-calls) erklärt, was jede Art von Zeile bedeutet.
 
 ```
-[pod/honeybeepf-llm-w2vch/honeybeepf-llm] 2026-10-26T08:43:35.510264Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+[pod/honeybeepf-llm-9xpjt/honeybeepf-llm] 2026-12-31T09:09:35.286973Z  INFO honeybeepf_llm::probes::builtin::llm::processor::background: LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
 
 Das mitgelieferte Prometheus ist der Service `honeybeepf-llm-prometheus-server` (Port 80) im Namespace `honeybeepf`; die [Metrik-Referenz](metrics.md) enthält Beispielabfragen, und [Grafana-Dashboards](grafana/README.md) zeigt, wie das Kosten-Dashboard geladen wird.

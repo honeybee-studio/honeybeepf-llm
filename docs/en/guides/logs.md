@@ -9,11 +9,20 @@ The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rus
 
 ## What `info` logs
 
-- One `LLM SUCCESS` line per recorded call: process, model, tokens and pod.
+- One `LLM SUCCESS` line per recorded call: process, model, tokens, pod and list cost.
 - `LLM UNPARSED` for a call the agent saw but could not record, with the reason.
-- `LLM INTERRUPTED`, after `LLM UNPARSED`, with the tokens a streamed answer had reported when it was cut.
+- `LLM INTERRUPTED`, after `LLM UNPARSED`, with the tokens a streamed answer had reported when it was cut and their list cost.
 - Kernel event counters and open streams, once a minute when they changed.
 - Audit events, below.
+
+`List cost` is an estimate from the [price table](../cost.md), with [your own prices](prices.md) where you set them, and the same amount the call adds to `honeybeepf_llm_cost_usd_total`. It covers every attempt billed for the call, such as a declined fallback attempt, an advisor call or a compaction, while `Tokens` counts the served answer only. On an `LLM INTERRUPTED` line it covers what was reported before the cut, which [may not be the billed amount](../cost.md#attempt-served-or-declined).
+
+| `List cost` | Meaning |
+|---|---|
+| `$0.0110` | USD, rounded to four decimals |
+| `<$0.0001` | above zero, but too small for four decimals |
+| `no price known (unknown_model)` | the price table cannot price the call, with the [reason](../cost.md#unpriced-tokens) the metrics give; it does not mean $0 |
+| `$0.0110 + no price known (unknown_model)` | one attempt of the call has a price and another has none |
 
 Per-connection lines (`[LLM] Detected …`) and HTTP/2 streams whose request was never seen are at `debug`.
 
@@ -28,7 +37,7 @@ Audit events say what the agent did on the node. They have target `audit`, a fix
 | `attach_failed` | a library or executable with TLS code could not be probed (warn) | `path`, `error` |
 | `plaintext_capture` | plaintext capture turned on, or configured but off (warn) | `enabled`, `cgroup`, `endpoints` or `reason` |
 | `providers_loaded` | the provider set the probe runs with | `providers`, `entries`, `config_hash` |
-| `prices_loaded`, `prices_reloaded` | the price table used for cost, when metrics export starts and when your price file changes | `version` (or `from`, `to`), `replaced`, `added` |
+| `prices_loaded`, `prices_reloaded` | the price table used for cost, when the agent starts and when your price file or the synced table changes | `version` (or `from`, `to`), `replaced`, `added` |
 
 A JSON audit event:
 

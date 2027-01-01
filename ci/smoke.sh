@@ -199,13 +199,14 @@ fi
 grep -qE 'event="attach" kind="libssl"' /tmp/boot.log
 grep -qE 'Active probe registered: llm' /tmp/boot.log
 
-# Tokens, not only detection: each call above must be recorded with the mock's exact counts.
+# Tokens, not only detection: each call above must be recorded with the mock's exact counts, and with its cost
+# although no OTLP endpoint is set (the mock's Anthropic model has no price).
 plain=$(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/boot.log)
-openai=$(grep -c 'LLM SUCCESS .*Model: gpt-4o .*Tokens: 15 (Prompt: 11, Compl: 4)' <<<"$plain" || true)
-anthropic=$(grep -c 'LLM SUCCESS .*Model: claude-test .*Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0)' <<<"$plain" || true)
+openai=$(grep -c 'LLM SUCCESS .*Model: gpt-4o .*Tokens: 15 (Prompt: 11, Compl: 4).* List cost: [<$]' <<<"$plain" || true)
+anthropic=$(grep -c 'LLM SUCCESS .*Model: claude-test .*Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0).* List cost: no price known (unknown_model)' <<<"$plain" || true)
 echo "token check: openai $openai/4 (json, sse, gzip, deleted libssl), anthropic $anthropic/1"
 if [ "$openai" -ne 4 ] || [ "$anthropic" -ne 1 ]; then
-  echo "::error::token counts not recorded as expected on $(uname -r)"
+  echo "::error::token counts or list cost not recorded as expected on $(uname -r)"
   exit 1
 fi
 

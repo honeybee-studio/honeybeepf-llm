@@ -63,10 +63,10 @@ One agent per node. Your apps, SDKs and API keys stay as they are.
 </div>
 
 <div class="hb-step" markdown>
-<div class="hb-step__art hb-step__art--log"><span>pod</span>    team-b/support-bot
-<span>host</span>   api.anthropic.com
-<span>model</span>  claude-sonnet-4-6
-<span>tokens</span> 1,840  <b>$0.011</b></div>
+<div class="hb-step__art hb-step__art--log"><span>Model:</span>     claude-sonnet-4-5
+<span>Tokens:</span>    1900
+<span>Pod:</span>       team-b/support-bot
+<span>List cost:</span> <b>$0.0105</b></div>
 <div class="hb-step__n">2</div>
 <h3>It reads every LLM call</h3>
 

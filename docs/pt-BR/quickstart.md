@@ -1,4 +1,4 @@
-<!-- translated from docs/en/quickstart.md, git blob 7dd13f5df1e5 -->
+<!-- translated from docs/en/quickstart.md, git blob a0e565dee7f5 -->
 
 # Início rápido { #quickstart }
 
@@ -31,11 +31,13 @@ kubectl rollout status ds/honeybeepf-llm -n honeybeepf
 kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f --tail=-1 --max-log-requests=50 | grep -E 'LLM [A-Z]|attach_failed'
 ```
 
-Cada chamada ao LLM gera uma linha, com o modelo, as contagens de tokens e o Pod que a fez:
+Cada chamada ao LLM gera uma linha, com o modelo, as contagens de tokens, o Pod que a fez e o seu custo de tabela:
 
 ```
-LLM SUCCESS | PID: 1686847 | Model: claude-test | Transport: tls | Latency: 0.00s | Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0) | Pod: team-b/support-bot-589db898dd-rv9ts
+LLM SUCCESS | PID: 23326 | Model: claude-sonnet-4-5 | Transport: tls | Latency: 0.01s | Tokens: 1900 (Prompt: 1500, Compl: 400, Cache read: 0, Cache write: 0) | Pod: team-b/support-bot-5cc7dbd5d8-gl8nx | List cost: $0.0105
 ```
+
+`List cost` é uma estimativa pelos preços de tabela dos provedores, ou pelos [seus próprios preços](guides/prices.md) onde você os definiu, [não o valor da sua fatura](cost.md#comparing-with-your-bill). `no price known` significa que o agente não tem um preço para a chamada, não que ela foi gratuita.
 
 O comando acompanha o agente em todos os nós, até 50. Em um cluster maior, o `kubectl` para com um erro que informa isso; aumente `--max-log-requests`.
 

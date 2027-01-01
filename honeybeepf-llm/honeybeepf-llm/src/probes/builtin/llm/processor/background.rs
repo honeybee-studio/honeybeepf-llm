@@ -2,7 +2,7 @@
 
 use crate::probes::builtin::llm::background::PendingCall;
 use crate::probes::builtin::llm::http::BackgroundState;
-use crate::telemetry::MatchedBy;
+use crate::telemetry::{ListCost, MatchedBy};
 
 use super::*;
 
@@ -201,7 +201,7 @@ pub(super) fn count_cut(
     // Its usage shows an LLM call, also when only its path matched.
     StreamProcessor::count_llm_call(reason, ctx);
     let model = usage.model.as_deref().unwrap_or("unknown");
-    crate::telemetry::record_llm_interrupted(
+    let list_cost = crate::telemetry::record_llm_interrupted(
         usage,
         model,
         transport,
@@ -215,15 +215,22 @@ pub(super) fn count_cut(
     #[cfg(not(feature = "k8s"))]
     let pod_str = "";
     info!(
-        "LLM INTERRUPTED | PID: {} | Model: {} | Transport: {} | Tokens reported before the end: Prompt: {}, Compl: {}{}",
+        "LLM INTERRUPTED | PID: {} | Model: {} | Transport: {} | Tokens reported before the end: Prompt: {}, Compl: {}{}{}",
         ctx.pid,
         model,
         transport.as_str(),
         usage.prompt_tokens,
         usage.completion_tokens,
-        pod_str
+        pod_str,
+        fmt_cost(list_cost)
     );
     Outcome::Interrupted(reason)
+}
+
+fn fmt_cost(list_cost: Option<ListCost>) -> String {
+    list_cost
+        .map(|cost| format!(" | List cost: {cost}"))
+        .unwrap_or_default()
 }
 
 /// Export one finished call's usage and log it.
@@ -240,7 +247,7 @@ pub(super) fn record_usage(
     let model_str = usage.model.as_deref().unwrap_or("unknown");
     let is_error = usage.is_empty();
 
-    crate::telemetry::record_llm_request(
+    let list_cost = crate::telemetry::record_llm_request(
         usage,
         model_str,
         latency_secs,
@@ -286,7 +293,7 @@ pub(super) fn record_usage(
             ),
         };
         info!(
-            "LLM SUCCESS | PID: {} | Model: {} | Transport: {} | Latency: {:.2}s | Tokens: {} (Prompt: {}, Compl: {}{}{}){}{}",
+            "LLM SUCCESS | PID: {} | Model: {} | Transport: {} | Latency: {:.2}s | Tokens: {} (Prompt: {}, Compl: {}{}{}){}{}{}",
             ctx.pid,
             model_str,
             transport.as_str(),
@@ -297,7 +304,8 @@ pub(super) fn record_usage(
             thoughts_str,
             cache_str,
             shape_str,
-            pod_str
+            pod_str,
+            fmt_cost(list_cost)
         );
     }
 }
