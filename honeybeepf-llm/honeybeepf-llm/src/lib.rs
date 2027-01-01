@@ -135,6 +135,10 @@ impl HoneyBeeEngine {
             if let Some(on) = experimental_on(detect_by_shape, aead.is_some()) {
                 info!("{on}");
             }
+            #[cfg(feature = "k8s")]
+            if let Some(namespaces) = settings.builtin_probes.llm_namespaces.clone() {
+                probes::builtin::llm::unlisted::set_namespaces(namespaces);
+            }
             dynamic_probes.push(Box::new(LlmProbe::new(
                 executables,
                 detect_by_shape,

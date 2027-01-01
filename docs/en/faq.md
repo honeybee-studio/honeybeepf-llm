@@ -10,11 +10,11 @@ No. The agent reads copies of the TLS buffers on the node; requests go to the pr
 
 ## Does it read my prompts and API keys?
 
-The probes copy the decrypted bytes of each call into the agent's memory on the node, as any TLS-reading tool must. The agent parses them for the usage fields and drops them: prompts, responses, headers and API keys are never exported or logged. The [security review](security-review.md#3-data-handling) says what is exported and logged, field by field.
+The probes copy the decrypted bytes of each call into the agent's memory on the node, as any TLS-reading tool must. The agent parses them for the usage fields and drops them: prompts, responses, API keys and headers other than the host name are never exported or logged. The [security review](security-review.md#3-data-handling) says what is exported and logged, field by field.
 
 ## Is an agent that reads plaintext on every node a risk?
 
-It is a trust decision, as with any node-level monitoring or security agent: with its privileges it could read the memory of any process on its node. What it does with that is narrow: it exports metrics only, logs no body, header or key, and opens no listening port. Its images and charts (from 0.3.1) and release binaries (from 0.4.0) are signed with keyless cosign, and the images carry an SBOM and build provenance, so you can check what you run ([Verify](verify.md)). The [security review](security-review.md) lists every hook, privilege and known gap.
+It is a trust decision, as with any node-level monitoring or security agent: with its privileges it could read the memory of any process on its node. What it does with that is narrow: it exports metrics only, logs no body, no key and no header but the host name, and opens no listening port. Its images and charts (from 0.3.1) and release binaries (from 0.4.0) are signed with keyless cosign, and the images carry an SBOM and build provenance, so you can check what you run ([Verify](verify.md)). The [security review](security-review.md) lists every hook, privilege and known gap.
 
 ## How accurate are the numbers?
 

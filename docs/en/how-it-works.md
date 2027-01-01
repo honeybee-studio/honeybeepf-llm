@@ -40,6 +40,6 @@ The model name in the response is looked up in a dated built-in price table, wit
 
 ## 6. Export
 
-The agent exports tokens, requests, latency and cost as OpenTelemetry metrics over OTLP, labelled by namespace, pod, workload and model, and logs one line per call with its model, pod, latency and token counts (the request path at `debug`). The captured bytes stay in the agent's memory and are dropped once parsed: prompts, responses, headers and API keys are never exported or logged.
+The agent exports tokens, requests, latency and cost as OpenTelemetry metrics over OTLP, labelled by namespace, pod, workload and model, and logs one line per call with its model, pod, latency and token counts (the request path at `debug`). The captured bytes stay in the agent's memory and are dropped once parsed: prompts, responses, API keys and headers other than the host name are never exported or logged.
 
 The [security review](security-review.md) lists every eBPF program, the privileges the agent needs and what it can and cannot see.

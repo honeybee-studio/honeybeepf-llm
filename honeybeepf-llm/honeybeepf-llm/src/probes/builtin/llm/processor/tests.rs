@@ -1762,6 +1762,20 @@ fn test_credentials_stay_out_of_logs() {
         assert!(logs.contains("[LLM] Detected"), "{logs}");
         assert!(!logs.contains("HBTEST"), "{logs}");
     }
+    // A host no provider lists: one line for two calls, the head in two writes, and no part of the request.
+    for _ in 0..2 {
+        let mut p = StreamProcessor::new();
+        for part in [
+            "POST /HBTEST/v1/chat/completions?key=HBTEST HTTP/1.1\r\nHost: unlisted-in-logs.example\r\n",
+            "Authorization: Bearer HBTEST\r\n\r\n{\"model\":\"HBTEST\"}",
+        ] {
+            send(&mut p, LlmDirection::Write, part.as_bytes(), None);
+        }
+    }
+    let logs = LOGS.with(std::cell::RefCell::take);
+    let line = "LLM UNLISTED HOST | Host: unlisted-in-logs.example | ";
+    assert_eq!(logs.matches(line).count(), 1, "{logs}");
+    assert!(!logs.contains("HBTEST"), "{logs}");
 }
 
 const BG_CREATE: &[u8] = b"POST /v1/responses HTTP/1.1\r\nHost: api.openai.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"o3-pro\",\"background\":true,\"input\":\"hi\"}";

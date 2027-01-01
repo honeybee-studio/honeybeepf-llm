@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
+<!-- translated from docs/en/how-it-works.md, git blob bb148bcd91bf -->
 
 # 工作原理 { #how-it-works }
 
@@ -45,6 +45,6 @@ agent 用响应中的模型名称查询带日期的内置价格表，再在其�
 
 ## 6. 导出 { #6-export }
 
-agent 通过 OTLP 以 OpenTelemetry 指标导出 token、请求、延迟和成本，按命名空间、Pod、工作负载和模型打标签；并为每次调用记录一行日志，包含模型、Pod、延迟和 token 数（在 `debug` 级别还包含请求路径）。捕获的字节只保存在 agent 的内存中，解析后即被丢弃：提示词、响应、请求头和 API 密钥绝不会被导出，也不会写入日志。
+agent 通过 OTLP 以 OpenTelemetry 指标导出 token、请求、延迟和成本，按命名空间、Pod、工作负载和模型打标签；并为每次调用记录一行日志，包含模型、Pod、延迟和 token 数（在 `debug` 级别还包含请求路径）。捕获的字节只保存在 agent 的内存中，解析后即被丢弃：提示词、响应、API 密钥以及除主机名以外的请求头绝不会被导出，也不会写入日志。
 
 [安全评审](security-review.md)列出了每个 eBPF 程序、agent 所需的权限，以及它能看到和看不到的内容。

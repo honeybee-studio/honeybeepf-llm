@@ -7,7 +7,7 @@ use honeybeepf_llm_core::types::UsageInfo;
 use super::body::{BackgroundState, is_response_id, parse_response_json};
 use super::encoding;
 use super::eventstream::{EventStreamCursor, parse_event_stream_body};
-use super::registry::{PROVIDER_REGISTRY, detect_by_shape, is_llm_path};
+use super::registry::{PROVIDER_REGISTRY, detect_by_shape, is_llm_path, unlisted_llm_path};
 use super::sse::{SseCursor, parse_sse_body};
 use super::sse_stream::SseStream;
 use super::{CutUsage, Detected, ProtocolParser};
@@ -227,20 +227,31 @@ impl Http11Parser {
 
     /// Whether the buffer starts with a complete request head whose Host no provider serves.
     pub fn has_foreign_host(buffer: &[u8]) -> bool {
+        Self::request_target(buffer).is_some_and(|(host, path)| {
+            // Shape detection: keep an unknown-host connection whose request path is an LLM pattern.
+            !(detect_by_shape() && is_llm_path(path)) && !PROVIDER_REGISTRY.may_serve_host(host)
+        })
+    }
+
+    /// The Host and matched path pattern of a whole request head that looks like an LLM call no provider lists.
+    pub(crate) fn unlisted_call(buffer: &[u8]) -> Option<(&str, &'static str)> {
+        let post = buffer.starts_with(b"POST ");
+        let (host, path) = post.then(|| Self::request_target(buffer))??;
+        Some((host, unlisted_llm_path(host, path)?))
+    }
+
+    /// The Host and path of a complete request head at the start of the buffer.
+    fn request_target(buffer: &[u8]) -> Option<(&str, &str)> {
         let mut headers = [httparse::EMPTY_HEADER; 64];
         let mut req = httparse::Request::new(&mut headers);
         if !matches!(req.parse(buffer), Ok(httparse::Status::Complete(_))) {
-            return false;
+            return None;
         }
-        // Shape detection: keep an unknown-host connection whose request path is an LLM pattern.
-        if detect_by_shape() && req.path.is_some_and(is_llm_path) {
-            return false;
-        }
-        req.headers
+        let host = req
+            .headers
             .iter()
-            .find(|h| h.name.eq_ignore_ascii_case("Host"))
-            .and_then(|h| std::str::from_utf8(h.value).ok())
-            .is_some_and(|host| !PROVIDER_REGISTRY.may_serve_host(host))
+            .find(|h| h.name.eq_ignore_ascii_case("Host"))?;
+        Some((std::str::from_utf8(host.value).ok()?, req.path?))
     }
 
     /// Whether the buffer holds a whole HTTP/1.1 response by its framing, after any 1xx interim responses.

@@ -90,7 +90,10 @@ fn shape_detection_matches_an_unlisted_host_by_path() {
     let chat = post(b"/openai/v1/chat/completions");
 
     set_detect_by_shape(false);
-    assert!(m(&chat).is_none());
+    assert!(matches!(
+        m(&chat),
+        Some(Matched::Unlisted(host, "/chat/completions")) if &*host == "llm.internal:8443"
+    ));
 
     set_detect_by_shape(true);
     assert!(matches!(
@@ -101,6 +104,37 @@ fn shape_detection_matches_an_unlisted_host_by_path() {
     assert!(m(&post(b"/api/data")).is_none());
 
     set_detect_by_shape(false);
+}
+
+#[test]
+fn a_call_to_an_unlisted_host_is_reported_and_not_tracked() {
+    let post = |stream, host: &[u8], path: &[u8]| {
+        let block = [
+            lit(b":method", b"POST"),
+            lit(b":authority", host),
+            lit(b":path", path),
+        ];
+        frame(1, 0x4 | 0x1, stream, &block.concat())
+    };
+    let mut conn = H2Conn::new();
+    let mut seen = Vec::new();
+    let mut on = |e| {
+        seen.push(match e {
+            H2Event::Unlisted(host, pattern) => format!("{host} {pattern}"),
+            H2Event::Detected { path } => path,
+            _ => "other".into(),
+        });
+    };
+    let writes = [
+        PREFACE.as_slice(),
+        &post(1, b"gw.example", b"/v1/messages?key=k"),
+        &post(3, b"gw.example", b"/api/data"),
+        &post(5, b"api.openai.com", b"/v1/chat/completions"),
+    ]
+    .concat();
+    conn.feed(LlmDirection::Write, &writes, H2Gap::None, &mut on);
+    assert_eq!(conn.open_streams(), 1);
+    assert_eq!(seen, ["gw.example /v1/messages", "/v1/chat/completions"]);
 }
 
 /// Gemini's OpenAI-compatible chat is counted under `usage_unsupported`, also with shape detection on.
@@ -283,6 +317,7 @@ fn counts(c2s: &[u8], s2c: &[u8], step: usize) -> (usize, usize) {
             | H2Event::Unparsed { .. }
             | H2Event::Session { .. }
             | H2Event::SessionCreated(_)
+            | H2Event::Unlisted(..)
             | H2Event::Resynced => {}
         };
         for chunk in c2s.chunks(step) {
@@ -333,6 +368,7 @@ fn drive(reads: &[(LlmDirection, Vec<u8>)]) -> (usize, usize, usize) {
             | H2Event::Poll { .. }
             | H2Event::Session { .. }
             | H2Event::SessionCreated(_)
+            | H2Event::Unlisted(..)
             | H2Event::Resynced => {}
         };
         conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, &mut on);

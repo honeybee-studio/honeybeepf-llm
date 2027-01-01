@@ -11,7 +11,7 @@ use honeybeepf_llm_core::types::{LlmDirection, UsageInfo};
 
 use super::super::agent_session::{Created, SessionEvent, stream_session};
 use super::super::body::{BackgroundState, is_response_id};
-use super::super::registry::{PROVIDER_REGISTRY, detect_by_shape};
+use super::super::registry::{PROVIDER_REGISTRY, detect_by_shape, unlisted_llm_path};
 use super::super::{CutUsage, is_error_status};
 use super::stream::H2Stream;
 use crate::probes::builtin::llm::processor::{H2Gap, UnparsedReason};
@@ -76,6 +76,8 @@ pub(crate) enum H2Event {
     },
     /// A Managed Agents session create answered: the session's totals start from what it names.
     SessionCreated(Box<Created>),
+    /// A call to this host looks like an LLM call by this path pattern, but no provider lists the host.
+    Unlisted(Box<str>, &'static str),
     /// A direction re-anchored its frame reader after a capture gap.
     Resynced,
 }
@@ -358,6 +360,7 @@ fn on_frame(
                         let s = H2Stream::open_for(Instant::now(), record_only, matched, &path);
                         (path, s)
                     }
+                    Matched::Unlisted(host, llm) => return on(H2Event::Unlisted(host, llm)),
                     Matched::Poll { path, id } => (path, H2Stream::open_poll(Instant::now(), id)),
                     Matched::Session { path, id } => {
                         (path, H2Stream::open_session(Instant::now(), id))
@@ -609,6 +612,8 @@ enum Matched {
     Poll { path: String, id: Box<str> },
     /// A `GET /v1/sessions/{id}/events/stream` of a Managed Agents session.
     Session { path: String, id: Box<str> },
+    /// A POST to an LLM path on a host no provider lists: reported, not tracked.
+    Unlisted(Box<str>, &'static str),
 }
 
 /// Decode a request header block (keeping the HPACK table in sync) and classify it: a provider POST, a GET
@@ -654,6 +659,10 @@ fn match_request(decoder: &mut Decoder, block: &[u8]) -> Option<Matched> {
                     path: base.to_string(),
                     record_only: super::super::record_only(p),
                     matched,
+                })
+                .or_else(|| {
+                    let pattern = unlisted_llm_path(authority, path)?;
+                    Some(Matched::Unlisted(authority.into(), pattern))
                 })
         }
         Some(b"GET") => {

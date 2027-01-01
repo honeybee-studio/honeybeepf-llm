@@ -202,6 +202,26 @@ fn shape_detection_gates_unknown_host_by_path_then_usage() {
 }
 
 #[test]
+fn an_unlisted_call_is_a_whole_post_head_to_an_llm_path() {
+    let head = b"POST /v1/chat/completions?key=k HTTP/1.1\r\nhost: gw.example:8443\r\nAuthorization: Bearer k\r\n\r\n{}";
+    assert_eq!(
+        Http11Parser::unlisted_call(head),
+        Some(("gw.example:8443", "/chat/completions"))
+    );
+    for other in [
+        &b"GET /v1/chat/completions HTTP/1.1\r\nHost: gw.example\r\n\r\n"[..],
+        b"POST /api/data HTTP/1.1\r\nHost: gw.example\r\n\r\n",
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: api.openai.com\r\n\r\n",
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: gw.exam",
+        b"POST /v1/chat/completions HTTP/1.1\r\n\r\n",
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: \xff\xfe\r\n\r\n",
+        b"{\"path\":\"POST /v1/chat/completions\"}",
+    ] {
+        assert_eq!(Http11Parser::unlisted_call(other), None, "{other:?}");
+    }
+}
+
+#[test]
 fn request_head_needs_a_complete_http11_head() {
     assert!(Http11Parser::is_request_head(
         b"POST /v1/embeddings HTTP/1.1\r\nHost: api.openai.com\r\n\r\n{}"

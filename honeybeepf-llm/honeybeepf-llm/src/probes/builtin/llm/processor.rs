@@ -5,8 +5,8 @@ use honeybeepf_llm_common::{capture_limit, plain_capture_limit};
 use honeybeepf_llm_core::types::{LlmDirection, UsageInfo};
 use log::{debug, info, warn};
 
-use crate::probes::builtin::llm::background::BackgroundCalls;
 use crate::probes::builtin::llm::http::{self, ProtocolParser};
+use crate::probes::builtin::llm::{background::BackgroundCalls, unlisted};
 use crate::telemetry::Transport;
 
 mod agent_route;
@@ -214,7 +214,7 @@ pub struct StreamProcessor {
     matched: MatchedBy,
     /// Capture transport of this connection; a metric label on the calls it records.
     transport: Transport,
-    /// The kernel should drop this connection's later calls: a WebSocket left unread, or not HTTP at all.
+    /// The kernel should drop this connection's later calls: a WebSocket left unread, an unlisted host, not HTTP.
     skip: bool,
     /// Client windows of `DETECTION_BUFFER_THRESHOLD` bytes given up on that were neither HTTP/1.x nor HTTP/2.
     not_http_windows: u8,
@@ -912,6 +912,10 @@ impl StreamProcessor {
                     format!("poll of background call {id}"),
                     Box::new(http::Http11Parser),
                 )
+            } else if let Some((host, llm)) = http::Http11Parser::unlisted_call(&self.write_buf) {
+                unlisted::report(host, llm, ctx);
+                self.skip = true;
+                return ProcessorState::Finished;
             } else if self.write_buf.len() > DETECTION_BUFFER_THRESHOLD {
                 // Buffer too large and still not detected -> likely not LLM
                 if http::Http11Parser::is_not_request(&self.write_buf) {
