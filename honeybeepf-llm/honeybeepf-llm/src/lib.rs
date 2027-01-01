@@ -285,7 +285,9 @@ impl HoneyBeeEngine {
                 },
                 _ = poll.tick() => {
                     for probe in &self.dynamic_probes {
-                        probe.poll(&mut self.bpf);
+                        if probe.poll(&mut self.bpf) {
+                            rescan.request();
+                        }
                     }
                 },
                 () = lib_notify.notified(), if self.nested_pidns => {
@@ -750,7 +752,7 @@ mod tests {
     }
 
     /// A 64-bit little-endian BPF ELF header with no sections, which aya loads without the kernel.
-    fn empty_bpf_object() -> Vec<u8> {
+    pub(crate) fn empty_bpf_object() -> Vec<u8> {
         let mut elf = vec![0x7f, b'E', b'L', b'F', 2, 1, 1];
         elf.resize(16, 0);
         // e_type ET_REL, e_machine EM_BPF, e_version 1; entry, offsets and flags stay 0.

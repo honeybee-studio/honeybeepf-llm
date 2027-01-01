@@ -119,11 +119,12 @@ The agent loads eBPF programs and reads other processes' TLS libraries, so it ru
 | `CAP_PERFMON` | attach uprobes and tracepoints and read user memory |
 | `CAP_SYS_ADMIN` | open uprobe perf events (some kernels, such as Ubuntu's 7.0, deny it with `CAP_PERFMON` alone) |
 | `CAP_SYS_PTRACE` | read other processes' `/proc` to find their `libssl` |
+| `CAP_DAC_READ_SEARCH` | open a deleted `libssl` that a process of another user still uses |
 | `CAP_NET_ADMIN` | create the plaintext socket map at start, on kernels before 6.9 |
 | `CAP_SYS_RESOURCE` | raise the memlock limit for the BPF maps, on kernels before 5.11 |
 
 ```bash
-sudo setcap 'cap_bpf,cap_perfmon,cap_sys_admin,cap_sys_ptrace,cap_net_admin,cap_sys_resource+ep' \
+sudo setcap 'cap_bpf,cap_perfmon,cap_sys_admin,cap_sys_ptrace,cap_dac_read_search,cap_net_admin,cap_sys_resource+ep' \
   /usr/local/bin/honeybeepf-llm
 ```
 

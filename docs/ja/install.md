@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 692d20c19954 -->
+<!-- translated from docs/en/install.md, git blob 54f78614f101 -->
 
 # インストール { #install }
 
@@ -126,7 +126,7 @@ ServiceMonitor は Collector の `prometheus` ポート 8889 を収集します�
 
 ## 権限とリソース { #permissions-and-resources }
 
-エージェントには `hostPID` と、`BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE`、`NET_ADMIN`、`SYS_RESOURCE` の各ケーパビリティが必要です。リソース要求はノードごとに 50m CPU / 128Mi (制限は 1 CPU / 1Gi) です。[`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml) を参照してください。
+エージェントには `hostPID` と、`BPF`、`PERFMON`、`SYS_ADMIN`、`SYS_PTRACE`、`DAC_READ_SEARCH`、`NET_ADMIN`、`SYS_RESOURCE` の各ケーパビリティが必要です。リソース要求はノードごとに 50m CPU / 128Mi (制限は 1 CPU / 1Gi) です。[`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml) を参照してください。
 
 このうち 2 つのケーパビリティは、古いカーネルでのみ必要です。チャートは 1 回のインストールでどのノードでも動くようにこれらを付与していますが、すべてのノードのカーネルが新しければ削除できます。
 
@@ -135,15 +135,15 @@ ServiceMonitor は Collector の `prometheus` ポート 8889 を収集します�
 | `NET_ADMIN` | 6.9 より前のカーネル | エージェントは平文キャプチャーが無効でも起動時にソケットマップを作成し、これらのカーネルではそのために `NET_ADMIN` が必要です | 6.9 以降 |
 | `SYS_RESOURCE` | 5.11 より前のカーネル | これらのカーネルは BPF マップのメモリーを memlock の上限に含めて数えるため、エージェントは起動時にこの上限を引き上げます | 5.11 以降 |
 
-このリストは設定すると丸ごと置き換わるため、ほかの 4 つは必ず含めてください。たとえば、すべてのノードで 6.9 以降が動いている場合は次のようにします。
+このリストは設定すると丸ごと置き換わるため、ほかの 5 つは必ず含めてください。たとえば、すべてのノードで 6.9 以降が動いている場合は次のようにします。
 
 ```yaml
 securityContext:
   capabilities:
-    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE]
+    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE, DAC_READ_SEARCH]
 ```
 
-ノードのカーネルが必要とするケーパビリティが欠けていると、エージェントは起動時のマップ作成中に `Operation not permitted` で終了します。
+ノードのカーネルが必要とするケーパビリティが欠けていると、エージェントは起動時のマップ作成中に `Operation not permitted` で終了します。`DAC_READ_SEARCH` がない場合は起動しますが、root 以外のユーザーで動き、TLS ライブラリのファイルが削除されているプログラムは記録されません。読み込んだあとにライブラリを削除する netty-tcnative を使う Java や、パッケージの更新でライブラリが置き換えられたあとも動き続けているプログラムが該当します。
 
 ## アンインストール { #uninstall }
 

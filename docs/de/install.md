@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 692d20c19954 -->
+<!-- translated from docs/en/install.md, git blob 54f78614f101 -->
 
 # Installation { #install }
 
@@ -126,7 +126,7 @@ Der ServiceMonitor fragt den `prometheus`-Port des Collectors ab, 8889. Um statt
 
 ## Berechtigungen und Ressourcen { #permissions-and-resources }
 
-Der Agent benötigt `hostPID` sowie die Capabilities `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN` und `SYS_RESOURCE` und fordert pro Node 50m CPU / 128Mi an (Limits 1 CPU / 1Gi); siehe [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml).
+Der Agent benötigt `hostPID` sowie die Capabilities `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `DAC_READ_SEARCH`, `NET_ADMIN` und `SYS_RESOURCE` und fordert pro Node 50m CPU / 128Mi an (Limits 1 CPU / 1Gi); siehe [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml).
 
 Zwei dieser Capabilities werden nur auf älteren Kerneln benötigt. Das Chart vergibt sie, damit eine einzige Installation auf jedem Node funktioniert; wenn alle Ihre Nodes mit einem neueren Kernel laufen, können Sie sie entfernen:
 
@@ -135,15 +135,15 @@ Zwei dieser Capabilities werden nur auf älteren Kerneln benötigt. Das Chart ve
 | `NET_ADMIN` | einem Kernel vor 6.9 | der Agent erstellt beim Start eine Socket-Map, auch wenn die Klartext-Erfassung aus ist, und diese Kernel verlangen dafür `NET_ADMIN` | 6.9 oder neuer |
 | `SYS_RESOURCE` | einem Kernel vor 5.11 | diese Kernel rechnen den Speicher von BPF-Maps auf das memlock-Limit an, das der Agent beim Start anhebt | 5.11 oder neuer |
 
-Wer die Liste setzt, ersetzt sie vollständig. Behalten Sie daher die anderen vier bei, zum Beispiel auf Nodes, die alle mit 6.9 oder neuer laufen:
+Wer die Liste setzt, ersetzt sie vollständig. Behalten Sie daher die anderen fünf bei, zum Beispiel auf Nodes, die alle mit 6.9 oder neuer laufen:
 
 ```yaml
 securityContext:
   capabilities:
-    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE]
+    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE, DAC_READ_SEARCH]
 ```
 
-Fehlt eine Capability, die der Kernel des Nodes benötigt, bricht der Agent beim Start mit `Operation not permitted` ab, sobald er eine Map anlegt.
+Fehlt eine Capability, die der Kernel des Nodes benötigt, bricht der Agent beim Start mit `Operation not permitted` ab, sobald er eine Map anlegt. Ohne `DAC_READ_SEARCH` startet er, erfasst aber kein Programm, das als Nicht-root-Benutzer läuft und dessen TLS-Bibliotheksdatei gelöscht wurde: Java mit netty-tcnative, das die Bibliothek nach dem Laden löscht, oder ein Programm, das noch läuft, nachdem ein Paket-Upgrade seine Bibliothek ersetzt hat.
 
 ## Deinstallation { #uninstall }
 

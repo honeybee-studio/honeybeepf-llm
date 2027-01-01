@@ -1,5 +1,5 @@
-//! uprobes on Go's `crypto/tls`: `(*Conn).Write` and `Read` entries, each `RET` in `Read`, and `Close`.
-//! Arguments follow Go's register ABI, and the current goroutine is in R14 (amd64) or R28 (arm64).
+//! uprobes on Go's `crypto/tls`: `(*Conn).Write` and `Read` after their stack check, each `RET` in `Read`, and `Close`.
+//! Arguments follow Go's register ABI, which the check leaves in place, as the goroutine in R14 (amd64) or R28 (arm64).
 
 use aya_ebpf::{
     helpers::{bpf_get_current_pid_tgid, bpf_ktime_get_ns},
@@ -47,7 +47,7 @@ pub(super) fn emit(call: &SslCall, rw: u8) {
     }
 }
 
-/// `(*Conn).Write(b)`: the plaintext is in `b` at entry, so it is sent here; a failed write is rare.
+/// `(*Conn).Write(b)`: the plaintext is in `b` before the body runs, so it is sent here; a failed write is rare.
 #[uprobe]
 pub fn probe_go_tls_write(ctx: ProbeContext) -> u32 {
     count(LlmStat::Enter);
@@ -59,7 +59,7 @@ pub fn probe_go_tls_write(ctx: ProbeContext) -> u32 {
     0
 }
 
-/// `(*Conn).Read(b)` entry: saves `b` for the return probes.
+/// `(*Conn).Read(b)`, before its body runs: saves `b` for the return probes.
 #[uprobe]
 pub fn probe_go_tls_read_enter(ctx: ProbeContext) -> u32 {
     count(LlmStat::Enter);
