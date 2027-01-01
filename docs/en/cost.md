@@ -95,6 +95,9 @@ Like a provider's bill. A part that is zero is not added, so a call only has the
 | `declined` | an earlier server-side fallback attempt the provider billed but routed away from: tokens and cost only, no request count or latency |
 | `advisor` | an Anthropic advisor tool call inside the served call, under the advisor model and billed at its prices: tokens and cost only, no request count or latency |
 | `compaction` | a summary of the conversation that Claude wrote on the server (compaction), under the served call's model and billed at its prices: tokens and cost only, no request count or latency. A request for the summary alone is one `served` call with 0 tokens |
+| `interrupted` | a streamed answer cut before its final usage, such as a cancelled request: the tokens the provider had reported by then and their cost, no request count or latency; the call itself is counted as [not recorded](metrics.md#calls-seen-but-not-recorded) |
+
+An `interrupted` row holds only numbers the provider sent before the cut. Claude sends input and cache tokens first and the final output count last, so most of a cancelled answer's output is missing (the first event holds only a small starting count). Gemini sends counts with its chunks. OpenAI sends usage only at the end, so such a call has no row. Anthropic [charges](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage) for a request that was on track to succeed when its client disconnected, and Google [may charge](https://aistudio.google.com/docs/billing) for a stream cancelled after its first chunk, so these rows are part of the totals; neither page makes the recorded amount the billed one. Over HTTP/2, a call that finished can also show as `interrupted` when the end of its answer was lost in capture. `{attempt!="interrupted"}` leaves these rows out, but not the `declined`, `advisor` and `compaction` rows the same calls may have.
 
 Calls recorded as an error record no cost.
 

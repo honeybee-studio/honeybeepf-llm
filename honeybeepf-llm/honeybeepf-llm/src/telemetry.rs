@@ -140,13 +140,15 @@ impl Prices {
 }
 
 /// Which inference of a call a metric row is; a closed `attempt` label so a declined fallback
-/// attempt's, an advisor's or a compaction's billed tokens and cost are not read as a served call to that model.
+/// attempt's, an advisor's, a compaction's or an interrupted answer's tokens and cost are not read as a served call to
+/// that model.
 #[derive(Clone, Copy)]
 enum Attempt {
     Served,
     Declined,
     Advisor,
     Compaction,
+    Interrupted,
 }
 
 impl Attempt {
@@ -156,6 +158,7 @@ impl Attempt {
             Attempt::Declined => "declined",
             Attempt::Advisor => "advisor",
             Attempt::Compaction => "compaction",
+            Attempt::Interrupted => "interrupted",
         }
     }
 }
@@ -441,6 +444,29 @@ impl HoneyBeeMetrics {
             transport,
             attrs_for(model, status, Attempt::Served),
         );
+        self.record_iterations(usage, transport, attrs_for);
+    }
+
+    /// Record the tokens and cost an answer had reported when it was cut before its end. It is no request and
+    /// has no latency: the call is counted as unparsed.
+    fn record_interrupted(
+        &self,
+        usage: &UsageInfo,
+        model: &str,
+        transport: Transport,
+        attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
+    ) {
+        let attrs = attrs_for(model, "success", Attempt::Interrupted);
+        self.record_tokens(usage, transport, attrs);
+        self.record_iterations(usage, transport, attrs_for);
+    }
+
+    fn record_iterations(
+        &self,
+        usage: &UsageInfo,
+        transport: Transport,
+        attrs_for: impl Fn(&str, &str, Attempt) -> Vec<KeyValue>,
+    ) {
         for attempt in &usage.iterations {
             if attempt.prompt_tokens == 0 && attempt.completion_tokens == 0 {
                 continue;
@@ -906,6 +932,28 @@ pub fn record_llm_request(
                 )
             },
         );
+    }
+}
+
+/// Record the usage a call had reported when its answer was cut before the end, as `attempt="interrupted"`.
+pub fn record_llm_interrupted(
+    usage: &UsageInfo,
+    model: &str,
+    transport: Transport,
+    matched: MatchedBy,
+    #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
+) {
+    if let Some(m) = metrics() {
+        m.record_interrupted(usage, model, transport, |model, status, attempt| {
+            llm_attrs(
+                model,
+                status,
+                attempt,
+                matched,
+                #[cfg(feature = "k8s")]
+                pod_info,
+            )
+        });
     }
 }
 

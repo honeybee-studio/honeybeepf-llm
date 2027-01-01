@@ -188,6 +188,44 @@ pub(crate) fn give_up(call: PendingCall) -> Outcome {
     )
 }
 
+/// Count a call whose response ended without its final usage, and record what it had reported by then.
+pub(super) fn count_cut(
+    reason: UnparsedReason,
+    so_far: Option<&UsageInfo>,
+    transport: Transport,
+    ctx: &CallContext,
+) -> Outcome {
+    let Some(usage) = so_far.filter(|u| !u.is_empty()) else {
+        return StreamProcessor::count_unparsed(reason, ctx);
+    };
+    // Its usage shows an LLM call, also when only its path matched.
+    StreamProcessor::count_llm_call(reason, ctx);
+    let model = usage.model.as_deref().unwrap_or("unknown");
+    crate::telemetry::record_llm_interrupted(
+        usage,
+        model,
+        transport,
+        ctx.matched,
+        #[cfg(feature = "k8s")]
+        ctx.pod_info.as_ref(),
+    );
+
+    #[cfg(feature = "k8s")]
+    let pod_str = fmt_pod(ctx.pod_info.as_ref());
+    #[cfg(not(feature = "k8s"))]
+    let pod_str = "";
+    info!(
+        "LLM INTERRUPTED | PID: {} | Model: {} | Transport: {} | Tokens reported before the end: Prompt: {}, Compl: {}{}",
+        ctx.pid,
+        model,
+        transport.as_str(),
+        usage.prompt_tokens,
+        usage.completion_tokens,
+        pod_str
+    );
+    Outcome::Interrupted(reason)
+}
+
 /// Export one finished call's usage and log it.
 /// Record one call; `status` is its HTTP response status where known, logged with a failed call.
 pub(super) fn record_usage(
