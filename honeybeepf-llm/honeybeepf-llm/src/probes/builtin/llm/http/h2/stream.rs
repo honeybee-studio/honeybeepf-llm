@@ -31,7 +31,7 @@ const LLM_KEYS: [&[u8]; 6] = [
 ];
 /// Bytes of the previous DATA kept so a key split across frames is still found.
 const KEY_TAIL: usize = 15;
-/// Longest request body kept to read the model it names; a longer one names none.
+/// The most of a request body kept to read the model it names; of a longer one only this start is read.
 pub(super) const REQUEST_BODY_CAP: usize = 4096;
 
 /// How a stream's response body is read, chosen from its content type and coding.
@@ -166,34 +166,36 @@ impl H2Stream {
         }
     }
 
-    /// Takes request DATA, giving the body up past `REQUEST_BODY_CAP` or the connection's `room`. Returns the
-    /// change in held bytes.
+    /// Takes request DATA until the body is over or reaches `REQUEST_BODY_CAP`, then reads the model it names.
+    /// Without `room` on the connection nothing is kept. Returns the change in held bytes.
     pub(super) fn request_data(&mut self, bytes: &[u8], room: usize) -> isize {
         let Some(body) = &mut self.request_body else {
             return 0;
         };
         let before = body.capacity();
-        if body.len() + bytes.len() > REQUEST_BODY_CAP || (before == 0 && room < REQUEST_BODY_CAP) {
-            return self.drop_request_body();
+        if before == 0 && room < REQUEST_BODY_CAP {
+            self.request_body = None;
+            return 0;
         }
+        let left = REQUEST_BODY_CAP - body.len();
         // Allocated once at its full size, so growing never takes more than is counted.
-        body.reserve_exact(REQUEST_BODY_CAP - body.len());
-        body.extend_from_slice(bytes);
-        body.capacity() as isize - before as isize
-    }
-
-    /// The request ended: reads the model its body names. Returns the change in held bytes.
-    pub(super) fn end_request(&mut self) -> isize {
-        if let Some(body) = &self.request_body {
-            self.request_model = request_model::from_body(body);
+        body.reserve_exact(left);
+        body.extend_from_slice(&bytes[..bytes.len().min(left)]);
+        let grown = body.capacity() as isize - before as isize;
+        if bytes.len() < left {
+            return grown;
         }
-        self.drop_request_body()
+        grown + self.end_request()
     }
 
-    /// Frees the request body, read or not. Returns the change in held bytes.
-    pub(super) fn drop_request_body(&mut self) -> isize {
-        let body = self.request_body.take();
-        -(body.map_or(0, |b| b.capacity()) as isize)
+    /// No more of the request body is kept: reads the model named so far and frees it. Returns the change in
+    /// held bytes.
+    pub(super) fn end_request(&mut self) -> isize {
+        let Some(body) = self.request_body.take() else {
+            return 0;
+        };
+        self.request_model = request_model::from_body(&body);
+        -(body.capacity() as isize)
     }
 
     /// Whether the stream was matched by its request path alone.

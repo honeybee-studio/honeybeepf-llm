@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 67d17ef5321a -->
+<!-- translated from docs/en/metrics.md, git blob 9c2defc64a84 -->
 
 # 메트릭 { #metrics }
 
@@ -49,7 +49,7 @@
 
 | 레이블 | 값 |
 |---|---|
-| `model` | 응답에 적힌 모델. 응답에 없으면(Gemini Decisions, Bedrock Converse) 요청 최상위의 `model`(HTTP/2에서는 본문이 4 KB 이하일 때) 또는 Bedrock `/model/{id}/...` 경로의 모델 ID(추론 프로필 ARN은 제외). 둘 다 없으면 `unknown`. 값은 공백 없는 출력 가능한 ASCII 문자 1~128자일 때만 사용함 |
+| `model` | 응답에 적힌 모델. 응답에 없으면(Gemini Decisions, Bedrock Converse) 요청 최상위의 `model`(본문이 4 KB를 넘으면 앞 4 KB 안에 있을 때) 또는 Bedrock `/model/{id}/...` 경로의 모델 ID(추론 프로필 ARN은 제외). 둘 다 없으면 `unknown`. 값은 공백 없는 출력 가능한 ASCII 문자 1~128자일 때만 사용함 |
 | `transport` | `tls`, 또는 소켓에서 캡처한 호출([평문 HTTP](guides/plaintext.md))이면 `plain`. 요청, 토큰, 지연 시간 메트릭에만 있음 |
 | `operation` | `chat`, `embeddings`, 또는 [Managed Agents 세션](#managed-agents-sessions)의 토큰이면 `agent_session`. 요청, 토큰, 지연 시간 메트릭에 있음 |
 | `modality` | `text`, `image`, `audio`, `video` 중 하나로, 토큰 메트릭에 있음. text는 나머지를 뺀 값 |
