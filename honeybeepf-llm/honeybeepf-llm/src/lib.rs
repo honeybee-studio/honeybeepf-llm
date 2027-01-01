@@ -228,19 +228,27 @@ impl HoneyBeeEngine {
             }
         }
 
+        // Before the scan of running processes: one that starts meanwhile is queued, and a file is probed only once.
+        let exec_watch = if self.dynamic_probes.is_empty() {
+            None
+        } else {
+            Some(setup_exec_watch(&mut self.bpf)?)
+        };
         self.attach_probes()?;
         health::spawn_writer();
 
         // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
         let mut term = signal::unix::signal(SignalKind::terminate())?;
         // Start dynamic probe discovery if any dynamic probes are enabled
-        if self.dynamic_probes.is_empty() {
+        if let Some(exec_watch) = exec_watch {
+            // Can take seconds to attach, so the first scan does not wait for it; the second one finds what opened a
+            // TLS library meanwhile.
+            let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
+            self.rescan_processes();
+            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
+        } else {
             info!("Monitoring active. Press Ctrl-C to exit.");
             info!("{} received", stop_signal(&mut term).await);
-        } else {
-            let exec_watch = setup_exec_watch(&mut self.bpf)?;
-            let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
-            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         }
         telemetry::shutdown_metrics();
 
@@ -764,18 +772,36 @@ mod tests {
         elf
     }
 
-    // Leaves the process-wide shutdown flag set; no other test in this binary reads it.
-    #[test]
-    fn test_startup_error_stops_blocking_readers() {
+    /// Held by a test that calls run(), which leaves the process-wide shutdown flag set.
+    static RUN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The object has no programs or maps, so run() fails at the first one it needs.
+    fn engine_that_cannot_start() -> HoneyBeeEngine {
         let settings = Settings {
             builtin_probes: BuiltinProbes {
-                // The object has no LLM maps, so attaching the LLM probe fails inside run().
                 llm: Some(true),
                 ..Default::default()
             },
         };
-        let engine =
-            HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads");
+        HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads")
+    }
+
+    #[test]
+    fn test_new_programs_are_watched_before_the_running_ones_are_scanned() {
+        let _run = RUN.lock();
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        let err = rt
+            .block_on(engine_that_cannot_start().run())
+            .expect_err("an empty object cannot start");
+        // The scan comes first if its LLM_STATS is what is missing.
+        assert!(format!("{err:#}").contains("probe_exec"), "{err:#}");
+    }
+
+    #[test]
+    fn test_startup_error_stops_blocking_readers() {
+        let _run = RUN.lock();
+        shutdown_flag().store(false, Ordering::Relaxed);
+        let engine = engine_that_cannot_start();
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
 
         let result = rt.block_on(async {
@@ -788,8 +814,7 @@ mod tests {
             });
             engine.run().await
         });
-        let err = result.expect_err("attaching the LLM probe fails");
-        assert!(format!("{err:#}").contains("LLM_STATS"), "{err:#}");
+        assert!(result.is_err(), "an empty object cannot start");
 
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
