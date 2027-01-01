@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob e15b3f6c2e50 -->
+<!-- translated from docs/en/providers.md, git blob d8a1f52d04b7 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -88,11 +88,12 @@ k3s의 파드에서도 `python:3.12-slim`, `python:3.13-alpine`, `node:24-slim`�
 | Node.js 공식 바이너리와 `node:` 이미지 | `node` 실행 파일에 내장된 OpenSSL | ✅ |
 | 배포판 패키지의 Node.js | 공유 `libssl` | ✅ |
 | curl과 그 밖에 `libssl`에 링크된 프로그램 | 공유 `libssl` | ✅ |
-| .NET, Ruby, PHP (curl), native-tls를 쓰는 Rust | 공유 `libssl` | ✅ |
+| .NET, Ruby, PHP (curl), native-tls를 쓰는 Rust (`native-tls` 기능을 켠 Anthropic Rust SDK 포함) | 공유 `libssl` | ✅ |
 | Go 1.20+, 스트립 여부 무관, amd64와 arm64 (arm64에서는 실행 파일 파싱만 테스트) | 실행 파일 안의 `crypto/tls` | ✅ |
 | GnuTLS에 링크된 프로그램 | 공유 `libgnutls` | ✅ |
 | netty-tcnative를 쓰는 Netty 기반 Java (Azure SDK, gRPC-Java) | netty-tcnative 안의 BoringSSL, 심볼 테이블에 있음 | ✅ |
-| 1.20 이전 Go, `crypto/tls` 포크(uTLS), rustls, Java (JSSE), NSS | 프로브 없음 | ❌ |
+| aws-lc를 쓰는 rustls 기반 Rust (기본 기능으로 빌드한 공식 Anthropic Rust SDK 등) | 실행 파일 안의 aws-lc | 기본 설정에서는 ❌, 실험 기능인 [내장 TLS 프로브](guides/built-in-tls.md#anthropic-rust-sdk)를 켜면 빌드 이미지에 따라 보임 |
+| 1.20 이전 Go, `crypto/tls` 포크(uTLS), aws-lc를 쓰지 않는 rustls, Java (JSSE), NSS | 프로브 없음 | ❌ |
 
 클러스터에서 보이지 않는 워크로드를 나열하려면 [보이지 않는 워크로드 찾기](guides/coverage.md)를 참고하세요.
 
