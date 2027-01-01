@@ -2,14 +2,13 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use super::{Coverage, Tls, Workload};
+use super::super::log_names::{Workload, clean, stem};
+use super::{Coverage, Tls};
 
 /// Workloads with a known reason logged per scan (the next scans log the rest), and names in the line for `other`.
 const MAX_NAMED: usize = 10;
 /// Workloads remembered as logged, several times the pods a node runs; past it only running ones are kept.
 const MAX_SAID: usize = 1024;
-/// The longest name Kubernetes allows.
-const MAX_NAME: usize = 253;
 const DOCS: &str =
     "https://honeybee-studio.github.io/honeybeepf-llm/guides/coverage/#what-to-do-about-each";
 
@@ -105,42 +104,9 @@ fn why(tls: Tls) -> &'static str {
     }
 }
 
-/// `name` without its generated parts, so a pod or Job that comes back is the same; the kinds listed have none.
-fn stem<'a>(kind: &str, mut name: &'a str) -> &'a str {
-    if matches!(
-        kind,
-        "Deployment" | "Rollout" | "StatefulSet" | "DaemonSet" | "CronJob"
-    ) {
-        return name;
-    }
-    while let Some((head, last)) = name.rsplit_once('-')
-        && !head.is_empty()
-        && is_generated(last)
-    {
-        name = head;
-    }
-    name
-}
-
-/// A part with a digit (a hash, time or index), or five letters Kubernetes picks from, which has no vowels.
-fn is_generated(part: &str) -> bool {
-    part.bytes().any(|b| b.is_ascii_digit())
-        || (part.len() == 5 && part.bytes().all(|b| b"bcdfghjklmnpqrstvwxz".contains(&b)))
-}
-
-/// `name` cut to the longest valid name, with anything Kubernetes names cannot hold as `?`.
-fn clean(name: &str) -> String {
-    name.chars()
-        .take(MAX_NAME)
-        .map(|c| match c {
-            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '.' | '_' => c,
-            _ => '?',
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::super::log_names::MAX_NAME;
     use super::*;
 
     fn scan(workloads: &[(&str, &str, Tls)]) -> Coverage {

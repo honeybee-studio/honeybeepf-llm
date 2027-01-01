@@ -11,6 +11,7 @@ use log::info;
 use object::{Object, read::ReadCache};
 use regex::Regex;
 
+use super::log_names::Workload;
 use crate::k8s::{PodInfo, UNATTRIBUTED};
 use crate::probes::IdentityResolver;
 use crate::probes::discovery::{DELETED, FileId, get_process_exe, resolve_host_path};
@@ -48,9 +49,6 @@ impl Tls {
         }
     }
 }
-
-/// (namespace, workload kind, workload name)
-type Workload = (String, String, String);
 
 /// Pods per workload and TLS state: (namespace, workload kind, workload name, state) → pods.
 pub(crate) type Coverage = HashMap<(String, String, String, Tls), u64>;
@@ -128,7 +126,7 @@ fn scan(
     out
 }
 
-fn workload(pod: &PodInfo) -> Workload {
+pub(super) fn workload(pod: &PodInfo) -> Workload {
     let or_unattributed = |v: &Option<String>| {
         v.as_deref()
             .filter(|s| !s.is_empty())

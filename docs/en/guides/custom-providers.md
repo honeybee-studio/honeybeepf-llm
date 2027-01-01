@@ -39,6 +39,20 @@ An API with its own field names needs a `response` block. Its token counts must 
           model_path: "model"              # JSON path to the model name
 ```
 
+## Find the hosts to add
+
+A call to a host no provider lists is not recorded. When it looks like an LLM call, a `POST` to a built-in path such as `/chat/completions` or `/v1/messages`, the agent's log names the host once per workload:
+
+```text
+LLM UNLISTED HOST | Host: llm.corp.example | Workload: team-a/Deployment/chat | Path: /chat/completions | looks like an LLM call, not recorded: no provider lists this host | Add it as a provider or turn on detectByShape, see …
+```
+
+The path alone does not prove an LLM call: another service can use the same one. If it is one, add the host as above, or turn on [detection by shape](detect-by-shape.md) to record such calls to any host. `Path` is the built-in pattern that matched, never the path the app sent.
+
+- At most 10 lines a minute, then one line with the number left out; those are named when they call again. After 1,024 hosts and workloads, new ones are only counted until the agent restarts.
+- Nothing is logged with detection by shape on, or for a pod outside [`namespaces`](namespace-scope.md) when that is set.
+- Not named: an API on a path of its own, a WebSocket, a Managed Agents session, and a plain-HTTP call to an address that no [`plaintext`](plaintext.md) provider covers.
+
 ## How entries combine
 
 - **Added, not replacing.** Your entries are added to the built-in ones, in the format of the [built-in list](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/honeybeepf-llm/honeybeepf-llm-core/src/providers/default_providers.json).

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
+<!-- translated from docs/en/faq.md, git blob a8f18dd83a6c -->
 
 # Preguntas frecuentes { #faq }
 
@@ -15,11 +15,11 @@ No. El agente lee copias de los búferes TLS en el nodo; las peticiones van al p
 
 ## ¿Lee mis prompts y claves de API? { #does-it-read-my-prompts-and-api-keys }
 
-Las sondas copian los bytes descifrados de cada llamada a la memoria del agente en el nodo, como tiene que hacerlo cualquier herramienta que lea tráfico TLS. El agente los analiza en busca de los campos de uso y los descarta: los prompts, las respuestas, los encabezados y las claves de API nunca se exportan ni se registran. La [revisión de seguridad](security-review.md#3-data-handling) indica qué se exporta y qué se registra, campo por campo.
+Las sondas copian los bytes descifrados de cada llamada a la memoria del agente en el nodo, como tiene que hacerlo cualquier herramienta que lea tráfico TLS. El agente los analiza en busca de los campos de uso y los descarta: los prompts, las respuestas, las claves de API y los encabezados distintos del nombre de host nunca se exportan ni se registran. La [revisión de seguridad](security-review.md#3-data-handling) indica qué se exporta y qué se registra, campo por campo.
 
 ## ¿Es un riesgo un agente que lee texto plano en cada nodo? { #is-an-agent-that-reads-plaintext-on-every-node-a-risk }
 
-Es una decisión de confianza, como con cualquier agente de monitorización o de seguridad a nivel de nodo: con sus privilegios podría leer la memoria de cualquier proceso de su nodo. Lo que hace con ellos es limitado: solo exporta métricas, no registra ningún cuerpo, encabezado ni clave, y no abre ningún puerto de escucha. Sus imágenes y charts (desde 0.3.1) y sus binarios de versión (desde 0.4.0) se firman con cosign sin claves (keyless), y las imágenes llevan un SBOM y la procedencia de su compilación, así que puede comprobar lo que ejecuta ([Verificar](verify.md)). La [revisión de seguridad](security-review.md) enumera cada hook, cada privilegio y cada limitación conocida.
+Es una decisión de confianza, como con cualquier agente de monitorización o de seguridad a nivel de nodo: con sus privilegios podría leer la memoria de cualquier proceso de su nodo. Lo que hace con ellos es limitado: solo exporta métricas, no registra ningún cuerpo, ninguna clave ni más encabezado que el nombre de host, y no abre ningún puerto de escucha. Sus imágenes y charts (desde 0.3.1) y sus binarios de versión (desde 0.4.0) se firman con cosign sin claves (keyless), y las imágenes llevan un SBOM y la procedencia de su compilación, así que puede comprobar lo que ejecuta ([Verificar](verify.md)). La [revisión de seguridad](security-review.md) enumera cada hook, cada privilegio y cada limitación conocida.
 
 ## ¿Qué precisión tienen los números? { #how-accurate-are-the-numbers }
 

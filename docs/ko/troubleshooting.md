@@ -1,4 +1,4 @@
-<!-- translated from docs/en/troubleshooting.md, git blob 00dbdbfc3a7e -->
+<!-- translated from docs/en/troubleshooting.md, git blob 8e972d7fb570 -->
 
 # 문제 해결 { #troubleshooting }
 
@@ -40,7 +40,7 @@ kubectl label namespace honeybeepf pod-security.kubernetes.io/enforce=privileged
     sum by (target_namespace, target_workload_name, tls) (honeybeepf_llm_tls_coverage_pods{tls!="hooked"}) > 0
     ```
 
-3. **에이전트가 아는 프로바이더인지 확인합니다.** 에이전트는 자신이 아는 호스트로 가는 호출을 기록합니다. [지원 범위](providers.md)를 참고하세요. 자체 호스팅 서버, 사내 게이트웨이, 목록에 없는 프로바이더는 항목을 추가해야 합니다. [프로바이더 추가](guides/custom-providers.md)를 보거나, TLS 없이 호출하는 서버라면 [평문 HTTP 프로바이더](guides/plaintext.md)를 보세요.
+3. **에이전트가 아는 프로바이더인지 확인합니다.** 에이전트는 자신이 아는 호스트로 가는 호출을 기록합니다. [지원 범위](providers.md)를 참고하세요. 자체 호스팅 서버, 사내 게이트웨이, 목록에 없는 프로바이더는 항목을 추가해야 합니다. 그런 호스트로 가는 호출이 LLM 호출처럼 보이면 에이전트 로그의 `LLM UNLISTED HOST` 줄이 [그 호스트의 이름](guides/custom-providers.md#find-the-hosts-to-add)을 알려 줍니다. [프로바이더 추가](guides/custom-providers.md)를 보거나, TLS 없이 호출하는 서버라면 [평문 HTTP 프로바이더](guides/plaintext.md)를 보세요.
 4. **프로토콜을 확인합니다.** HTTP/3은 아직 읽지 않으며, WebSocket은 OpenAI Realtime, Responses, Gemini Live 경로에서만 읽습니다.
 5. **Ubuntu 노드에서는 AppArmor 설정을 그대로 둡니다.** Ubuntu의 containerd AppArmor 프로필은 에이전트가 다른 컨테이너의 `libssl`에 접근하는 것을 막으며, 그러면 에이전트 이미지와 같은 `libssl`을 공유하는 파드만 기록됩니다. 차트는 이 때문에 `securityContext.appArmorProfile: Unconfined`를 설정합니다. `securityContext`를 덮어쓴다면 이 설정을 유지하세요.
 

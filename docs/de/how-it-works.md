@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
+<!-- translated from docs/en/how-it-works.md, git blob bb148bcd91bf -->
 
 # Funktionsweise { #how-it-works }
 
@@ -45,6 +45,6 @@ Der Modellname aus der Antwort wird in einer datierten, eingebauten Preistabelle
 
 ## 6. Exportieren { #6-export }
 
-Der Agent exportiert Token, Anfragen, Latenz und Kosten als OpenTelemetry-Metriken über OTLP, mit Labels für Namespace, Pod, Workload und Modell, und loggt pro Aufruf eine Zeile mit Modell, Pod, Latenz und Token-Zahlen (auf Level `debug` zusätzlich den Anfragepfad). Die erfassten Bytes bleiben im Speicher des Agenten und werden nach dem Parsen verworfen: Prompts, Antworten, Header und API-Schlüssel werden nie exportiert oder geloggt.
+Der Agent exportiert Token, Anfragen, Latenz und Kosten als OpenTelemetry-Metriken über OTLP, mit Labels für Namespace, Pod, Workload und Modell, und loggt pro Aufruf eine Zeile mit Modell, Pod, Latenz und Token-Zahlen (auf Level `debug` zusätzlich den Anfragepfad). Die erfassten Bytes bleiben im Speicher des Agenten und werden nach dem Parsen verworfen: Prompts, Antworten, API-Schlüssel und Header außer dem Hostnamen werden nie exportiert oder geloggt.
 
 Die [Sicherheitsprüfung](security-review.md) führt jedes eBPF-Programm auf, die Berechtigungen, die der Agent benötigt, und was er sehen kann und was nicht.

@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
+<!-- translated from docs/en/faq.md, git blob a8f18dd83a6c -->
 
 # FAQ { #faq }
 
@@ -15,11 +15,11 @@ Nein. Der Agent liest Kopien der TLS-Puffer auf dem Node; Anfragen gehen genau w
 
 ## Liest es meine Prompts und API-Schlüssel? { #does-it-read-my-prompts-and-api-keys }
 
-Die Probes kopieren die entschlüsselten Bytes jedes Aufrufs in den Speicher des Agenten auf dem Node, wie es jedes Werkzeug tun muss, das TLS mitliest. Der Agent liest daraus die Usage-Felder aus und verwirft sie dann: Prompts, Antworten, Header und API-Schlüssel werden nie exportiert oder geloggt. Die [Sicherheitsprüfung](security-review.md#3-data-handling) führt Feld für Feld auf, was exportiert und geloggt wird.
+Die Probes kopieren die entschlüsselten Bytes jedes Aufrufs in den Speicher des Agenten auf dem Node, wie es jedes Werkzeug tun muss, das TLS mitliest. Der Agent liest daraus die Usage-Felder aus und verwirft sie dann: Prompts, Antworten, API-Schlüssel und Header außer dem Hostnamen werden nie exportiert oder geloggt. Die [Sicherheitsprüfung](security-review.md#3-data-handling) führt Feld für Feld auf, was exportiert und geloggt wird.
 
 ## Ist ein Agent, der auf jedem Node Klartext liest, ein Risiko? { #is-an-agent-that-reads-plaintext-on-every-node-a-risk }
 
-Es ist eine Vertrauensentscheidung, wie bei jedem Monitoring- oder Sicherheits-Agenten auf Node-Ebene: Mit seinen Rechten könnte er den Speicher jedes Prozesses auf seinem Node lesen. Was er damit tut, ist eng begrenzt: Er exportiert nur Metriken, loggt keinen Body, Header oder Schlüssel und öffnet keinen lauschenden Port. Seine Images und Charts (ab 0.3.1) und Release-Binaries (ab 0.4.0) sind mit keyless cosign signiert, und die Images tragen eine SBOM und Build-Provenienz, sodass Sie prüfen können, was Sie ausführen ([Prüfen](verify.md)). Die [Sicherheitsprüfung](security-review.md) führt jeden Hook, jedes Recht und jede bekannte Lücke auf.
+Es ist eine Vertrauensentscheidung, wie bei jedem Monitoring- oder Sicherheits-Agenten auf Node-Ebene: Mit seinen Rechten könnte er den Speicher jedes Prozesses auf seinem Node lesen. Was er damit tut, ist eng begrenzt: Er exportiert nur Metriken, loggt keinen Body, keinen Schlüssel und keinen Header außer dem Hostnamen und öffnet keinen lauschenden Port. Seine Images und Charts (ab 0.3.1) und Release-Binaries (ab 0.4.0) sind mit keyless cosign signiert, und die Images tragen eine SBOM und Build-Provenienz, sodass Sie prüfen können, was Sie ausführen ([Prüfen](verify.md)). Die [Sicherheitsprüfung](security-review.md) führt jeden Hook, jedes Recht und jede bekannte Lücke auf.
 
 ## Wie genau sind die Zahlen? { #how-accurate-are-the-numbers }
 

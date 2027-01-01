@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
+<!-- translated from docs/en/faq.md, git blob a8f18dd83a6c -->
 
 # 常见问题 { #faq }
 
@@ -15,11 +15,11 @@
 
 ## 它会读取我的提示词和 API 密钥吗？ { #does-it-read-my-prompts-and-api-keys }
 
-探针会把每次调用解密后的字节复制到节点上 agent 的内存中，任何读取 TLS 的工具都必须这样做。agent 从中解析出用量字段后即将其丢弃：提示词、响应、请求头和 API 密钥绝不会被导出，也不会写入日志。[安全评审](security-review.md#3-data-handling)逐个字段说明了哪些内容会被导出和记录。
+探针会把每次调用解密后的字节复制到节点上 agent 的内存中，任何读取 TLS 的工具都必须这样做。agent 从中解析出用量字段后即将其丢弃：提示词、响应、API 密钥以及除主机名以外的请求头绝不会被导出，也不会写入日志。[安全评审](security-review.md#3-data-handling)逐个字段说明了哪些内容会被导出和记录。
 
 ## 在每个节点上读取明文的 agent 有风险吗？ { #is-an-agent-that-reads-plaintext-on-every-node-a-risk }
 
-这是一个信任决定，和任何节点级监控或安全 agent 一样：凭它的权限，它可以读取所在节点上任何进程的内存。它用这些权限做的事很有限：只导出指标，不在日志中记录任何正文、请求头或密钥，也不打开任何监听端口。它的镜像和 chart（自 0.3.1 起）以及发布的二进制文件（自 0.4.0 起）都用 keyless cosign 签名，镜像还附带 SBOM 和构建来源证明（provenance），因此你可以核验自己运行的内容（[校验](verify.md)）。[安全评审](security-review.md)列出了每个钩子、每项权限和已知缺口。
+这是一个信任决定，和任何节点级监控或安全 agent 一样：凭它的权限，它可以读取所在节点上任何进程的内存。它用这些权限做的事很有限：只导出指标，不在日志中记录任何正文、密钥或除主机名以外的请求头，也不打开任何监听端口。它的镜像和 chart（自 0.3.1 起）以及发布的二进制文件（自 0.4.0 起）都用 keyless cosign 签名，镜像还附带 SBOM 和构建来源证明（provenance），因此你可以核验自己运行的内容（[校验](verify.md)）。[安全评审](security-review.md)列出了每个钩子、每项权限和已知缺口。
 
 ## 数据有多准确？ { #how-accurate-are-the-numbers }
 

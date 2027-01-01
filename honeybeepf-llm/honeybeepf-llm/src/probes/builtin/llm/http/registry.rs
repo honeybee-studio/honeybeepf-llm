@@ -132,9 +132,55 @@ pub(super) fn is_llm_path(path: &str) -> bool {
         .any(|config| config.paths.iter().any(|p| path_matches(path, p)))
 }
 
+/// The built-in path pattern a POST to `path` matches when no provider lists `host`, so it is not recorded; none
+/// with shape detection on, which records it.
+pub(super) fn unlisted_llm_path(host: &str, path: &str) -> Option<&'static str> {
+    static BUILTIN: Lazy<ProviderRegistry> = Lazy::new(ProviderRegistry::with_defaults);
+    let path = path.split_once('?').map_or(path, |(p, _)| p);
+    // Not a record-only entry's: no setting reads another host's, and `POST /v1/sessions` is often a login.
+    let entries = BUILTIN.providers.iter().filter(|p| !p.record_only);
+    let mut patterns = entries.flat_map(|p| &p.paths);
+    let pattern = patterns.find(|p| path_matches(path, p))?;
+    (!detect_by_shape() && !PROVIDER_REGISTRY.may_serve_host(host))
+        .then(|| pattern.trim_end_matches('$'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_llm_path_on_an_unlisted_host_is_named() {
+        for (host, path, want) in [
+            (
+                "llm.corp.example",
+                "/openai/v1/chat/completions?key=k",
+                Some("/chat/completions"),
+            ),
+            (
+                "llm.corp.example:8443",
+                "/v1/messages",
+                Some("/v1/messages"),
+            ),
+            (
+                "gw.example",
+                "/m/gemini-3-flash:streamGenerateContent",
+                Some("streamGenerateContent"),
+            ),
+            ("api.openai.com", "/v1/chat/completions", None),
+            // Listed, though not with this path.
+            ("api.anthropic.com", "/v1/chat/completions", None),
+            ("noise.example", "/api/data", None),
+            ("noise.example", "/api?next=/v1/messages", None),
+            ("noise.example", "/api?m=generateContent", None),
+            ("shop.example", "/v1/sessions", None),
+        ] {
+            assert_eq!(unlisted_llm_path(host, path), want, "{host}{path}");
+        }
+        set_detect_by_shape(true);
+        assert_eq!(unlisted_llm_path("gw.example", "/v1/messages"), None);
+        set_detect_by_shape(false);
+    }
 
     #[test]
     fn known_hosts_are_distinct() {

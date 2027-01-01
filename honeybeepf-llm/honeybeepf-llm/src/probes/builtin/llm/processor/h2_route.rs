@@ -1,7 +1,7 @@
 //! HTTP/2 fragment routing: mid-stream join detection, feeding frames to the connection, and the gap
 //! bookkeeping a discontinuous capture needs before each direction's bytes are read.
 
-use crate::probes::builtin::llm::background::PendingCall;
+use crate::probes::builtin::llm::{background::PendingCall, unlisted};
 
 use super::agent_route::{session_created, session_event};
 use super::background::{count_cut, defer, record_usage, settle_h2_poll};
@@ -96,6 +96,7 @@ impl StreamProcessor {
             http::H2Event::SessionCreated(created) => {
                 session_created(*created, background, self.transport, ctx);
             }
+            http::H2Event::Unlisted(host, pattern) => unlisted::report(&host, pattern, ctx),
             http::H2Event::Resynced => crate::telemetry::record_h2_resynced(
                 #[cfg(feature = "k8s")]
                 ctx.pod_info.as_ref(),

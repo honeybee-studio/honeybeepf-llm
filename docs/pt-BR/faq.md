@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
+<!-- translated from docs/en/faq.md, git blob a8f18dd83a6c -->
 
 # Perguntas frequentes { #faq }
 
@@ -15,11 +15,11 @@ Não. O agente lê cópias dos buffers TLS no nó; as requisições vão para o 
 
 ## Ele lê meus prompts e chaves de API? { #does-it-read-my-prompts-and-api-keys }
 
-As probes copiam os bytes descriptografados de cada chamada para a memória do agente no nó, como qualquer ferramenta que lê TLS precisa fazer. O agente os interpreta em busca dos campos de uso e os descarta: prompts, respostas, cabeçalhos e chaves de API nunca são exportados nem vão para o log. A [revisão de segurança](security-review.md#3-data-handling) diz o que é exportado e registrado no log, campo por campo.
+As probes copiam os bytes descriptografados de cada chamada para a memória do agente no nó, como qualquer ferramenta que lê TLS precisa fazer. O agente os interpreta em busca dos campos de uso e os descarta: prompts, respostas, chaves de API e cabeçalhos que não sejam o nome do host nunca são exportados nem vão para o log. A [revisão de segurança](security-review.md#3-data-handling) diz o que é exportado e registrado no log, campo por campo.
 
 ## Um agente que lê texto puro em todos os nós não é um risco? { #is-an-agent-that-reads-plaintext-on-every-node-a-risk }
 
-É uma decisão de confiança, como com qualquer agente de monitoramento ou de segurança no nível do nó: com os privilégios que tem, ele poderia ler a memória de qualquer processo do nó. O que ele faz com isso é restrito: exporta só métricas, não registra no log nenhum corpo, cabeçalho ou chave e não abre nenhuma porta de escuta. As imagens e os charts (desde a 0.3.1) e os binários de release (desde a 0.4.0) são assinados com cosign keyless, e as imagens trazem um SBOM e a proveniência do build, então você pode conferir o que está rodando ([Verificar](verify.md)). A [revisão de segurança](security-review.md) lista cada hook, cada privilégio e cada lacuna conhecida.
+É uma decisão de confiança, como com qualquer agente de monitoramento ou de segurança no nível do nó: com os privilégios que tem, ele poderia ler a memória de qualquer processo do nó. O que ele faz com isso é restrito: exporta só métricas, não registra no log nenhum corpo, nenhuma chave e nenhum cabeçalho além do nome do host, e não abre nenhuma porta de escuta. As imagens e os charts (desde a 0.3.1) e os binários de release (desde a 0.4.0) são assinados com cosign keyless, e as imagens trazem um SBOM e a proveniência do build, então você pode conferir o que está rodando ([Verificar](verify.md)). A [revisão de segurança](security-review.md) lista cada hook, cada privilégio e cada lacuna conhecida.
 
 ## Qual a precisão dos números? { #how-accurate-are-the-numbers }
 

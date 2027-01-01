@@ -6,8 +6,10 @@ mod conn_filter;
 pub(crate) mod coverage;
 pub mod gotls;
 pub mod http;
+mod log_names;
 mod probed;
 pub mod processor;
+pub(crate) mod unlisted;
 
 use crate::telemetry::MatchedBy;
 use std::{
@@ -1396,6 +1398,7 @@ fn start_stats_log_task(state: StreamMap) {
         let (mut last, mut last_streams) = (None, 0);
         while !shutdown.load(std::sync::atomic::Ordering::Relaxed) {
             std::thread::sleep(Duration::from_secs(STATS_LOG_INTERVAL_SECS));
+            unlisted::next_minute();
             let current = event_stats();
             if current != last {
                 log_event_stats();

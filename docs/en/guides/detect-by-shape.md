@@ -11,6 +11,8 @@ builtinProbes:
     detectByShape: true
 ```
 
+With it off, the agent's log [names the hosts](custom-providers.md#find-the-hosts-to-add) that such calls go to.
+
 ## When a call counts
 
 A call to an unlisted host is recorded only when **both** are true:

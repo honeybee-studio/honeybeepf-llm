@@ -1,4 +1,4 @@
-<!-- translated from docs/en/how-it-works.md, git blob 44a073055e73 -->
+<!-- translated from docs/en/how-it-works.md, git blob bb148bcd91bf -->
 
 # Cómo funciona { #how-it-works }
 
@@ -45,6 +45,6 @@ El nombre del modelo de la respuesta se busca en una tabla de precios integrada 
 
 ## 6. Exportar { #6-export }
 
-El agente exporta tokens, peticiones, latencia y costo como métricas de OpenTelemetry por OTLP, etiquetadas por espacio de nombres, Pod, carga de trabajo y modelo, y registra en el log una línea por llamada con su modelo, Pod, latencia y recuentos de tokens (y la ruta de la petición, en el nivel `debug`). Los bytes capturados permanecen en la memoria del agente y se descartan una vez analizados: los prompts, las respuestas, los encabezados y las claves de API nunca se exportan ni se registran.
+El agente exporta tokens, peticiones, latencia y costo como métricas de OpenTelemetry por OTLP, etiquetadas por espacio de nombres, Pod, carga de trabajo y modelo, y registra en el log una línea por llamada con su modelo, Pod, latencia y recuentos de tokens (y la ruta de la petición, en el nivel `debug`). Los bytes capturados permanecen en la memoria del agente y se descartan una vez analizados: los prompts, las respuestas, las claves de API y los encabezados distintos del nombre de host nunca se exportan ni se registran.
 
 La [revisión de seguridad](security-review.md) enumera cada programa eBPF, los privilegios que necesita el agente y lo que puede y no puede ver.

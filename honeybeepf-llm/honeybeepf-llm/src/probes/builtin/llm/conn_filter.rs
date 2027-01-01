@@ -50,6 +50,10 @@ impl ConnFilter {
             }
             map.remove(&key);
         }
+        // Detection logs it, then has its connection skipped.
+        if http::Http11Parser::unlisted_call(data).is_some() {
+            return false;
+        }
         self.skip_connection(header);
         true
     }
