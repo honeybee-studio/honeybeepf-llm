@@ -45,6 +45,8 @@ kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix -f 
 
 ![Agent log on k3s: LLM calls from pods in team-a (OpenAI), team-b (Anthropic) and team-c (Gemini), each line showing the model, the token counts the agent recorded and the call's list cost, then the USD spent per team from Prometheus](docs/images/demo.svg)
 
+On the `$0.0225` lines, [`List cost` also covers](https://honeybee-studio.github.io/honeybeepf-llm/guides/logs/#what-info-logs) a Claude Opus attempt that was declined first, while `Tokens` counts the served answer only.
+
 - No LLM traffic yet? [Try the demo](https://honeybee-studio.github.io/honeybeepf-llm/demo/): a mock provider, clients in three team namespaces and Grafana, with
   no API keys.
 - Not for GKE Autopilot or EKS Fargate. A cluster that enforces Pod Security needs a [namespace label](https://honeybee-studio.github.io/honeybeepf-llm/quickstart/#before-you-start) before the install.
