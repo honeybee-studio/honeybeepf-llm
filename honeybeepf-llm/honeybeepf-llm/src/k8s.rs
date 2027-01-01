@@ -631,9 +631,13 @@ fn extract_container_ids_from_pod(pod: &Pod) -> Vec<String> {
     let mut ids = Vec::new();
 
     if let Some(status) = &pod.status {
-        for containers in [&status.container_statuses, &status.init_container_statuses]
-            .into_iter()
-            .flatten()
+        for containers in [
+            &status.container_statuses,
+            &status.init_container_statuses,
+            &status.ephemeral_container_statuses,
+        ]
+        .into_iter()
+        .flatten()
         {
             for cs in containers {
                 if let Some(cid) = &cs.container_id {
@@ -1096,6 +1100,30 @@ mod tests {
         other.metadata.name = Some("p-2".to_string());
         other.metadata.owner_references = Some(vec![owner("Job", "vj", Some(true))]);
         assert_eq!(resolver.unresolved_job(&other), None, "not a batch/v1 Job");
+    }
+
+    #[test]
+    fn test_every_kind_of_container_belongs_to_its_pod() {
+        use k8s_openapi::api::core::v1::{ContainerStatus, PodStatus};
+        let status = |hex: &str| {
+            Some(vec![ContainerStatus {
+                container_id: Some(format!("containerd://{}", hex.repeat(32))),
+                ..Default::default()
+            }])
+        };
+        let pod = Pod {
+            metadata: pod_meta(vec![], None),
+            status: Some(PodStatus {
+                container_statuses: status("ab"),
+                init_container_statuses: status("cd"),
+                // Added by `kubectl debug`.
+                ephemeral_container_statuses: status("ef"),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let want = ["ab", "cd", "ef"].map(|hex| hex.repeat(6));
+        assert_eq!(extract_container_ids_from_pod(&pod), want);
     }
 
     #[test]

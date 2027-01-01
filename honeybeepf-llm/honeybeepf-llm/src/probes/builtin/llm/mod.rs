@@ -1102,13 +1102,16 @@ fn route_event(
     #[cfg(feature = "k8s")] pod_info: impl FnOnce() -> Option<Arc<crate::k8s::PodInfo>>,
 ) -> Outcome {
     let key = (header.metadata.pid, header.ssl_ptr);
+    // On cgroup v1 a pod is looked up through the process, which may have exited since its last event.
+    #[cfg(feature = "k8s")]
+    let pod_info = |stream: &StreamProcessor| pod_info().or_else(|| stream.pod());
     if header.closed != 0 {
         return match streams.remove(&key) {
             Some(mut stream) if stream.is_llm() => {
                 let ctx = CallContext {
                     pid: header.metadata.pid,
                     #[cfg(feature = "k8s")]
-                    pod_info: pod_info(),
+                    pod_info: pod_info(&stream),
                     matched: MatchedBy::Host,
                 };
                 guarded(|| stream.close(&ctx)).unwrap_or_else(|| {
@@ -1126,7 +1129,7 @@ fn route_event(
     let ctx = CallContext {
         pid: header.metadata.pid,
         #[cfg(feature = "k8s")]
-        pod_info: pod_info(),
+        pod_info: pod_info(stream),
         matched: MatchedBy::Host,
     };
     let outcome = guarded(|| {
@@ -1602,6 +1605,51 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[cfg(feature = "k8s")]
+    #[test]
+    fn test_a_call_keeps_its_pod_when_the_process_exits_before_the_answer_is_read() {
+        let create = b"POST /v1/responses HTTP/1.1\r\nHost: api.openai.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"o3-pro\",\"background\":true,\"input\":\"hi\"}";
+        let body = r#"{"id":"resp_1","object":"response","model":"o3-pro","status":"queued","background":true,"error":null,"usage":null}"#;
+        let queued = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let pod = |name: &str| {
+            Some(Arc::new(crate::k8s::PodInfo {
+                pod_name: name.to_string(),
+                namespace: "batch".to_string(),
+                workload_kind: None,
+                workload_name: None,
+                pod_labels: vec![],
+            }))
+        };
+        // The pod found for the answer: none once the process is gone; a newer one wins over the kept one.
+        for (found, want) in [(None, "job-1"), (pod("job-2"), "job-2")] {
+            let mut streams = HashMap::new();
+            let mut background = BackgroundCalls::default();
+            for (e, found) in [
+                (call(1, OPENAI, LlmDirection::Write, create), pod("job-1")),
+                (
+                    call(1, OPENAI, LlmDirection::Read, queued.as_bytes()),
+                    found,
+                ),
+            ] {
+                route_event(
+                    &mut streams,
+                    &mut background,
+                    &e.header,
+                    e.payload(),
+                    Transport::Tls,
+                    None,
+                    || found,
+                );
+            }
+            // A background call is kept with the pod its answer was attributed to.
+            let kept = background.take("resp_1").expect("the call is pending");
+            assert_eq!(kept.pod_info.map(|p| p.pod_name.clone()), Some(want.into()));
+        }
     }
 
     #[test]

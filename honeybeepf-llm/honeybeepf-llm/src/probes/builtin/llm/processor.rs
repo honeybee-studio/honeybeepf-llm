@@ -220,7 +220,7 @@ pub struct StreamProcessor {
     not_http_windows: u8,
     /// Either side has spoken HTTP on this connection, so it is never skipped as not HTTP.
     spoke_http: bool,
-    /// The connection's pod, so a call cut short when the connection is swept as idle is counted under it.
+    /// The connection's pod, for a call counted when its process, and so its pod, can no longer be looked up.
     #[cfg(feature = "k8s")]
     pod_info: Option<std::sync::Arc<crate::k8s::PodInfo>>,
 }
@@ -263,6 +263,12 @@ impl StreamProcessor {
     /// Set the capture transport; the plaintext reader calls this, the SSL path keeps the Tls default.
     pub(super) fn set_transport(&mut self, transport: Transport) {
         self.transport = transport;
+    }
+
+    /// The pod found when an earlier event of the connection was read.
+    #[cfg(feature = "k8s")]
+    pub(super) fn pod(&self) -> Option<std::sync::Arc<crate::k8s::PodInfo>> {
+        self.pod_info.clone()
     }
 
     pub fn last_activity(&self) -> Instant {
