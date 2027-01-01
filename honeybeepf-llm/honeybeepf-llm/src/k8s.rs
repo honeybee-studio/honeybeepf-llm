@@ -6,7 +6,8 @@
 //! 3. Caching the mapping: cgroup_id → container_id → PodInfo
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
+    path::{Path, PathBuf},
     sync::{
         Arc, RwLock,
         atomic::{AtomicBool, Ordering},
@@ -28,6 +29,8 @@ use log::{debug, warn};
 pub const UNATTRIBUTED: &str = "unattributed";
 /// Fewest time between two cgroup-tree searches for a cgroup_id missing from the cache (nested PID namespace).
 const REFILL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+/// Most cgroups noted per container: a container can make any number below its own.
+const MAX_CONTAINER_CGROUPS: usize = 16;
 
 /// Kubernetes pod identity resolved from a PID/cgroup_id.
 #[derive(Debug, Clone)]
@@ -150,14 +153,27 @@ impl PodResolver {
         self
     }
 
-    /// Cache the cgroup of container `cid`, and add it to the scope if its namespace is in it.
-    fn note_cgroup(&self, namespace: &str, cid: &str, cgroup_id: u64) {
-        if let Ok(mut cache) = self.cgroup_cache.write() {
-            cache.insert(cgroup_id, Some(cid.to_string()));
+    /// Cache the cgroups of container `cid` in place of those noted before, and add them to a scope that covers it.
+    fn note_cgroups(&self, namespace: &str, cid: &str, cgroup_ids: &[u64]) {
+        if cgroup_ids.is_empty() {
+            return;
         }
-        if let Some(scope) = self.scope_of(namespace) {
+        let scope = self.scope_of(namespace);
+        if let Ok(mut cache) = self.cgroup_cache.write() {
+            cache.retain(|cgroup_id, v| {
+                let kept = v.as_deref() != Some(cid) || cgroup_ids.contains(cgroup_id);
+                if !kept && let Some(scope) = scope {
+                    (scope.update)(*cgroup_id, false);
+                }
+                kept
+            });
+            cache.extend(cgroup_ids.iter().map(|id| (*id, Some(cid.to_string()))));
+        }
+        if let Some(scope) = scope {
             scope.containers.set(cid, true);
-            (scope.update)(cgroup_id, true);
+            for cgroup_id in cgroup_ids {
+                (scope.update)(*cgroup_id, true);
+            }
         }
     }
 
@@ -245,10 +261,9 @@ impl PodResolver {
             .cloned()
             .collect();
         for cid in known.iter().filter(|cid| !cached.contains(*cid)) {
-            if let Some(id) = lookup_cgroup_id_by_container(cid)
-                && let Ok(mut cache) = self.cgroup_cache.write()
-            {
-                cache.insert(id, Some(cid.clone()));
+            let ids = lookup_cgroup_ids_by_container(cid);
+            if let Ok(mut cache) = self.cgroup_cache.write() {
+                cache.extend(ids.into_iter().map(|id| (id, Some(cid.clone()))));
             }
         }
         let cid = self.cgroup_cache.read().ok()?.get(&cgroup_id)?.clone()?;
@@ -460,9 +475,7 @@ impl PodResolver {
             // even after they exit.
             if self.cgroup_v2 {
                 for cid in &container_ids {
-                    if let Some(cgroup_id) = lookup_cgroup_id_by_container(cid) {
-                        self.note_cgroup(&namespace, cid, cgroup_id);
-                    }
+                    self.note_cgroups(&namespace, cid, &lookup_cgroup_ids_by_container(cid));
                 }
             }
             // A pod's owner does not change: keep the stored workload unless a lookup just found the CronJob.
@@ -645,6 +658,7 @@ fn extract_container_ids_from_pod(pod: &Pod) -> Vec<String> {
 /// - v1: `12:memory:/kubepods/besteffort/pod<uid>/<64-hex-container-id>`
 /// - systemd scope: `cri-containerd-<64hex>.scope` or `docker-<64hex>.scope`
 /// - CRI-O cgroupfs: `crio-<64hex>`
+/// - any of these with cgroups below, such as crun's `crio-<64hex>.scope/container`
 fn extract_container_id(pid: u32) -> Option<String> {
     let path = format!("/proc/{pid}/cgroup");
     let content = std::fs::read_to_string(&path).ok()?;
@@ -669,13 +683,16 @@ fn parse_container_id_from_cgroup_line(line: &str) -> Option<String> {
         return None;
     }
 
-    // Get the last path segment
-    let last_segment = path.rsplit('/').next()?;
+    // Only the first id below the pods' cgroup is the runtime's: a pod can name the cgroups under its own container.
+    let pods = path.find("kubepods").unwrap_or(0);
+    let id = path[pods..].split('/').find_map(container_id)?;
+    Some(id[..12].to_string())
+}
 
-    // "<64hex>", systemd "cri-containerd-<64hex>.scope", or CRI-O cgroupfs "crio-<64hex>" (no ".scope").
-    let inner = last_segment.strip_suffix(".scope").unwrap_or(last_segment);
-    let hex_id = inner.rsplit('-').next()?;
-    is_container_id(hex_id).then(|| hex_id[..12].to_string())
+/// The id in a container's cgroup name: "<64hex>", "cri-containerd-<64hex>.scope", or CRI-O cgroupfs "crio-<64hex>".
+fn container_id(name: &str) -> Option<&str> {
+    let inner = name.strip_suffix(".scope").unwrap_or(name);
+    inner.rsplit('-').next().filter(|id| is_container_id(id))
 }
 
 /// Check if a string looks like a 64-char hex container ID.
@@ -683,39 +700,65 @@ fn is_container_id(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
-/// Look up the cgroup_id (inode number) for a container by scanning cgroup paths.
+/// Look up the cgroup_ids (inode numbers) of a container by scanning cgroup paths.
 ///
 /// On cgroup v2, each container has a directory under /sys/fs/cgroup whose inode
 /// number matches `bpf_get_current_cgroup_id()`. We find it by searching for the
 /// container ID in the cgroup filesystem.
-fn lookup_cgroup_id_by_container(short_container_id: &str) -> Option<u64> {
+fn lookup_cgroup_ids_by_container(short_container_id: &str) -> Vec<u64> {
     // The chart mounts the host's cgroup tree at /host/sys/fs/cgroup; outside a pod, /sys/fs/cgroup is the host's.
-    let host_path = std::path::Path::new("/host/sys/fs/cgroup");
+    let host_path = Path::new("/host/sys/fs/cgroup");
     let path = if host_path.exists() {
         host_path
     } else {
-        std::path::Path::new("/sys/fs/cgroup")
+        Path::new("/sys/fs/cgroup")
     };
-    find_cgroup_inode(path, short_container_id)
+    container_cgroup_ids(path, short_container_id)
 }
 
-/// Inode of the first cgroup below `dir` that is the container's own (see `is_container_cgroup`).
-fn find_cgroup_inode(dir: &std::path::Path, short_container_id: &str) -> Option<u64> {
+/// Inodes of the container's own cgroup and the nearest ones below it: crun runs its processes in a `container` child.
+fn container_cgroup_ids(root: &Path, short_container_id: &str) -> Vec<u64> {
     use std::os::unix::fs::MetadataExt;
 
+    let mut dirs: VecDeque<PathBuf> = find_container_cgroup(root, short_container_id)
+        .into_iter()
+        .collect();
+    let mut ids = Vec::new();
+    while let Some(dir) = dirs.pop_front() {
+        if let Ok(meta) = std::fs::metadata(&dir) {
+            ids.push(meta.ino());
+        }
+        let room = MAX_CONTAINER_CGROUPS.saturating_sub(ids.len() + dirs.len());
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            let below = entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+            dirs.extend(below.map(|e| e.path()).take(room));
+        }
+    }
+    ids
+}
+
+/// The first cgroup below `dir` that is the container's own (see `is_container_cgroup`).
+fn find_container_cgroup(dir: &Path, short_container_id: &str) -> Option<PathBuf> {
+    // Below a pod's container the names can be the pod's choice, so another container is not looked for there.
+    let in_pods = dir.to_string_lossy().contains("kubepods");
     let entries = std::fs::read_dir(dir).ok()?;
     for entry in entries.flatten() {
         let path = entry.path();
         if !path.is_dir() {
             continue;
         }
-        if is_container_cgroup(&entry.file_name().to_string_lossy(), short_container_id)
-            && let Ok(meta) = std::fs::metadata(&path)
-        {
-            return Some(meta.ino());
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if is_container_cgroup(&name, short_container_id) {
+            return Some(path);
         }
-        if let Some(id) = find_cgroup_inode(&path, short_container_id) {
-            return Some(id);
+        if in_pods && container_id(&name).is_some() {
+            continue;
+        }
+        if let Some(found) = find_container_cgroup(&path, short_container_id) {
+            return Some(found);
         }
     }
     None
@@ -838,10 +881,62 @@ mod tests {
                     std::fs::create_dir_all(dir).expect("mkdir");
                 }
                 let want = std::fs::metadata(path(container)).expect("stat").ino();
-                let got = find_cgroup_inode(&root, &id[..12]);
-                assert_eq!(got, Some(want), "{container} with conmon {conmon:?}");
+                let got = container_cgroup_ids(&root, &id[..12]);
+                assert_eq!(got, [want], "{container} with conmon {conmon:?}");
             }
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_parse_cgroup_with_cgroups_below_the_container() {
+        let hex = "a1b2c3d4e5f6".repeat(5) + "a1b2";
+        let other = "f0".repeat(32);
+        let slice = "kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-pod1.slice";
+        for path in [
+            // crun under systemd: its default sub-cgroup, and one named by an annotation the node lets pods set.
+            format!("/{slice}/crio-{hex}.scope/container"),
+            format!("/{slice}/crio-{hex}.scope/a/b"),
+            // Seen from the agent's own cgroup namespace.
+            format!("/../../kubepods-besteffort-pod1.slice/crio-{hex}.scope/container"),
+            format!("/{slice}/cri-containerd-{hex}.scope/init.scope"),
+            // A pod that names a cgroup below its own after another container does not become that container.
+            format!("/{slice}/crio-{hex}.scope/crio-{other}.scope"),
+            format!("/{slice}/crio-{hex}.scope/kubepods/besteffort/pod2/{other}"),
+            // A node that is itself a container (kind on cgroup v1).
+            format!("/docker/{other}/kubepods/besteffort/pod1/{hex}"),
+        ] {
+            let line = format!("0::{path}");
+            let got = parse_container_id_from_cgroup_line(&line);
+            assert_eq!(got.as_deref(), Some("a1b2c3d4e5f6"), "{line}");
+        }
+    }
+
+    #[test]
+    fn test_cgroup_lookup_takes_the_cgroups_below_the_container() {
+        use std::os::unix::fs::MetadataExt;
+        let root = std::env::temp_dir().join(format!("hb-cgroup-below-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (id, other) = ("a1".repeat(32), "f0".repeat(32));
+        let scope = format!("kubepods.slice/kubepods-pod1.slice/crio-{id}.scope");
+        let mkdir = |below: &str| {
+            let dir = root.join(format!("{scope}{below}"));
+            std::fs::create_dir_all(&dir).expect("mkdir");
+            std::fs::metadata(dir).expect("stat").ino()
+        };
+        let want = [mkdir(""), mkdir("/container"), mkdir("/container/app")];
+        assert_eq!(container_cgroup_ids(&root, &id[..12]), want);
+
+        // A cgroup this container named after another one is not the other's.
+        mkdir(&format!("/crio-{other}.scope"));
+        assert!(container_cgroup_ids(&root, &other[..12]).is_empty());
+
+        for i in 0..2 * MAX_CONTAINER_CGROUPS {
+            mkdir(&format!("/container/{i}"));
+        }
+        let ids = container_cgroup_ids(&root, &id[..12]);
+        assert_eq!(ids.len(), MAX_CONTAINER_CGROUPS);
+        assert!(ids.contains(&want[1]), "the nearest cgroups come first");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1019,13 +1114,18 @@ mod tests {
             },
         ));
         let (cid, other) = ("ab".repeat(6), "cd".repeat(6));
-        resolver.note_cgroup("team-a", &cid, 7);
-        resolver.note_cgroup("team-b", &other, 8);
+        resolver.note_cgroups("team-a", &cid, &[7]);
+        resolver.note_cgroups("team-b", &other, &[8]);
         let taken = |u: &std::sync::Mutex<Vec<(u64, bool)>>| {
             std::mem::take(&mut *u.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
         };
         assert_eq!(taken(&updates), [(7, true)], "team-b is out of scope");
         assert!(containers.contains(&cid) && !containers.contains(&other));
+        // A cgroup the container no longer has leaves the scope.
+        resolver.note_cgroups("team-a", &cid, &[7, 9]);
+        assert_eq!(taken(&updates), [(7, true), (9, true)]);
+        resolver.note_cgroups("team-a", &cid, &[7]);
+        assert_eq!(taken(&updates), [(9, false), (7, true)]);
 
         let pod = Pod {
             metadata: pod_meta(vec![], None),
@@ -1077,7 +1177,7 @@ mod tests {
         };
         let (old, new) = ("ab".repeat(6), "cd".repeat(6));
         resolver.apply_pod_event(&pod(Some("ab")), false, None);
-        resolver.note_cgroup("team-a", &old, 7);
+        resolver.note_cgroups("team-a", &old, &[7]);
         let stored = || resolver.stored_ids("team-a", "p-1");
 
         // Waiting to restart, the status lists no id: nothing is dropped yet.
