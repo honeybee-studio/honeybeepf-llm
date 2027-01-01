@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 37e570c56219 -->
+<!-- translated from docs/en/metrics.md, git blob 67d17ef5321a -->
 
 # 메트릭 { #metrics }
 
@@ -49,7 +49,7 @@
 
 | 레이블 | 값 |
 |---|---|
-| `model` | 응답에 적힌 모델. 응답에 없으면(Gemini Decisions, Bedrock Converse) 요청 최상위의 `model` 또는 Bedrock `/model/{id}/...` 경로의 모델 ID(추론 프로필 ARN은 제외). 둘 다 없으면 `unknown`. 값은 공백 없는 출력 가능한 ASCII 문자 1~128자일 때만 사용함 |
+| `model` | 응답에 적힌 모델. 응답에 없으면(Gemini Decisions, Bedrock Converse) 요청 최상위의 `model`(HTTP/2에서는 본문이 4 KB 이하일 때) 또는 Bedrock `/model/{id}/...` 경로의 모델 ID(추론 프로필 ARN은 제외). 둘 다 없으면 `unknown`. 값은 공백 없는 출력 가능한 ASCII 문자 1~128자일 때만 사용함 |
 | `transport` | `tls`, 또는 소켓에서 캡처한 호출([평문 HTTP](guides/plaintext.md))이면 `plain`. 요청, 토큰, 지연 시간 메트릭에만 있음 |
 | `operation` | `chat`, `embeddings`, 또는 [Managed Agents 세션](#managed-agents-sessions)의 토큰이면 `agent_session`. 요청, 토큰, 지연 시간 메트릭에 있음 |
 | `modality` | `text`, `image`, `audio`, `video` 중 하나로, 토큰 메트릭에 있음. text는 나머지를 뺀 값 |
@@ -138,7 +138,7 @@ LLM USAGE OVER CAP | PID: 4242 | Model: gpt-5.6 | Output: 273250 | Cap: 16384 | 
 한도는 `max_completion_tokens` 또는 `max_output_tokens`(OpenAI. 추론 토큰도 한도에 포함됨), 또는 `max_tokens`, `generationConfig.maxOutputTokens`, `inferenceConfig.maxTokens`입니다. 뒤의 세 가지는 추론을 포함하는지가 프로바이더마다 다르므로 보이는 출력만 비교합니다. 요청이 여러 선택지를 요구하면 한도에 `n`, `best_of`, `candidateCount`를 곱하고, 텍스트가 아닌 출력(오디오, 이미지)은 제외합니다. 한도가 모든 출력을 제한하지 않을 수 있으므로 다음은 확인하지 않습니다.
 
 - 서버 측 도구(웹 검색, 코드 실행, MCP 서버), Predicted Outputs, Anthropic 컨텍스트 관리를 쓰는 요청(한도 하나로 생성 여러 번을 청구할 수 있음)과 서버 측 폴백
-- 현재로서는 HTTP/2 요청과 WebSocket 세션. HTTP/1.1 요청 본문만 읽습니다.
+- 현재로서는 HTTP/2 요청과 WebSocket 세션. 한도는 HTTP/1.1 요청 본문에서만 읽습니다.
 
 ## 예제 { #example }
 

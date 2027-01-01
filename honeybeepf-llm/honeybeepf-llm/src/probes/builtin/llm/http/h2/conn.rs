@@ -18,7 +18,7 @@ use crate::probes::builtin::llm::processor::{H2Gap, UnparsedReason};
 
 /// Streams tracked at once; a connection rarely runs many in parallel (SETTINGS_MAX_CONCURRENT_STREAMS ~100).
 const MAX_STREAMS: usize = 128;
-/// Response body bytes buffered across a connection's streams; past it, further DATA is dropped so that
+/// Body bytes buffered across a connection's streams; past it, further DATA is dropped so that
 /// many large responses on one connection cannot each reach the per-stream cap.
 const CONN_BUFFER_CAP: usize = 32 * 1024 * 1024;
 /// A stream whose response began but then saw no frame for this long on a still-live connection is dropped
@@ -90,7 +90,7 @@ pub(crate) struct H2Conn {
     client: Dir,
     server: Dir,
     streams: BTreeMap<u32, H2Stream>,
-    /// Response body bytes buffered across all streams, capped at `CONN_BUFFER_CAP`.
+    /// Body bytes buffered across all streams, capped at `CONN_BUFFER_CAP`.
     buffered: usize,
     /// Joined mid-stream or a request head was lost: the client's HPACK table is unknown, so requests cannot
     /// be matched; any response stream is tracked and its usage read from DATA, with the host unknown.
@@ -194,6 +194,12 @@ impl H2Conn {
         } else {
             CONN_BUFFER_CAP
         };
+        // The stream a client gap cut is not known, and a body with a hole could name a wrong model.
+        if request && gap != H2Gap::None {
+            for s in streams.values_mut() {
+                *buffered = buffered.saturating_add_signed(s.drop_request_body());
+            }
+        }
         // The stream a server gap cut is not known, so every session stream drops its unfinished line rather
         // than join the bytes around the gap into a wrong report.
         if !request && gap != H2Gap::None {
@@ -257,7 +263,7 @@ impl H2Conn {
         self.streams.values().any(waits)
     }
 
-    /// Response bytes held across all streams.
+    /// Body bytes held across all streams.
     pub(crate) fn held(&self) -> usize {
         self.buffered
     }
@@ -428,7 +434,24 @@ fn on_frame(
                 drop_stream(stream, streams, buffered, on);
             }
         }
-        // Request DATA and END_STREAM carry nothing to record; `Frame` is non-exhaustive.
+        // The client's own DATA, END_STREAM and RST_STREAM only feed, end or cut the body that may name the model.
+        Frame::Data { stream, data } => {
+            if let Some(s) = streams.get_mut(&stream) {
+                let room = cap.saturating_sub(*buffered);
+                *buffered = buffered.saturating_add_signed(s.request_data(data, room));
+            }
+        }
+        Frame::StreamEnd { stream } => {
+            if let Some(s) = streams.get_mut(&stream) {
+                *buffered = buffered.saturating_add_signed(s.end_request());
+            }
+        }
+        Frame::Reset { stream } => {
+            if let Some(s) = streams.get_mut(&stream) {
+                *buffered = buffered.saturating_add_signed(s.drop_request_body());
+            }
+        }
+        // `Frame` is non-exhaustive.
         _ => {}
     }
 }

@@ -44,7 +44,7 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 
 | Label | Value |
 |---|---|
-| `model` | the model the response names; if none (Gemini Decisions, Bedrock Converse), the request's top-level `model` or the model ID in a Bedrock `/model/{id}/...` path (an inference profile ARN is left out); with neither, `unknown`. A value is taken only if it is 1 to 128 printable ASCII characters (no spaces) |
+| `model` | the model the response names; if none (Gemini Decisions, Bedrock Converse), the request's top-level `model` (over HTTP/2, of a body up to 4 KB) or the model ID in a Bedrock `/model/{id}/...` path (an inference profile ARN is left out); with neither, `unknown`. A value is taken only if it is 1 to 128 printable ASCII characters (no spaces) |
 | `transport` | `tls`, or `plain` for a call captured at the socket ([plain HTTP](guides/plaintext.md)); on requests, tokens and latency only |
 | `operation` | `chat`, `embeddings`, or `agent_session` for the tokens of a [Managed Agents session](#managed-agents-sessions); on requests, tokens and latency |
 | `modality` | `text`, `image`, `audio` or `video`, on tokens; text is what remains after the others |
@@ -133,7 +133,7 @@ LLM USAGE OVER CAP | PID: 4242 | Model: gpt-5.6 | Output: 273250 | Cap: 16384 | 
 The cap is `max_completion_tokens` or `max_output_tokens` (OpenAI; reasoning counts toward it), or `max_tokens`, `generationConfig.maxOutputTokens` or `inferenceConfig.maxTokens`, where only the visible output is compared because providers differ on whether reasoning counts. It is times `n`, `best_of` or `candidateCount` when the request asks for several choices, and non-text output (audio, images) is left out. Not checked, as the cap may not bound all the output:
 
 - a request with server-side tools (web search, code execution, an MCP server), Predicted Outputs or Anthropic context management, which can bill more than one generation under one cap, and a server-side fallback;
-- HTTP/2 requests and WebSocket sessions, for now: only HTTP/1.1 request bodies are read.
+- HTTP/2 requests and WebSocket sessions, for now: the cap is read only from HTTP/1.1 request bodies.
 
 ## Example
 
