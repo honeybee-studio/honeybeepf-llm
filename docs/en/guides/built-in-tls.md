@@ -5,7 +5,7 @@
 
 Some programs carry their own TLS library and export no TLS function, so the usual probes see none of their calls: Bun builds such as Claude Code and OpenCode (BoringSSL), and Rust programs on rustls with aws-lc such as Codex and Goose. With this setting the agent also probes the cipher those libraries encrypt each TLS record with.
 
-Claude Code is recorded. Codex is recorded, over its WebSocket and its HTTP fallback, when it runs on rustls, as with `SSL_CERT_FILE` set; otherwise it uses a static OpenSSL that is not probed yet ([#323](https://github.com/honeybee-studio/honeybeepf-llm/issues/323)). If Claude Code is all you need to cost, its own OpenTelemetry export (`CLAUDE_CODE_ENABLE_TELEMETRY=1`) reports its tokens and cost without this setting.
+Claude Code is recorded. Newer versions may send some requests to `/v1/messages/threads/<id>/messages`: one is recorded if its answer reports tokens as Messages does, and otherwise counted in [`honeybeepf_llm_responses_unparsed_total`](../metrics.md#calls-seen-but-not-recorded). We have not seen such a request yet (checked with 2.1.358). Codex is recorded, over its WebSocket and its HTTP fallback, when it runs on rustls, as with `SSL_CERT_FILE` set; otherwise it uses a static OpenSSL that is not probed yet ([#323](https://github.com/honeybee-studio/honeybeepf-llm/issues/323)). If Claude Code is all you need to cost, its own OpenTelemetry export (`CLAUDE_CODE_ENABLE_TELEMETRY=1`) reports its tokens and cost without this setting.
 
 ```yaml
 builtinProbes:

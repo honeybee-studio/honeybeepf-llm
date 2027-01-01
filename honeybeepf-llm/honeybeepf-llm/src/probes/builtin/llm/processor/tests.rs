@@ -533,6 +533,24 @@ fn test_messages_after_count_tokens_is_recorded() {
 }
 
 #[test]
+fn test_a_message_sent_to_a_thread_is_recorded_or_counted() {
+    let to_thread = String::from_utf8_lossy(MESSAGES_REQUEST).replacen(
+        "/v1/messages",
+        "/v1/messages/threads/thread_01/messages?beta=true",
+        1,
+    );
+    let mut p = StreamProcessor::new();
+    let same_shape = h1("application/json", MESSAGES_RESPONSE);
+    let out = exchange(&mut p, to_thread.as_bytes(), &same_shape);
+    assert_eq!(count(&out, Outcome::Recorded), 1, "{out:?}");
+    // An answer without the usage of Messages must not pass unnoticed.
+    let other = h1("application/json", r#"{"id":"msg_1","tokens":{"in":3}}"#);
+    let out = exchange(&mut p, to_thread.as_bytes(), &other);
+    assert_eq!(count(&out, Outcome::Recorded), 0, "{out:?}");
+    assert_eq!(unparsed(&out).len(), 1, "{out:?}");
+}
+
+#[test]
 fn test_responses_compact_after_input_tokens_is_recorded() {
     let input_tokens = b"POST /v1/responses/input_tokens HTTP/1.1\r\nHost: api.openai.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"gpt-6\",\"input\":\"Hello\"}";
     let compact = b"POST /v1/responses/compact HTTP/1.1\r\nHost: api.openai.com\r\nContent-Type: application/json\r\n\r\n{\"model\":\"gpt-6\",\"input\":\"Hello\"}";
