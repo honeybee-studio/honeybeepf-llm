@@ -168,13 +168,13 @@
     },
     {
       "name": "gemini",
-      "note": "Gemini API and Vertex embeddings (:embedContent, :batchEmbedContents); input tokens only, so completion_optional, and usageMetadata is often absent (then counted as usage_absent, not recorded). Listed before the chat entry and guarded by required_root_field 'embedding' (the single-embedding envelope) so it does not claim a chat body, which also reads usageMetadata.promptTokenCount with completion_optional; the response has no model field, so the model stays unknown.",
+      "note": "Gemini API and Vertex embeddings (:embedContent); input tokens only, so completion_optional, and usageMetadata is often absent (then counted as usage_absent, not recorded). Listed before the chat entry and guarded by required_root_field 'embedding' (the single-embedding envelope) so it does not claim a chat body, which also reads usageMetadata.promptTokenCount with completion_optional; the response has no model field, so the model stays unknown.",
       "hosts": [
         "generativelanguage.googleapis.com",
         "aiplatform.googleapis.com",
         "aiplatform.*.rep.googleapis.com"
       ],
-      "paths": [":embedContent$", ":batchEmbedContents$"],
+      "paths": [":embedContent$"],
       "operation": "embeddings",
       "response": {
         "usage_path": "usageMetadata",
@@ -182,7 +182,29 @@
         "completion_tokens": "candidatesTokenCount",
         "completion_optional": true,
         "model_path": "modelVersion",
-        "required_root_field": "embedding"
+        "required_root_field": "embedding",
+        "input_modality_array": "promptTokenDetails"
+      },
+      "request_extractor": "none"
+    },
+    {
+      "name": "gemini",
+      "note": "Gemini batch embeddings (:batchEmbedContents): read like the entry above, but the vectors are in the root field 'embeddings'.",
+      "hosts": [
+        "generativelanguage.googleapis.com",
+        "aiplatform.googleapis.com",
+        "aiplatform.*.rep.googleapis.com"
+      ],
+      "paths": [":batchEmbedContents$"],
+      "operation": "embeddings",
+      "response": {
+        "usage_path": "usageMetadata",
+        "prompt_tokens": "promptTokenCount",
+        "completion_tokens": "candidatesTokenCount",
+        "completion_optional": true,
+        "model_path": "modelVersion",
+        "required_root_field": "embeddings",
+        "input_modality_array": "promptTokenDetails"
       },
       "request_extractor": "none"
     },
