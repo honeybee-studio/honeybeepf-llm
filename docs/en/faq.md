@@ -46,7 +46,7 @@ We would not. The agent is built for cost allocation: which namespace, workload 
 
 ## What does it need on the nodes?
 
-Linux 5.10 or later, or a RHEL 8.10, 9.6 or 9.7 kernel, with BTF, on x86-64 or arm64. The agent is not a privileged container, but it reaches the whole node: it shares the host PID namespace (`hostPID`) and adds `BPF`, `PERFMON`, `SYS_ADMIN` and `SYS_PTRACE` (and `NET_ADMIN` and `SYS_RESOURCE` on older kernels), with which it can read the memory of any process on the node. Each one is explained in [Install](install.md#permissions-and-resources) and the [security review](security-review.md#2-privileges). It runs on Linux nodes only, and not where DaemonSets with these settings are refused, such as EKS Fargate and GKE Autopilot.
+Linux 5.10 or later, or a RHEL 8.10, 9.6 or 9.7 kernel, with BTF, on x86-64 or arm64. The agent is not a privileged container, but it reaches the whole node: it shares the host PID namespace (`hostPID`) and adds `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE` and `DAC_READ_SEARCH` (and `NET_ADMIN` and `SYS_RESOURCE` on older kernels), with which it can read the memory of any process and any file on the node. Each one is explained in [Install](install.md#permissions-and-resources) and the [security review](security-review.md#2-privileges). It runs on Linux nodes only, and not where DaemonSets with these settings are refused, such as EKS Fargate and GKE Autopilot.
 
 ## Does it work without Kubernetes?
 

@@ -121,7 +121,7 @@ The ServiceMonitor scrapes the Collector's `prometheus` port, 8889. To use a Col
 
 ## Permissions and resources
 
-The agent needs `hostPID` and the `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN` and `SYS_RESOURCE` capabilities, and requests 50m CPU / 128Mi per node (limits 1 CPU / 1Gi); see [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml).
+The agent needs `hostPID` and the `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `DAC_READ_SEARCH`, `NET_ADMIN` and `SYS_RESOURCE` capabilities, and requests 50m CPU / 128Mi per node (limits 1 CPU / 1Gi); see [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml).
 
 Two of those capabilities are only needed on older kernels. The chart grants them so one install works on every node; if all your nodes run a newer kernel, you can remove them:
 
@@ -130,15 +130,15 @@ Two of those capabilities are only needed on older kernels. The chart grants the
 | `NET_ADMIN` | a kernel before 6.9 | the agent creates a socket map at startup, even with plaintext capture off, and those kernels require `NET_ADMIN` for it | 6.9 or later |
 | `SYS_RESOURCE` | a kernel before 5.11 | those kernels count BPF map memory against the memlock limit, which the agent raises at startup | 5.11 or later |
 
-Setting the list replaces it, so keep the other four, for example on nodes that all run 6.9 or later:
+Setting the list replaces it, so keep the other five, for example on nodes that all run 6.9 or later:
 
 ```yaml
 securityContext:
   capabilities:
-    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE]
+    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE, DAC_READ_SEARCH]
 ```
 
-If a capability the node's kernel needs is missing, the agent exits at startup with `Operation not permitted` while creating a map.
+If a capability the node's kernel needs is missing, the agent exits at startup with `Operation not permitted` while creating a map. Without `DAC_READ_SEARCH` it starts, but does not record a program that runs as a non-root user and whose TLS library file was deleted: Java with netty-tcnative, which deletes the library once it is loaded, or a program still running after a package upgrade replaced its library.
 
 ## Uninstall
 

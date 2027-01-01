@@ -99,6 +99,37 @@ EOF
 export KUBECONFIG=/tmp/kubeconfig.yaml
 export LLM_PROVIDERS_CONFIG='{"providers":[{"name":"vllm","hosts":["127.0.0.1"],"plaintext":{"port":18080}}]}'
 
+# A non-root program that started before the agent and whose libssl file is gone, as netty-tcnative deletes its own
+# and a package upgrade replaces one in use: only a capability of the chart lets the agent open that library.
+mkdir -m 755 /tmp/deleted-lib
+cp "$(python3 -c 'import ssl; print(next(l.split()[-1] for l in open("/proc/self/maps") if "/libssl.so" in l))')" /tmp/deleted-lib/
+cat > /tmp/deleted_lib.py <<'PY'
+import http.client, os, ssl, time
+print("loaded", flush=True)
+while not os.path.exists("/tmp/deleted-lib-call"):
+    time.sleep(0.1)
+c = http.client.HTTPSConnection("api.openai.com", context=ssl._create_unverified_context(), timeout=5)
+c.request("POST", "/v1/chat/completions", '{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}',
+          {"Authorization": "Bearer fake-test-key", "Content-Type": "application/json"})
+response = c.getresponse()
+response.read()  # the token counts are in the body
+print("client of a deleted libssl ->", response.status)
+PY
+# As that user from its start: the kernel gives root the /proc files of a program that changes its user while it runs.
+LD_LIBRARY_PATH=/tmp/deleted-lib setpriv --reuid=65534 --regid=65534 --clear-groups \
+  python3 /tmp/deleted_lib.py > /tmp/deleted_lib.log 2>&1 &
+DELETED_LIB_PID=$!
+for _ in $(seq 1 50); do
+  grep -q loaded /tmp/deleted_lib.log && break
+  sleep 0.1
+done
+rm -r /tmp/deleted-lib
+grep -q '/tmp/deleted-lib/libssl.* (deleted)' "/proc/$DELETED_LIB_PID/maps" || {
+  cat /tmp/deleted_lib.log
+  echo "::error::the client does not use the deleted libssl"
+  exit 1
+}
+
 # Run the agent with only the chart's capabilities in its bounding set, as the DaemonSet does, so a capability the
 # agent needs but the chart does not grant fails here instead of on a user's node (CI itself runs as root).
 CHART_CAPS=$(sed -n '/^securityContext:/,/^resources:/p' charts/honeybeepf-llm/values.yaml | tr -d '\r' \
@@ -107,7 +138,7 @@ echo "agent capabilities: ${CHART_CAPS//$'\n'/ }"
 cat > /tmp/capexec.py <<'PY'
 import ctypes, os, sys
 # Capability numbers from linux/capability.h; a name the chart adds must be listed here.
-NUMBERS = {"NET_ADMIN": 12, "SYS_PTRACE": 19, "SYS_ADMIN": 21, "SYS_RESOURCE": 24, "PERFMON": 38, "BPF": 39}
+NUMBERS = {"DAC_READ_SEARCH": 2, "NET_ADMIN": 12, "SYS_PTRACE": 19, "SYS_ADMIN": 21, "SYS_RESOURCE": 24, "PERFMON": 38, "BPF": 39}
 PR_CAPBSET_DROP = 24
 split = sys.argv.index("--")
 keep = {NUMBERS[name] for name in sys.argv[1:split]}
@@ -124,7 +155,8 @@ AGENT_PID=$!
 # ~5s for BPF program load + verifier, ~3s for libssl scan / uprobe attach
 sleep 8
 
-# One call per case the token check below expects: OpenAI JSON, SSE and gzip, then Anthropic with a cache read.
+# One call per case the token check below expects: OpenAI JSON, SSE and gzip, Anthropic with a cache read, then
+# OpenAI JSON from the client of the deleted libssl.
 call() {
   curl -sk --http1.1 --max-time 5 -X POST "$1" \
     -H 'Authorization: Bearer fake-test-key' \
@@ -137,6 +169,9 @@ call https://api.openai.com/v1/chat/completions "$CHAT"
 call https://api.openai.com/v1/chat/completions '{"model":"gpt-4o","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hi"}]}'
 call https://api.openai.com/v1/chat/completions "$CHAT" -H 'X-Smoke-Gzip: 1'
 call https://api.anthropic.com/v1/messages '{"model":"claude-test","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}'
+touch /tmp/deleted-lib-call
+wait "$DELETED_LIB_PID" || true
+cat /tmp/deleted_lib.log
 
 sleep 3
 
@@ -169,8 +204,8 @@ grep -qE 'Active probe registered: llm' /tmp/boot.log
 plain=$(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/boot.log)
 openai=$(grep -c 'LLM SUCCESS .*Model: gpt-4o .*Tokens: 15 (Prompt: 11, Compl: 4).* List cost: [<$]' <<<"$plain" || true)
 anthropic=$(grep -c 'LLM SUCCESS .*Model: claude-test .*Tokens: 140 (Prompt: 125, Compl: 15, Cache read: 100, Cache write: 0).* List cost: no price known (unknown_model)' <<<"$plain" || true)
-echo "token check: openai $openai/3 (json, sse, gzip), anthropic $anthropic/1"
-if [ "$openai" -ne 3 ] || [ "$anthropic" -ne 1 ]; then
+echo "token check: openai $openai/4 (json, sse, gzip, deleted libssl), anthropic $anthropic/1"
+if [ "$openai" -ne 4 ] || [ "$anthropic" -ne 1 ]; then
   echo "::error::token counts or list cost not recorded as expected on $(uname -r)"
   exit 1
 fi

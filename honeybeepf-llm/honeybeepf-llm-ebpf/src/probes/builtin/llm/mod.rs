@@ -285,9 +285,10 @@ fn emit_fragments(call: &SslCall, rw: u8, is_handshake: bool) {
         count(LlmStat::OutOfScope);
         return;
     }
-    let limit = capture_limit(LlmDirection::from(rw));
+    let dir = LlmDirection::from(rw);
+    let limit = capture_limit(dir);
     let truncated = (call.len as usize > limit) as u8;
-    // Calls over the limit were counted as truncated at fragment 0.
+    // Calls over the limit were counted at fragment 0; ReadTruncated stays for those alone.
     let tail_lost = |i: usize| {
         if i > 0 && call.len as usize <= limit {
             count(LlmStat::Truncated);
@@ -322,7 +323,7 @@ fn emit_fragments(call: &SslCall, rw: u8, is_handshake: bool) {
                 } else if matches!(outcome, Emitted::Empty) {
                     count(LlmStat::Empty);
                 } else if truncated != 0 {
-                    count(LlmStat::Truncated);
+                    count(LlmStat::over_limit(dir));
                 }
                 count(LlmStat::Submit);
             }

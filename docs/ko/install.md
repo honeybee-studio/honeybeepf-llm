@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 9ab4efe98bd5 -->
+<!-- translated from docs/en/install.md, git blob 0c0dcb8dc1bc -->
 
 # 설치 { #install }
 
@@ -126,7 +126,7 @@ ServiceMonitor는 Collector의 `prometheus` 포트인 8889를 스크레이프합
 
 ## 권한과 리소스 { #permissions-and-resources }
 
-에이전트에는 `hostPID`와 `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN`, `SYS_RESOURCE` capability가 필요하며, 노드마다 50m CPU / 128Mi를 요청합니다(제한 1 CPU / 1Gi). [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml)을 참고하세요.
+에이전트에는 `hostPID`와 `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `DAC_READ_SEARCH`, `NET_ADMIN`, `SYS_RESOURCE` capability가 필요하며, 노드마다 50m CPU / 128Mi를 요청합니다(제한 1 CPU / 1Gi). [`values.yaml`](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/honeybeepf-llm/values.yaml)을 참고하세요.
 
 이 중 두 기능은 오래된 커널에서만 필요합니다. 차트는 한 번 설치로 모든 노드에서 동작하도록 이 기능을 부여합니다. 모든 노드가 더 새로운 커널을 실행한다면 제거해도 됩니다.
 
@@ -135,15 +135,15 @@ ServiceMonitor는 Collector의 `prometheus` 포트인 8889를 스크레이프합
 | `NET_ADMIN` | 6.9 이전 커널 | 에이전트는 평문 캡처를 꺼도 시작할 때 소켓 맵을 만들며, 이 커널은 여기에 `NET_ADMIN`을 요구합니다 | 6.9 이상 |
 | `SYS_RESOURCE` | 5.11 이전 커널 | 이 커널은 BPF 맵 메모리를 memlock 제한에 포함하며, 에이전트는 시작할 때 이 제한을 올립니다 | 5.11 이상 |
 
-목록을 설정하면 기존 목록을 대체하므로 나머지 네 개는 남겨 둡니다. 예를 들어 모든 노드가 6.9 이상을 실행한다면 다음과 같습니다.
+목록을 설정하면 기존 목록을 대체하므로 나머지 다섯 개는 남겨 둡니다. 예를 들어 모든 노드가 6.9 이상을 실행한다면 다음과 같습니다.
 
 ```yaml
 securityContext:
   capabilities:
-    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE]
+    add: [BPF, PERFMON, SYS_ADMIN, SYS_PTRACE, DAC_READ_SEARCH]
 ```
 
-노드의 커널이 요구하는 기능이 빠져 있으면, 에이전트는 시작할 때 맵을 만들다가 `Operation not permitted`로 종료됩니다.
+노드의 커널이 요구하는 기능이 빠져 있으면, 에이전트는 시작할 때 맵을 만들다가 `Operation not permitted`로 종료됩니다. `DAC_READ_SEARCH`가 없으면 시작은 되지만, root가 아닌 사용자로 실행되고 TLS 라이브러리 파일이 이미 삭제된 프로그램은 기록하지 못합니다. 라이브러리를 읽어 들인 뒤 파일을 지우는 netty-tcnative를 쓰는 Java나, 패키지 업그레이드로 라이브러리가 바뀐 뒤에도 계속 실행 중인 프로그램이 그렇습니다.
 
 ## 제거 { #uninstall }
 

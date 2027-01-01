@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob afc79c08b3c0 -->
+<!-- translated from docs/en/metrics.md, git blob 37e570c56219 -->
 
 # 메트릭 { #metrics }
 
@@ -29,7 +29,7 @@
 | 메트릭 | 유형 | 레이블 | 나타내는 것 |
 |---|---|---|---|
 | `honeybeepf_active_probes` | 게이지 | `probe`, `k8s_node_name` | 노드에 붙은 프로브. 에이전트가 조용해졌을 때의 [알림](alerts.md)은 이 메트릭의 시리즈 수를 셈 |
-| `honeybeepf_llm_events_total` | 카운터 | `stage`, `k8s_node_name` | 커널 안의 TLS·평문 HTTP 이벤트를 단계별로 셈: `enter`, `submit`, `reserve_fail`(링 버퍼 가득 참), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_llm_events_total` | 카운터 | `stage`, `k8s_node_name` | 커널 안의 TLS·평문 HTTP 이벤트를 단계별로 셈: `enter`, `submit`, `reserve_fail`(링 버퍼 가득 참), `discard`, `empty`, `truncated`(4 KB를 넘는 쓰기), `read_truncated`(16 KB를 넘는 읽기), `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
 | `honeybeepf_llm_h2_resynced_total` | 카운터 | 파드 레이블 | 캡처 공백 뒤 다시 동기화한 HTTP/2 방향 |
 | `honeybeepf_llm_h2_midjoin_recorded_total` | 카운터 | 파드 레이블 | 에이전트가 스트림 도중에 합류한 HTTP/2 연결에서 기록한 호출. 호스트는 알 수 없음 |
 | `honeybeepf_llm_provider_config_info` | 게이지, 항상 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | 에이전트가 호출을 매칭할 때 쓰는 프로바이더 집합 |
@@ -110,6 +110,8 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `usage_unsupported` | 읽으면 토큰 수가 틀리게 나오므로 에이전트가 usage를 읽지 않는 엔드포인트로 간 호출. `completion_tokens`에서 사고(thinking) 토큰이 빠지는 Gemini의 OpenAI 호환 Chat Completions(Gemini API와 Vertex AI)가 해당함([프로바이더](providers.md#openai-compatible-providers)). 토큰과 비용 없이 일부러 집계함. 버려진 호출이 아님 |
 
 링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`honeybeepf_llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다. WebSocket은 1시간, 응답이 아직 시작되지 않은 호출은 65분 동안 유지합니다. 스트리밍이 아닌 호출은 그만큼 걸릴 수 있기 때문입니다.
+
+TLS 읽기는 16 KB까지, 쓰기는 4 KB까지 캡처합니다. 그보다 긴 읽기는 `honeybeepf_llm_events_total{stage="read_truncated"}`에 집계됩니다. 응답 바이트를 잃은 것이며, 그 안에 usage가 있었을 수 있습니다. 그보다 긴 쓰기는 `stage="truncated"`에 집계되며, usage는 응답에서 읽으므로 잃지 않습니다. 긴 프롬프트와 노드에 있는 HTTP/2 서버의 큰 쓰기가 여기에 집계됩니다. `truncated`는 16 KB 이하의 읽기에서 뒷부분을 잃은 경우(예: 링 버퍼가 가득 참)도 셉니다.
 
 평문 HTTP 수신은 64 KB까지 통째로 캡처합니다. 루프백이나 GRO 이후 skb 하나가 담을 수 있는 최대 크기입니다. 그보다 큰 수신은 호출이 여전히 기록되는지와 관계없이 `honeybeepf_llm_events_total{stage="plain_recv_truncated"}`에 집계되며, 그 usage는 처음 64 KB 안에 있을 때만 읽습니다.
 

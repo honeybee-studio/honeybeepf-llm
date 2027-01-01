@@ -5,6 +5,7 @@
 use std::{collections::HashMap, fs::File, os::unix::fs::FileExt};
 
 use anyhow::{Context, Result, anyhow, bail};
+use log::debug;
 use object::{
     Endianness, elf,
     read::{
@@ -28,6 +29,16 @@ const PCLNTAB_GO120: u32 = 0xffff_fff1;
 /// Oldest Go whose tables this parser reads; it is also past the register ABI on amd64 and arm64.
 const MIN_GO: (u32, u32) = (1, 20);
 const ARM64_RET: u32 = 0xd65f_03c0;
+/// Bytes read for a function's stack check; the longest one Go writes is 28 bytes.
+const CHECK_READ: u64 = 64;
+/// Offset in the goroutine of the stack limit that Go code checks (`stackguard0`).
+const STACK_GUARD: u64 = 16;
+/// The arm64 check: load the limit into R16, compare SP or R17 with it, then branch if lower or same.
+const ARM64_LOAD_GUARD: u32 = 0xf940_0b90;
+const ARM64_CMP_GUARD: [u32; 2] = [0xeb30_63ff, 0xeb10_023f];
+const ARM64_BRANCH_MASK: u32 = 0xff00_001f;
+const ARM64_BLS: u32 = 0x5400_0009;
+const ARM64_BLO: u32 = 0x5400_0003;
 /// Sections the linker puts the runtime's moduledata in: Go 1.26+, then older.
 const MODULEDATA_SECTIONS: [&[u8]; 2] = [b".go.module", b".noptrdata"];
 /// Word indexes in moduledata: the pclntab header, then the slices (pointer, length, capacity) and
@@ -61,6 +72,8 @@ pub enum GoArch {
 pub struct GoTlsTargets {
     pub version: String,
     pub arch: GoArch,
+    /// Just after the stack check, as `read` is: when the stack grows or the goroutine is preempted there,
+    /// Go starts the function again, and a probe at its entry would run twice for one call.
     pub write: u64,
     pub read: u64,
     /// Every return instruction in `Read`, where its result and buffer are read.
@@ -131,8 +144,8 @@ pub fn inspect(path: &str) -> Result<Option<GoTlsTargets>> {
     Ok(Some(GoTlsTargets {
         version,
         arch: elf.arch,
-        write: elf.code_offset(write)?,
-        read: elf.code_offset(read)?,
+        write: body_offset(&elf, write, WRITE, path)?,
+        read: body_offset(&elf, read, READ, path)?,
         read_returns,
         close: funcs[2].map(|f| elf.code_offset(f)).transpose()?,
     }))
@@ -503,6 +516,68 @@ fn name_offsets(elf: &Elf, md: &Moduledata, names: &[&str]) -> Result<Vec<Option
         off += last as u64 + 1;
     }
     Ok(found)
+}
+
+/// File offset of `func`'s first instruction after its stack check, or of its entry if it starts with none.
+fn body_offset(elf: &Elf, func: Func, name: &str, path: &str) -> Result<u64> {
+    let base = elf.code_offset(func)?;
+    let code = elf.read(base, usize::try_from(func.size.min(CHECK_READ))?)?;
+    let check = match elf.arch {
+        GoArch::Amd64 => x86_stack_check(&code),
+        GoArch::Arm64 => arm64_stack_check(&code),
+    };
+    let Some(len) = check.filter(|&len| len < code.len()) else {
+        debug!("{name} probed at its entry, no known stack check there: {path}");
+        return Ok(base);
+    };
+    Ok(base + len as u64)
+}
+
+/// Length of the stack check x86-64 `code` starts with (Go's `stacksplit`). It writes only R12 and the
+/// flags, so the arguments and the goroutine are still in their registers after it.
+fn x86_stack_check(code: &[u8]) -> Option<usize> {
+    use iced_x86::{Decoder, DecoderOptions, Mnemonic, Register};
+    let mut compared = false;
+    for ins in &mut Decoder::new(64, code, DecoderOptions::NONE) {
+        let to = ins.op0_register();
+        match ins.mnemonic() {
+            Mnemonic::Jbe if compared => return usize::try_from(ins.next_ip()).ok(),
+            _ if compared => return None,
+            Mnemonic::Cmp => {
+                compared = matches!(to, Register::RSP | Register::R12)
+                    && ins.memory_base() == Register::R14
+                    && ins.memory_displacement64() == STACK_GUARD;
+                if !compared {
+                    return None;
+                }
+            }
+            // A large frame: SP less the frame goes to R12 first, with a branch if that wraps.
+            Mnemonic::Lea | Mnemonic::Mov | Mnemonic::Sub if to == Register::R12 => {}
+            Mnemonic::Jb => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Length of the stack check arm64 `code` starts with, which writes only R16, R17, R27 and the flags.
+fn arm64_stack_check(code: &[u8]) -> Option<usize> {
+    let mut words = code.as_chunks::<4>().0.iter().enumerate();
+    let mut next = || words.next().map(|(i, w)| (i, u32::from_le_bytes(*w)));
+    if next()?.1 != ARM64_LOAD_GUARD {
+        return None;
+    }
+    loop {
+        let (_, word) = next()?;
+        if ARM64_CMP_GUARD.contains(&word) {
+            let (i, branch) = next()?;
+            return (branch & ARM64_BRANCH_MASK == ARM64_BLS).then_some(4 * (i + 1));
+        }
+        // A large frame: SP less the frame goes to R17, its size through R27, with a branch if that wraps.
+        if !matches!(word & 0x1f, 17 | 27) && word & ARM64_BRANCH_MASK != ARM64_BLO {
+            return None;
+        }
+    }
 }
 
 /// File offsets of the return instructions in `func`.

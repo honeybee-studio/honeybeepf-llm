@@ -108,8 +108,10 @@ pub enum LlmStat {
     Discard,
     /// Submitted without payload (buf_filled = 0), SSL_free included.
     Empty,
-    /// Call sent with bytes missing (> capture_limit, or no room later).
+    /// Write over `capture_limit`, or a Read within it whose later fragment was lost.
     Truncated,
+    /// Read over `capture_limit`: response bytes, and usage with them, can be lost.
+    ReadTruncated,
     /// Handshake events submitted.
     Handshake,
     /// Fragments after the first (offset > 0), a subset of `Submit`.
@@ -124,13 +126,14 @@ pub enum LlmStat {
 
 impl LlmStat {
     /// Every counter, in map-index order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Enter,
         Self::Submit,
         Self::ReserveFail,
         Self::Discard,
         Self::Empty,
         Self::Truncated,
+        Self::ReadTruncated,
         Self::Handshake,
         Self::Fragment,
         Self::Filtered,
@@ -148,11 +151,21 @@ impl LlmStat {
             Self::Discard => "discard",
             Self::Empty => "empty",
             Self::Truncated => "truncated",
+            Self::ReadTruncated => "read_truncated",
             Self::Handshake => "handshake",
             Self::Fragment => "fragment",
             Self::Filtered => "filtered",
             Self::PlainRecvTruncated => "plain_recv_truncated",
             Self::OutOfScope => "out_of_scope",
+        }
+    }
+
+    /// The counter of a TLS call longer than `capture_limit(dir)`.
+    #[inline(always)]
+    pub const fn over_limit(dir: LlmDirection) -> Self {
+        match dir {
+            LlmDirection::Read => Self::ReadTruncated,
+            _ => Self::Truncated,
         }
     }
 }
@@ -340,6 +353,13 @@ mod tests {
             );
         }
         assert_eq!(LlmStat::PlainRecvTruncated.name(), "plain_recv_truncated");
+    }
+
+    #[test]
+    fn a_cut_read_is_counted_apart_from_a_cut_write() {
+        let stage = |dir| LlmStat::over_limit(dir).name();
+        assert_eq!(stage(LlmDirection::Read), "read_truncated");
+        assert_eq!(stage(LlmDirection::Write), "truncated");
     }
 
     #[test]

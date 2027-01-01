@@ -24,7 +24,7 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 | Metric | Type | Labels | What it shows |
 |---|---|---|---|
 | `honeybeepf_active_probes` | gauge | `probe`, `k8s_node_name` | probes attached on the node; the [alert](alerts.md) for an agent gone silent counts its series |
-| `honeybeepf_llm_events_total` | counter | `stage`, `k8s_node_name` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_llm_events_total` | counter | `stage`, `k8s_node_name` | TLS and plain-HTTP events in the kernel by stage: `enter`, `submit`, `reserve_fail` (ring buffer full), `discard`, `empty`, `truncated` (a write over 4 KB), `read_truncated` (a read over 16 KB), `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
 | `honeybeepf_llm_h2_resynced_total` | counter | the pod labels | HTTP/2 directions re-anchored after a capture gap |
 | `honeybeepf_llm_h2_midjoin_recorded_total` | counter | the pod labels | calls recorded on an HTTP/2 connection the agent joined mid-stream, its host unknown |
 | `honeybeepf_llm_provider_config_info` | gauge, always 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | the provider set the agent matches calls with |
@@ -105,6 +105,8 @@ A Claude Managed Agents session runs its model calls on Anthropic's side, so the
 | `usage_unsupported` | a call to an endpoint whose usage the agent does not read because it would give wrong token counts: Gemini's OpenAI-compatible Chat Completions (Gemini API and Vertex AI), whose `completion_tokens` leave out thinking tokens ([providers](providers.md#openai-compatible-providers)). Counted on purpose, with no tokens or cost — not a dropped call |
 
 Not counted here: a read lost whole because the ring buffer was full (see `honeybeepf_llm_events_total{stage="reserve_fail"}`). A connection left idle for 300 s without being closed (for example a killed process) is dropped, and a call on it still waiting for usage is counted as `connection_closed`. A WebSocket is kept for an hour, and a call whose answer has not begun for 65 minutes, since a non-streaming call can take that long.
+
+A TLS read is captured up to 16 KB and a write up to 4 KB. A longer read is counted under `honeybeepf_llm_events_total{stage="read_truncated"}`: response bytes were lost, and usage may have been among them. A longer write is counted under `stage="truncated"` and loses no usage, which is read from the response; long prompts and the large writes of an HTTP/2 server on the node are counted there. `truncated` also counts a read of up to 16 KB whose later part was lost, for example to a full ring buffer.
 
 A plain-HTTP receive is captured whole up to 64 KB, the most one skb carries on loopback or after GRO. A larger one is counted under `honeybeepf_llm_events_total{stage="plain_recv_truncated"}`, whether or not the call is still recorded; its usage is read only when it falls in the first 64 KB.
 

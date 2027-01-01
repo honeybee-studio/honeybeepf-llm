@@ -23,8 +23,8 @@ eBPF uprobes, and exports metrics over OpenTelemetry.
   [namespace label](https://honeybee-studio.github.io/honeybeepf-llm/quickstart/#before-you-start) before the install.
 - An OpenTelemetry Collector (OTLP gRPC) to receive the metrics, or none to only read the agent log.
 
-The agent is not privileged. It adds the capabilities `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN` and
-`SYS_RESOURCE`, runs with `hostPID`, and mounts the host's cgroup tree, tracefs and debugfs read-only. The
+The agent is not privileged. It adds the capabilities `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `DAC_READ_SEARCH`,
+`NET_ADMIN` and `SYS_RESOURCE`, runs with `hostPID`, and mounts the host's cgroup tree, tracefs and debugfs read-only. The
 [security review](https://honeybee-studio.github.io/honeybeepf-llm/security-review/) explains each
 one and what the agent can and cannot see.
 
