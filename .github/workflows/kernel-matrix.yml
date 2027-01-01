@@ -143,7 +143,7 @@ jobs:
 
       - run: chmod +x bin/honeybeepf-llm
 
-      - uses: cilium/little-vm-helper@003bc00af42bdd704e8b0505dc47d571081a233a # v0.0.34
+      - uses: cilium/little-vm-helper@fc2d453af4bd06dabf69db583d5dcf1df7918928 # v0.0.35
         with:
           test-name: smoke-${{ matrix.kernel }}
           image: 'kind'
@@ -216,7 +216,7 @@ jobs:
       # arm64 lvh disk images are not self-booting (no firmware, Bootable()=false),
       # so a matching host kernel is pulled from the multi-arch
       # quay.io/lvh-images/kernel-images and passed to qemu with --kernel.
-      - uses: cilium/little-vm-helper@003bc00af42bdd704e8b0505dc47d571081a233a # v0.0.34
+      - uses: cilium/little-vm-helper@fc2d453af4bd06dabf69db583d5dcf1df7918928 # v0.0.35
         with:
           test-name: smoke-${{ matrix.kernel }}-arm64
           arch: arm64
