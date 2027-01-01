@@ -70,6 +70,7 @@ Where in the code: the uprobe table in `honeybeepf-llm/honeybeepf-llm/src/probes
 | `PERFMON` | attach uprobes, tracepoints and fentry, and read user memory |
 | `SYS_ADMIN` | the uprobe `perf_event_open`, which Ubuntu's 7.0 kernel refuses with `PERFMON` alone |
 | `SYS_PTRACE` | read other processes' `/proc/<pid>/root` and `/proc/<pid>/maps` to find their libssl, at most 1,048,576 lines and 128 MB of one process's maps; with the experimental AEAD scan on, also the memory of some processes, through `process_vm_readv` ([Data handling](#3-data-handling)) |
+| `DAC_READ_SEARCH` | open a TLS library whose file was deleted, through `/proc/<pid>/map_files`, when its process runs as another user. The kernel then lets the agent read any file on the node whatever its owner or mode |
 | `NET_ADMIN` | create the plaintext sockhash at start, even with plaintext off; kernels before 6.9 only |
 | `SYS_RESOURCE` | raise `RLIMIT_MEMLOCK`; kernels before 5.11 only |
 
@@ -108,7 +109,7 @@ No host path is mounted writable.
 No write verbs and no Secrets. With `builtinProbes.llm.priceSync.enabled`, a separate ServiceAccount runs the price sync CronJob, non-root and with no capabilities; its Role can get and patch one ConfigMap, the synced price table, and nothing else. The agent's role is cluster-wide: the agent watches only its own node's pods, but the token can read every pod spec in the cluster, including literal environment values. `watch` on services and endpointslices is granted but unused.
 
 !!! danger "If the agent is compromised"
-    These capabilities with uid 0 and `hostPID` amount to root on the node. `SYS_ADMIN` allows BPF programs that read or write any process's memory, and `SYS_PTRACE` with `hostPID` reaches every process's `/proc/<pid>/root`, including the host's own and filesystems that are not read-only. The agent's programs only read, but the boundary is the agent binary and image, not the kernel.
+    These capabilities with uid 0 and `hostPID` amount to root on the node. `SYS_ADMIN` allows BPF programs that read or write any process's memory, and `SYS_PTRACE` with `hostPID` reaches every process's `/proc/<pid>/root`, including the host's own and filesystems that are not read-only; `DAC_READ_SEARCH` reads the files there whatever their owner. The agent's programs only read, but the boundary is the agent binary and image, not the kernel.
 
 ## 3. Data handling
 
@@ -131,7 +132,7 @@ No write verbs and no Secrets. With `builtinProbes.llm.priceSync.enabled`, a sep
 | | |
 |---|---|
 | Which processes | only those whose executable file has `BoringSSL` or `AWS-LC` in its `.rodata`, checked once per file by reading the file; with `BUILTIN_PROBES__LLM_AEAD_EXECUTABLES` (e.g. `claude,codex`), only executables of those names; with `builtinProbes.llm.namespaces`, only processes in the containers of those namespaces' pods (a new pod's process waits up to 30 s for the pod watcher, then is not read) |
-| Which memory | the executable's own mappings and the one zero-filled mapping right after them, read-only through `process_vm_readv`, which needs ptrace access (`SYS_PTRACE`) but not the file permissions of `/proc/<pid>/mem`, so a process of any user is read without `DAC_OVERRIDE`. Never the heap, stacks, libraries or other mappings. Rescans read only the pages of those mappings the process wrote (`/proc/<pid>/pagemap`); for a process of another user that file is closed to the agent, so its rescans read the whole of those mappings |
+| Which memory | the executable's own mappings and the one zero-filled mapping right after them, read-only through `process_vm_readv`, which needs ptrace access (`SYS_PTRACE`) but not the file permissions of `/proc/<pid>/mem`. Never the heap, stacks, libraries or other mappings. Rescans read only the pages of those mappings the process wrote (`/proc/<pid>/pagemap`); without `DAC_READ_SEARCH` that file is closed to the agent for a process of another user, and its rescans read the whole of those mappings |
 | How long | until a table filled at run time is found, once per executable file; its later processes are not read. Otherwise up to 20 scans per process over about 30 minutes |
 | Where probes go | only at a table's functions, and only if each starts, in the executable file, checked and attached through one open copy of `/proc/<pid>/exe` (so a process cannot swap the file in between), with `endbr64` or `push rbp; mov rbp, rsp` on x86-64, or on the 4-byte grid on arm64. So a forged or chance table cannot put a probe inside an instruction, which would break every process of that file |
 | Kept | the file offsets of the table's functions, logged. The bytes read are dropped |

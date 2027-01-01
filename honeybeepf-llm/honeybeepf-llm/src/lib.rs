@@ -66,6 +66,7 @@ impl HoneyBeeEngine {
     pub fn new(settings: Settings, bytecode: &[u8]) -> Result<Self> {
         let kernel = KernelVersion::current().ok();
         bump_memlock_rlimit(kernel);
+        raise_open_file_limit();
         let tail_call_ok = u8::from(kernel.is_some_and(tail_call_allowed));
         info!(
             "LLM probes keep the task stack (empty tail call): {}",
@@ -227,19 +228,27 @@ impl HoneyBeeEngine {
             }
         }
 
+        // Before the scan of running processes: one that starts meanwhile is queued, and a file is probed only once.
+        let exec_watch = if self.dynamic_probes.is_empty() {
+            None
+        } else {
+            Some(setup_exec_watch(&mut self.bpf)?)
+        };
         self.attach_probes()?;
         health::spawn_writer();
 
         // Registered once, before waiting: a SIGTERM that arrives between waits is kept, not lost.
         let mut term = signal::unix::signal(SignalKind::terminate())?;
         // Start dynamic probe discovery if any dynamic probes are enabled
-        if self.dynamic_probes.is_empty() {
+        if let Some(exec_watch) = exec_watch {
+            // Can take seconds to attach, so the first scan does not wait for it; the second one finds what opened a
+            // TLS library meanwhile.
+            let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
+            self.rescan_processes();
+            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
+        } else {
             info!("Monitoring active. Press Ctrl-C to exit.");
             info!("{} received", stop_signal(&mut term).await);
-        } else {
-            let exec_watch = setup_exec_watch(&mut self.bpf)?;
-            let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
-            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
         }
         telemetry::shutdown_metrics();
 
@@ -284,7 +293,9 @@ impl HoneyBeeEngine {
                 },
                 _ = poll.tick() => {
                     for probe in &self.dynamic_probes {
-                        probe.poll(&mut self.bpf);
+                        if probe.poll(&mut self.bpf) {
+                            rescan.request();
+                        }
                     }
                 },
                 () = lib_notify.notified(), if self.nested_pidns => {
@@ -509,6 +520,26 @@ fn bump_memlock_rlimit(kernel: Option<KernelVersion>) {
     }
 }
 
+/// Raise the soft open-file limit to the hard one: each probe holds descriptors, and the usual soft limit of 1,024 is
+/// used up after fewer than 100 libraries.
+fn raise_open_file_limit() {
+    let mut rlim = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both calls get a pointer to `rlim`, which outlives them.
+    let raised = unsafe {
+        libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut rlim) == 0 && {
+            rlim.rlim_cur = rlim.rlim_max;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &raw const rlim) == 0
+        }
+    };
+    if !raised {
+        let e = std::io::Error::last_os_error();
+        warn!("Open-file limit not raised: {e}");
+    }
+}
+
 /// Whether BPF maps count against RLIMIT_MEMLOCK: before 5.11 (memcg accounting), or when the version is unknown.
 fn memlock_limits_maps(kernel: Option<KernelVersion>) -> bool {
     kernel.is_none_or(|k| k < KernelVersion::new(5, 11, 0))
@@ -581,6 +612,31 @@ mod tests {
         assert!(memlock_limits_maps(None));
         assert!(!memlock_limits_maps(Some(KernelVersion::new(5, 11, 0))));
         assert!(!memlock_limits_maps(Some(KernelVersion::new(6, 8, 0))));
+    }
+
+    /// Checked in a child of this test binary, as the limit is the whole process's.
+    #[test]
+    fn the_open_file_limit_is_raised_to_the_hard_one() -> std::io::Result<()> {
+        const CHILD: &str = "HB_TEST_OPEN_FILE_LIMIT_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            HoneyBeeEngine::new(Settings::default(), &empty_bpf_object()).expect("engine");
+            let limits = std::fs::read_to_string("/proc/self/limits")?;
+            let line = limits.lines().find(|l| l.starts_with("Max open files"));
+            let values: Vec<_> = line.unwrap_or_default().split_whitespace().collect();
+            assert_eq!(values[3..5], ["512", "512"], "soft and hard");
+            return Ok(());
+        }
+        let status = std::process::Command::new("sh")
+            .args(["-c", r#"ulimit -Sn 256; ulimit -Hn 512; exec "$0" "$@""#])
+            .arg(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "tests::the_open_file_limit_is_raised_to_the_hard_one",
+            ])
+            .env(CHILD, "1")
+            .status()?;
+        assert!(status.success());
+        Ok(())
     }
 
     #[tokio::test]
@@ -704,7 +760,7 @@ mod tests {
     }
 
     /// A 64-bit little-endian BPF ELF header with no sections, which aya loads without the kernel.
-    fn empty_bpf_object() -> Vec<u8> {
+    pub(crate) fn empty_bpf_object() -> Vec<u8> {
         let mut elf = vec![0x7f, b'E', b'L', b'F', 2, 1, 1];
         elf.resize(16, 0);
         // e_type ET_REL, e_machine EM_BPF, e_version 1; entry, offsets and flags stay 0.
@@ -716,18 +772,36 @@ mod tests {
         elf
     }
 
-    // Leaves the process-wide shutdown flag set; no other test in this binary reads it.
-    #[test]
-    fn test_startup_error_stops_blocking_readers() {
+    /// Held by a test that calls run(), which leaves the process-wide shutdown flag set.
+    static RUN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The object has no programs or maps, so run() fails at the first one it needs.
+    fn engine_that_cannot_start() -> HoneyBeeEngine {
         let settings = Settings {
             builtin_probes: BuiltinProbes {
-                // The object has no LLM maps, so attaching the LLM probe fails inside run().
                 llm: Some(true),
                 ..Default::default()
             },
         };
-        let engine =
-            HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads");
+        HoneyBeeEngine::new(settings, &empty_bpf_object()).expect("empty object loads")
+    }
+
+    #[test]
+    fn test_new_programs_are_watched_before_the_running_ones_are_scanned() {
+        let _run = RUN.lock();
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        let err = rt
+            .block_on(engine_that_cannot_start().run())
+            .expect_err("an empty object cannot start");
+        // The scan comes first if its LLM_STATS is what is missing.
+        assert!(format!("{err:#}").contains("probe_exec"), "{err:#}");
+    }
+
+    #[test]
+    fn test_startup_error_stops_blocking_readers() {
+        let _run = RUN.lock();
+        shutdown_flag().store(false, Ordering::Relaxed);
+        let engine = engine_that_cannot_start();
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
 
         let result = rt.block_on(async {
@@ -740,8 +814,7 @@ mod tests {
             });
             engine.run().await
         });
-        let err = result.expect_err("attaching the LLM probe fails");
-        assert!(format!("{err:#}").contains("LLM_STATS"), "{err:#}");
+        assert!(result.is_err(), "an empty object cannot start");
 
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {

@@ -4,7 +4,7 @@
 use crate::probes::builtin::llm::background::PendingCall;
 
 use super::agent_route::{session_created, session_event};
-use super::background::{defer, record_usage, settle_h2_poll};
+use super::background::{count_cut, defer, record_usage, settle_h2_poll};
 use super::*;
 
 impl StreamProcessor {
@@ -66,27 +66,8 @@ impl StreamProcessor {
                     path, ctx.pid, pod_str
                 );
             }
-            http::H2Event::Recorded {
-                usage,
-                start,
-                status,
-                midjoin,
-                matched,
-            } => {
-                record_usage(
-                    &usage,
-                    start,
-                    status,
-                    self.transport,
-                    &ctx.with_match(matched),
-                );
-                if midjoin {
-                    crate::telemetry::record_h2_midjoin(
-                        #[cfg(feature = "k8s")]
-                        ctx.pod_info.as_ref(),
-                    );
-                }
-                outcome = Outcome::Recorded;
+            event @ (http::H2Event::Recorded { .. } | http::H2Event::Unparsed { .. }) => {
+                outcome = settle_h2_call(event, self.transport, ctx);
             }
             http::H2Event::Deferred { id, start } => {
                 let call = PendingCall::new(
@@ -103,9 +84,6 @@ impl StreamProcessor {
                 background: state,
             } => {
                 outcome = settle_h2_poll(id, usage.map(|u| *u), state, background, self.transport);
-            }
-            http::H2Event::Unparsed { reason, matched } => {
-                outcome = Self::count_unparsed(reason, &ctx.with_match(matched));
             }
             http::H2Event::Session { session, event } => {
                 if let Outcome::Recorded =
@@ -186,5 +164,42 @@ impl StreamProcessor {
             LlmDirection::Read => std::mem::replace(&mut self.h2_gap_server, H2Gap::None),
             _ => H2Gap::None,
         }
+    }
+}
+
+/// Record or count an HTTP/2 call whose stream is over; other events settle no call here.
+pub(super) fn settle_h2_call(
+    event: http::H2Event,
+    transport: Transport,
+    ctx: &CallContext,
+) -> Outcome {
+    match event {
+        http::H2Event::Recorded {
+            usage,
+            start,
+            status,
+            midjoin,
+            matched,
+        } => {
+            record_usage(&usage, start, status, transport, &ctx.with_match(matched));
+            if midjoin {
+                crate::telemetry::record_h2_midjoin(
+                    #[cfg(feature = "k8s")]
+                    ctx.pod_info.as_ref(),
+                );
+            }
+            Outcome::Recorded
+        }
+        http::H2Event::Unparsed {
+            reason,
+            matched,
+            so_far,
+        } => count_cut(
+            reason,
+            so_far.as_deref(),
+            transport,
+            &ctx.with_match(matched),
+        ),
+        _ => Outcome::Pending,
     }
 }

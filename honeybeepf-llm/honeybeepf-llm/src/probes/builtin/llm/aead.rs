@@ -292,8 +292,8 @@ pub fn scan(pid: u32, ino: u64, written_only: bool) -> Result<Vec<Table>> {
 }
 
 /// Another process's memory, read with `process_vm_readv`. The kernel checks only ptrace access to the process
-/// (`CAP_SYS_PTRACE`), whereas opening `/proc/<pid>/mem` also takes the file's owner or `CAP_DAC_OVERRIDE`, which
-/// the chart does not grant: a process of another user could not be read.
+/// (`CAP_SYS_PTRACE`), whereas opening `/proc/<pid>/mem` also takes the file's owner or `CAP_DAC_READ_SEARCH`,
+/// so an agent without that one can still read a process of another user.
 struct Memory(libc::pid_t);
 
 impl Memory {

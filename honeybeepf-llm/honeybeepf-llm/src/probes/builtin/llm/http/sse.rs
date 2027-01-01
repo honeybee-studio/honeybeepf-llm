@@ -6,11 +6,12 @@ use serde_json::Value;
 use honeybeepf_llm_core::types::{SseChunkDelta, UsageInfo};
 
 use super::body::{is_responses_event, parse_response_json_value};
-use super::json;
+use super::{CutUsage, json};
 
 /// End-of-stream markers: OpenAI `finish_reason`, Anthropic `message_stop`, Gemini `finishReason`
-/// or prompt `blockReason`, OpenAI Responses terminal event types, Gemini Interactions completion.
-const SSE_END_MARKERS: [&str; 8] = [
+/// or prompt `blockReason`, OpenAI Responses, image and transcription terminal event types, Gemini
+/// Interactions completion.
+const SSE_END_MARKERS: [&str; 11] = [
     "\"finish_reason\"",
     "\"message_stop\"",
     "\"finishReason\"",
@@ -18,6 +19,9 @@ const SSE_END_MARKERS: [&str; 8] = [
     "\"response.completed\"",
     "\"response.failed\"",
     "\"response.incomplete\"",
+    "\"image_generation.completed\"",
+    "\"image_edit.completed\"",
+    "\"transcript.text.done\"",
     "\"interaction.completed\"",
 ];
 
@@ -237,7 +241,18 @@ impl SseCursor {
 
     /// The merged usage once an end marker or `[DONE]` has been read.
     pub(super) fn usage(&self) -> Option<UsageInfo> {
-        if self.aborted || !self.ended {
+        self.ended.then(|| self.usage_so_far()).flatten()
+    }
+
+    /// What a stream that stopped here had reported.
+    pub(super) fn cut_usage(&self) -> Option<CutUsage> {
+        let ended = self.ended;
+        self.usage_so_far().map(|usage| CutUsage { usage, ended })
+    }
+
+    /// The usage reported so far, final or not; none once an error event failed the call.
+    fn usage_so_far(&self) -> Option<UsageInfo> {
+        if self.aborted {
             return None;
         }
         if self.fallbacks.is_empty() {

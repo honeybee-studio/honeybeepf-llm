@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob a966ccf6ea62 -->
+<!-- translated from docs/en/metrics.md, git blob 37e570c56219 -->
 
 # 메트릭 { #metrics }
 
@@ -29,7 +29,7 @@
 | 메트릭 | 유형 | 레이블 | 나타내는 것 |
 |---|---|---|---|
 | `honeybeepf_active_probes` | 게이지 | `probe`, `k8s_node_name` | 노드에 붙은 프로브. 에이전트가 조용해졌을 때의 [알림](alerts.md)은 이 메트릭의 시리즈 수를 셈 |
-| `honeybeepf_llm_events_total` | 카운터 | `stage`, `k8s_node_name` | 커널 안의 TLS·평문 HTTP 이벤트를 단계별로 셈: `enter`, `submit`, `reserve_fail`(링 버퍼 가득 참), `discard`, `empty`, `truncated`, `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
+| `honeybeepf_llm_events_total` | 카운터 | `stage`, `k8s_node_name` | 커널 안의 TLS·평문 HTTP 이벤트를 단계별로 셈: `enter`, `submit`, `reserve_fail`(링 버퍼 가득 참), `discard`, `empty`, `truncated`(4 KB를 넘는 쓰기), `read_truncated`(16 KB를 넘는 읽기), `handshake`, `fragment`, `filtered`, `plain_recv_truncated`, `out_of_scope` |
 | `honeybeepf_llm_h2_resynced_total` | 카운터 | 파드 레이블 | 캡처 공백 뒤 다시 동기화한 HTTP/2 방향 |
 | `honeybeepf_llm_h2_midjoin_recorded_total` | 카운터 | 파드 레이블 | 에이전트가 스트림 도중에 합류한 HTTP/2 연결에서 기록한 호출. 호스트는 알 수 없음 |
 | `honeybeepf_llm_provider_config_info` | 게이지, 항상 1 | `config_hash`, `providers`, `provider_count`, `replaced_builtins` | 에이전트가 호출을 매칭할 때 쓰는 프로바이더 집합 |
@@ -54,7 +54,7 @@
 | `operation` | `chat`, `embeddings`, 또는 [Managed Agents 세션](#managed-agents-sessions)의 토큰이면 `agent_session`. 요청, 토큰, 지연 시간 메트릭에 있음 |
 | `modality` | `text`, `image`, `audio`, `video` 중 하나로, 토큰 메트릭에 있음. text는 나머지를 뺀 값 |
 | `status` | `success`. 실패한 호출이면 `error`: HTTP 상태가 400 이상이거나 본문에 오류가 있는 경우. 실패한 호출에는 토큰이 없음 |
-| `attempt` | `served`. 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한 앞선 폴백 시도면 `declined`, Anthropic advisor 도구 호출이면 advisor 모델 이름으로 `advisor`(둘 다 토큰과 비용만 있고 요청 수는 없음). [비용과 가격](cost.md#attempt-served-or-declined) 참고 |
+| `attempt` | `served`. 프로바이더가 요금은 청구했지만 다른 곳으로 라우팅한 앞선 폴백 시도면 `declined`, Anthropic advisor 도구 호출이면 advisor 모델 이름으로 `advisor`, Claude가 서버에서 쓴 대화 요약이면 처리된 호출의 모델 이름으로 `compaction`, 최종 usage가 오기 전에 끊긴 스트리밍 응답이 그때까지 알려 준 값이면 `interrupted`(넷 다 토큰과 비용만 있고 요청 수는 없음). [비용과 가격](cost.md#attempt-served-or-declined) 참고 |
 | `match` | 목록에 없는 호스트로 가는 호출을 [형태](guides/detect-by-shape.md)로 매칭했으면 `shape`. 호스트로 매칭한 호출에는 없으므로, `{match!="shape"}`는 호스트로 매칭한 호출만 남김 |
 | `hop` | `gateway: true`인 프로바이더 항목으로 가는 호출이면 `gateway`. 그 외에는 없으므로, `{hop!="gateway"}`는 클러스터 안의 게이트웨이를 거치는 호출을 한 번만 셈([게이트웨이를 거치는 호출](cost.md#calls-through-a-gateway)) |
 
@@ -96,13 +96,13 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `reason` | 호출을 포기한 이유 |
 |---|---|
 | `capture_lost` | 응답 읽기의 일부를 캡처 중에 잃음(첫 4 KB 이후 링 버퍼가 가득 찼거나, 한 번의 읽기가 16 KB를 넘음) |
-| `next_request` | 다음 요청이 시작되었을 때 완전한 HTTP/1.1 응답에 usage가 없었음 |
-| `connection_closed` | usage를 찾기 전에 연결이 닫혔거나, 에이전트가 연결을 버릴 때까지 유휴 상태로 남음 |
+| `next_request` | 다음 요청이 시작되었을 때 완전한 HTTP/1.1 응답이 최종 usage를 알려 주지 않은 상태였음. 스트림이 이미 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
+| `connection_closed` | 최종 usage를 찾기 전에 연결이 닫혔거나, 유휴 상태로 남아 에이전트가 정리했거나, 서버가 HTTP/2 스트림을 리셋함. 예를 들어 취소된 요청. 스트림이 이미 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `request_too_large` | 캡처한 요청 바이트(각 쓰기의 처음 4 KB)가 8 MB 버퍼 한도를 넘음 |
 | `response_too_large` | 응답이 16 MB 버퍼 한도를 넘었고, 처음 또는 마지막 64 KB에 usage가 있는(JSON 배열이면 마지막 요소에 있는) 압축되지 않은 JSON 본문도, 압축되지 않은 SSE 스트림도 아님(압축된 응답은 항상 여기에 집계됨), 또는 HTTP/1.1 응답의 처음 64 KB(중간 응답(1xx) 포함) 안에 완전한 최종 헤드가 없었음 |
 | `background_unfinished` | `"background": true`로 한 OpenAI Responses 호출이, 노드가 본 어느 폴링에서도 usage가 없었음. 1시간 동안 폴링되지 않았거나, 이런 호출이 4096개 넘게 대기 중이었거나, usage 없이 끝남 |
 | `headers_lost` | 캡처 공백으로 HTTP/2 요청 헤드를 잃어서, 호출을 프로바이더에 매칭할 수 없었음 |
-| `usage_absent` | 완전한 2xx 응답(Content-Length로 길이가 정해진 HTTP/1.1 본문, 끝까지 읽은 HTTP/1.1 SSE 스트림, 끝난 HTTP/2 스트림)에 usage가 없었음. 예를 들어 usage를 반환하지 않는 `gemini-embedding-001` 임베딩, `stream_options.include_usage` 없이 보낸 채팅 스트림 |
+| `usage_absent` | 완전한 2xx 응답(Content-Length로 길이가 정해진 HTTP/1.1 본문, 끝까지 읽은 HTTP/1.1 SSE 스트림, 끝난 HTTP/2 스트림)에 최종 usage가 없었음. 예를 들어 usage를 반환하지 않는 `gemini-embedding-001` 임베딩, `stream_options.include_usage` 없이 보낸 채팅 스트림. HTTP/2 스트림이 마지막 이벤트 없이 끝났다면 그 전에 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `stream_error` | 응답 스트림이 마지막 usage 대신 프로바이더의 `event: error` 프레임으로 끝나서(Gemini Interactions, Anthropic Messages, OpenAI Responses에서, 상태 코드는 200인 응답) 정확한 토큰 수가 전송되지 않았음 |
 | `too_many_websockets` | 노드에서 다른 WebSocket 1024개를 읽고 있을 때 Realtime, Responses, Gemini Live WebSocket이 열림. 연결마다 한 번 집계하며, 그 연결의 호출은 읽지 않음 |
 | `parser_failed` | 연결의 데이터에서 파서가 실패함(에이전트의 버그). 그 연결은 버리고 더 이상 읽지 않지만, 노드의 다른 모든 연결은 계속 기록함 |
@@ -110,6 +110,8 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `usage_unsupported` | 읽으면 토큰 수가 틀리게 나오므로 에이전트가 usage를 읽지 않는 엔드포인트로 간 호출. `completion_tokens`에서 사고(thinking) 토큰이 빠지는 Gemini의 OpenAI 호환 Chat Completions(Gemini API와 Vertex AI)가 해당함([프로바이더](providers.md#openai-compatible-providers)). 토큰과 비용 없이 일부러 집계함. 버려진 호출이 아님 |
 
 링 버퍼가 가득 차서 통째로 잃은 읽기는 여기에 집계되지 않습니다(`honeybeepf_llm_events_total{stage="reserve_fail"}` 참고). 닫히지 않은 채 300초 동안 유휴 상태인 연결(예: 강제 종료된 프로세스)은 버리며, 그 연결에서 아직 usage를 기다리던 호출은 `connection_closed`로 집계됩니다. WebSocket은 1시간, 응답이 아직 시작되지 않은 호출은 65분 동안 유지합니다. 스트리밍이 아닌 호출은 그만큼 걸릴 수 있기 때문입니다.
+
+TLS 읽기는 16 KB까지, 쓰기는 4 KB까지 캡처합니다. 그보다 긴 읽기는 `honeybeepf_llm_events_total{stage="read_truncated"}`에 집계됩니다. 응답 바이트를 잃은 것이며, 그 안에 usage가 있었을 수 있습니다. 그보다 긴 쓰기는 `stage="truncated"`에 집계되며, usage는 응답에서 읽으므로 잃지 않습니다. 긴 프롬프트와 노드에 있는 HTTP/2 서버의 큰 쓰기가 여기에 집계됩니다. `truncated`는 16 KB 이하의 읽기에서 뒷부분을 잃은 경우(예: 링 버퍼가 가득 참)도 셉니다.
 
 평문 HTTP 수신은 64 KB까지 통째로 캡처합니다. 루프백이나 GRO 이후 skb 하나가 담을 수 있는 최대 크기입니다. 그보다 큰 수신은 호출이 여전히 기록되는지와 관계없이 `honeybeepf_llm_events_total{stage="plain_recv_truncated"}`에 집계되며, 그 usage는 처음 64 KB 안에 있을 때만 읽습니다.
 

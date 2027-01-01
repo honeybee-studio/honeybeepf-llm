@@ -6,6 +6,7 @@ mod conn_filter;
 pub(crate) mod coverage;
 pub mod gotls;
 pub mod http;
+mod probed;
 pub mod processor;
 
 use crate::telemetry::MatchedBy;
@@ -19,13 +20,13 @@ use anyhow::{Context, Result, bail};
 use aya::{
     Ebpf,
     maps::{HashMap as BpfHashMap, MapData, PerCpuArray},
-    programs::uprobe::UProbeLinkId,
 };
 use background::BackgroundCalls;
 use conn_filter::ConnFilter;
 use honeybeepf_llm_common::{LlmEventHeader, LlmStat};
 use honeybeepf_llm_core::types::LlmDirection;
 use log::{debug, info, warn};
+use probed::{ListPids, ProbeLink, ProbedFiles, Release};
 use processor::{CallContext, Outcome, StreamProcessor, UnparsedReason};
 
 use crate::audit;
@@ -242,25 +243,24 @@ pub(crate) fn uses_library(name: &str) -> bool {
     is_tls_library(name) || is_jvm(name)
 }
 
-/// Attach the SSL probes to `libssl_path`; `Ok(false)` if it does not export SSL_read and SSL_write.
-pub fn attach_probes_to_path(bpf: &mut Ebpf, libssl_path: &str) -> Result<bool> {
+/// Attach the SSL probes to `libssl_path`; `Ok(None)` if it does not export SSL_read and SSL_write.
+fn attach_probes_to_path(bpf: &mut Ebpf, libssl_path: &str) -> Result<Option<Vec<ProbeLink>>> {
     let offsets = exported_function_offsets(libssl_path, &PROBED_FUNCTIONS)?;
-    Ok(attach_ssl_probes(bpf, libssl_path, &offsets)?.is_some())
+    attach_ssl_probes(bpf, libssl_path, &offsets)
 }
 
-/// Attach the SSL probes to the GnuTLS functions of `path`; `Ok(false)` if it does not export them.
-fn attach_gnutls(bpf: &mut Ebpf, path: &str) -> Result<bool> {
+/// Attach the SSL probes to the GnuTLS functions of `path`; `Ok(None)` if it does not export them.
+fn attach_gnutls(bpf: &mut Ebpf, path: &str) -> Result<Option<Vec<ProbeLink>>> {
     let names = GNUTLS_FUNCTIONS.map(|(gnutls, _)| gnutls);
     let found = exported_function_offsets(path, &names)?;
     let offsets = GNUTLS_FUNCTIONS
         .iter()
         .filter_map(|(gnutls, ssl)| Some((*ssl, *found.get(gnutls)?)))
         .collect();
-    Ok(attach_ssl_probes(bpf, path, &offsets)?.is_some())
+    attach_ssl_probes(bpf, path, &offsets)
 }
 
-/// Attach the SSL probes to netty-tcnative, by its exported functions or else its `.symtab`: the links, kept so
-/// they can come off when its JVMs are gone.
+/// Attach the SSL probes to netty-tcnative, by its exported functions or else its `.symtab`.
 fn attach_tcnative(bpf: &mut Ebpf, path: &str) -> Result<Option<Vec<ProbeLink>>> {
     let exported = exported_function_offsets(path, &PROBED_FUNCTIONS)?;
     if let Some(links) = attach_ssl_probes(bpf, path, &exported)? {
@@ -271,14 +271,11 @@ fn attach_tcnative(bpf: &mut Ebpf, path: &str) -> Result<Option<Vec<ProbeLink>>>
 }
 
 /// Attach the SSL probes to an executable with OpenSSL linked in but not exported, found by its `.symtab`
-/// (Python builds of python-build-standalone, as uv installs); `Ok(false)` if it lists no SSL_read and SSL_write.
-fn attach_static_openssl(bpf: &mut Ebpf, path: &str) -> Result<bool> {
+/// (Python builds of python-build-standalone, as uv installs); `Ok(None)` if it lists no SSL_read and SSL_write.
+fn attach_static_openssl(bpf: &mut Ebpf, path: &str) -> Result<Option<Vec<ProbeLink>>> {
     let offsets = static_function_offsets(path, &PROBED_FUNCTIONS)?;
-    Ok(attach_ssl_probes(bpf, path, &offsets)?.is_some())
+    attach_ssl_probes(bpf, path, &offsets)
 }
-
-/// A program and the uprobe link it holds on a file.
-type ProbeLink = (&'static str, UProbeLinkId);
 
 /// Attach the SSL probes at `offsets` in `libssl_path`: the links, or `None` without SSL_read and SSL_write.
 fn attach_ssl_probes(
@@ -342,8 +339,8 @@ fn attach_ssl_probes(
 }
 
 /// Attach the Go `crypto/tls` probes to the Go executable at `path`: `Ok(None)` if it has no
-/// `crypto/tls` this agent can probe, else the Go version and the number of returns probed in `Read`.
-fn attach_go_tls(bpf: &mut Ebpf, path: &str) -> Result<Option<(String, usize)>> {
+/// `crypto/tls` this agent can probe, else the links, the Go version and the number of returns probed in `Read`.
+fn attach_go_tls(bpf: &mut Ebpf, path: &str) -> Result<Option<(Vec<ProbeLink>, String, usize)>> {
     // An executable whose Go tables cannot be read is left unprobed, not failed: nothing was attached.
     let targets = match gotls::inspect(path) {
         Ok(Some(targets)) => targets,
@@ -381,14 +378,17 @@ fn attach_go_tls(bpf: &mut Ebpf, path: &str) -> Result<Option<(String, usize)>> 
     }
     // Without it a connection's stream is only dropped after CONNECTION_RETENTION_SECS idle.
     match targets.close {
-        Some(offset) => {
-            if let Err(e) = attach_uprobe(bpf, close, "crypto/tls.(*Conn).Close", path, offset) {
-                warn!("crypto/tls.(*Conn).Close not probed in {path}: {e}");
-            }
-        }
+        Some(offset) => match attach_uprobe(bpf, close, "crypto/tls.(*Conn).Close", path, offset) {
+            Ok(link) => attached.push((close, link)),
+            Err(e) => warn!("crypto/tls.(*Conn).Close not probed in {path}: {e}"),
+        },
         None => warn!("crypto/tls.(*Conn).Close not found in {path}"),
     }
-    Ok(Some((targets.version, targets.read_returns.len())))
+    Ok(Some((
+        attached,
+        targets.version,
+        targets.read_returns.len(),
+    )))
 }
 
 /// One opened file per distinct file not in `known`, preferring host paths over `/proc/<pid>/root`; a
@@ -401,7 +401,8 @@ fn unique_new_files<'a>(
     paths.sort_by_key(|p| p.starts_with("/proc/"));
     let mut out: Vec<(&str, Pinned, FileId)> = Vec::new();
     for path in paths {
-        let Ok(file) = Pinned::open(path) else {
+        let opened = Pinned::open(path).inspect_err(|e| crate::probes::note_out_of_files(e));
+        let Ok(file) = opened else {
             continue;
         };
         let Some(id) = file.id() else {
@@ -428,14 +429,8 @@ pub struct LlmProbe {
     jvms: Mutex<HashMap<u32, Instant>>,
     /// The cgroup of each watched JVM, for the per-pod limit.
     jvm_groups: Mutex<HashMap<u32, String>>,
-    /// Each netty-tcnative file probed, with its probes and the JVMs that map it. Netty unpacks a file of its own
-    /// for each JVM, so its probes come off when those JVMs are gone; else probes and deleted files pile up.
-    tcnative: Mutex<HashMap<FileId, TcnativeProbes>>,
-}
-
-struct TcnativeProbes {
-    links: Vec<ProbeLink>,
-    jvms: HashSet<u32>,
+    /// The probes on each file, which come off once it is no longer used.
+    probed: Mutex<ProbedFiles>,
 }
 
 /// A process whose executable no SSL or Go probe fits, scanned until its AEAD tables show.
@@ -524,7 +519,7 @@ impl LlmProbe {
             }),
             jvms: Mutex::new(HashMap::new()),
             jvm_groups: Mutex::new(HashMap::new()),
-            tcnative: Mutex::new(HashMap::new()),
+            probed: Mutex::default(),
         }
     }
 
@@ -580,7 +575,7 @@ impl LlmProbe {
     /// watched until it exits, as gRPC and Netty can each load their own copy.
     fn check_jvms(&self, bpf: &mut Ebpf) {
         let now = Instant::now();
-        let (due, alive): (Vec<u32>, HashSet<u32>) = {
+        let due: Vec<u32> = {
             let mut jvms = self
                 .jvms
                 .lock()
@@ -590,14 +585,11 @@ impl LlmProbe {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .retain(|pid, _| jvms.contains_key(pid));
-            let due = jvms
-                .iter()
+            jvms.iter()
                 .filter(|&(_, &next)| next <= now)
                 .map(|(&pid, _)| pid)
-                .collect();
-            (due, jvms.keys().copied().collect())
+                .collect()
         };
-        self.release_tcnative(bpf, &alive);
         for pid in due {
             let tcnative = tcnative_mappings(pid);
             if !tcnative.is_empty() {
@@ -611,86 +603,59 @@ impl LlmProbe {
         }
     }
 
-    /// Attach to the netty-tcnative files `pid` maps, and note that it maps them.
+    /// Attach to the netty-tcnative files `pid` maps.
     fn attach_tcnative_of(&self, bpf: &mut Ebpf, pid: u32, paths: &[&String]) {
-        {
-            let mut probed = self
-                .tcnative
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for id in paths.iter().filter_map(|p| Pinned::open(p).ok()?.id()) {
-                if let Some(entry) = probed.get_mut(&id) {
-                    entry.jvms.insert(pid);
-                }
-            }
-        }
-        let mut links = HashMap::new();
         let results = attach_new_files(&self.known_targets, paths.iter().copied(), |path, id| {
-            let found = attach_tcnative(bpf, path)?;
-            let attached = found.is_some();
-            if let Some(found) = found {
-                links.insert(id, found);
-            }
-            Ok(attached)
+            let links = attach_tcnative(bpf, path)?;
+            Ok(self.keep(id, path, links, Release::Unused))
         });
-        {
-            let mut probed = self
-                .tcnative
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let mut attached = self
-                .attached
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for (id, links) in links {
-                attached.insert(id);
-                probed.insert(
-                    id,
-                    TcnativeProbes {
-                        links,
-                        jvms: HashSet::from([pid]),
-                    },
-                );
-            }
-        }
         log_libraries(results, pid);
     }
 
-    /// Take off the probes of each netty-tcnative file no live JVM maps any more, so the kernel can free it.
-    fn release_tcnative(&self, bpf: &mut Ebpf, alive: &HashSet<u32>) {
-        let released: Vec<(FileId, TcnativeProbes)> = {
-            let mut probed = self
-                .tcnative
+    /// Note the probes put on the file open at `path`; whether there are any.
+    fn keep(
+        &self,
+        id: FileId,
+        path: &str,
+        links: Option<Vec<ProbeLink>>,
+        release: Release,
+    ) -> bool {
+        let Some(links) = links else { return false };
+        self.probed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .add(id, path, links, release);
+        self.attached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id);
+        true
+    }
+
+    /// Take the probes off files no longer used, so the kernel can free them. Returns whether one was forgotten: a
+    /// process that began to use it while its probes came off was taken for probed.
+    fn release_unused(&self, bpf: &mut Ebpf, now: Instant, pids: ListPids) -> bool {
+        let released = self
+            .probed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .poll(bpf, now, pids);
+        let forget = |(id, _open): (FileId, std::fs::File)| self.forget(id);
+        released.into_iter().map(forget).count() > 0
+    }
+
+    /// Treat the file as never seen, so that it, or a new file with its inode number, is probed when it is used.
+    fn forget(&self, id: FileId) {
+        for set in [&self.known_targets, &self.attached] {
+            set.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&id);
+        }
+        if let Some(scans) = &self.aead {
+            scans
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for entry in probed.values_mut() {
-                entry.jvms.retain(|pid| alive.contains(pid));
-            }
-            probed.extract_if(|_, e| e.jvms.is_empty()).collect()
-        };
-        for (id, entry) in released {
-            let mut detached = true;
-            for (prog, link) in entry.links {
-                if let Err(e) = detach_uprobe(bpf, prog, link) {
-                    warn!("{prog} not detached from a netty-tcnative file: {e:#}");
-                    detached = false;
-                }
-            }
-            // A file whose probes did not all come off stays known, so it is never probed twice.
-            let sets = if detached {
-                vec![&self.known_targets, &self.attached]
-            } else {
-                vec![&self.attached]
-            };
-            for set in sets {
-                set.lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(&id);
-            }
-            debug!(
-                "Probes taken off a netty-tcnative file whose JVMs exited (inode {})",
-                id.ino()
-            );
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .forget(id);
         }
     }
 
@@ -744,24 +709,16 @@ impl LlmProbe {
                 .filter(move |p| tls_library(p).unwrap_or(TlsLibrary::OpenSsl) == kind)
                 .collect::<Vec<_>>()
         };
-        // netty-tcnative is left to the JVM watch, which also takes its probes off.
+        // netty-tcnative is left to the JVM watch.
         let (openssl, gnutls) = (of(TlsLibrary::OpenSsl), of(TlsLibrary::GnuTls));
-        let mut results = attach_new_files(&self.known_targets, openssl, |path, _| {
-            attach_probes_to_path(bpf, path)
+        let mut results = attach_new_files(&self.known_targets, openssl, |path, id| {
+            let links = attach_probes_to_path(bpf, path)?;
+            Ok(self.keep(id, path, links, Release::Deleted))
         });
-        results.extend(attach_new_files(&self.known_targets, gnutls, |path, _| {
-            attach_gnutls(bpf, path)
+        results.extend(attach_new_files(&self.known_targets, gnutls, |path, id| {
+            let links = attach_gnutls(bpf, path)?;
+            Ok(self.keep(id, path, links, Release::Deleted))
         }));
-        let mut attached = self
-            .attached
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        attached.extend(
-            results
-                .iter()
-                .filter(|(_, _, r)| matches!(r, Ok(true)))
-                .map(|(_, id, _)| *id),
-        );
         results
     }
 }
@@ -786,25 +743,23 @@ impl LlmProbe {
     {
         let mut go = HashMap::new();
         let results = attach_new_files(&self.known_targets, paths, |path, id| {
-            if attach_probes_to_path(bpf, path)? {
-                return Ok(true);
+            let mut links = attach_probes_to_path(bpf, path)?;
+            if links.is_none()
+                && let Some((found, version, returns)) = attach_go_tls(bpf, path)?
+            {
+                go.insert(id, (version, returns));
+                links = Some(found);
             }
-            if let Some(info) = attach_go_tls(bpf, path)? {
-                go.insert(id, info);
-                return Ok(true);
+            if links.is_none() {
+                links = attach_static_openssl(bpf, path)?;
             }
-            attach_static_openssl(bpf, path)
+            Ok(self.keep(id, path, links, Release::Deleted))
         });
-        let mut attached = self
-            .attached
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         results
             .into_iter()
             .map(|(path, id, result)| {
                 let result = result.map(|ok| {
                     ok.then(|| {
-                        attached.insert(id);
                         go.remove(&id)
                             .map_or(ExeTls::OpenSsl, |(v, n)| ExeTls::Go(v, n))
                     })
@@ -955,8 +910,14 @@ impl AeadScans {
         readable
     }
 
+    fn forget(&mut self, id: FileId) {
+        self.files.remove(&id);
+        self.found.retain(|(file, _)| *file != id);
+        self.attached.retain(|(file, ..)| *file != id);
+    }
+
     /// Scan each process that is due and probe the tables found.
-    fn scan_pending(&mut self, bpf: &mut Ebpf) {
+    fn scan_pending(&mut self, bpf: &mut Ebpf, probed: &Mutex<ProbedFiles>) {
         for mut p in self.readable_pending() {
             if self.files.get(&p.id) != Some(&FileScan::Scan) {
                 continue;
@@ -999,7 +960,7 @@ impl AeadScans {
                 if !self.found.insert((p.id, table)) {
                     continue;
                 }
-                match self.attach(bpf, &p, &table) {
+                match self.attach(bpf, &p, &table, probed) {
                     Ok(0) => {}
                     Ok(_) => audit::attach(
                         "exe_aead",
@@ -1030,7 +991,13 @@ impl AeadScans {
 
 impl AeadScans {
     /// Attach the programs to the table's functions not probed yet; returns how many were attached.
-    fn attach(&mut self, bpf: &mut Ebpf, p: &AeadPending, table: &aead::Table) -> Result<usize> {
+    fn attach(
+        &mut self,
+        bpf: &mut Ebpf,
+        p: &AeadPending,
+        table: &aead::Table,
+        probed: &Mutex<ProbedFiles>,
+    ) -> Result<usize> {
         if self.socket_probes.is_none() {
             let attached = AEAD_SOCKET_PROBES
                 .iter()
@@ -1059,7 +1026,11 @@ impl AeadScans {
         let mut attached = 0;
         for (prog, func, offset) in sites {
             if offset != 0 && self.attached.insert((p.id, prog, offset)) {
-                attach_uprobe(bpf, prog, func, &exe.path(), offset)?;
+                let link = attach_uprobe(bpf, prog, func, &exe.path(), offset)?;
+                probed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .add(p.id, &exe.path(), vec![(prog, link)], Release::Deleted);
                 attached += 1;
             }
         }
@@ -1068,14 +1039,15 @@ impl AeadScans {
 }
 
 impl DynamicProbe for LlmProbe {
-    fn poll(&self, bpf: &mut Ebpf) {
+    fn poll(&self, bpf: &mut Ebpf) -> bool {
         self.check_jvms(bpf);
         if let Some(scans) = &self.aead {
             scans
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .scan_pending(bpf);
+                .scan_pending(bpf, &self.probed);
         }
+        self.release_unused(bpf, Instant::now(), &probed::all_pids)
     }
 
     fn on_exec(&self, bpf: &mut Ebpf, process_info: &ProcessInfo) -> Result<()> {
@@ -2034,6 +2006,54 @@ mod tests {
         assert_eq!(unique_new_files(&paths, &HashSet::new()).len(), 2);
 
         std::fs::remove_dir_all(&dir)
+    }
+
+    /// The inode number of a deleted file stays taken until its probes are off and it is forgotten, so the next
+    /// file to get it is probed as a new one.
+    #[test]
+    fn a_released_file_is_forgotten_before_its_inode_is_reused() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("hb-llm-released-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let create = |name: &str| -> Result<(String, FileId)> {
+            let path = dir.join(name).to_string_lossy().into_owned();
+            std::fs::write(&path, b"elf")?;
+            let id = Pinned::open(&path)?.id().context("no identity")?;
+            Ok((path, id))
+        };
+        let probe = LlmProbe::new(true, false, Some(Vec::new()), None);
+        let mut bpf = Ebpf::load(&crate::tests::empty_bpf_object())?;
+        let (old, id) = create("old")?;
+        attach_new_files(&probe.known_targets, [&old], |path, id| {
+            Ok(probe.keep(id, path, Some(Vec::new()), Release::Deleted))
+        });
+        let scans = probe.aead.as_ref().context("AEAD on")?;
+        let scan = || scans.lock().map(|s| s.files.get(&id).copied());
+        let known = |set: &Mutex<HashSet<FileId>>| set.lock().is_ok_and(|s| s.contains(&id));
+        scans.lock().expect("lock").files.insert(id, FileScan::Skip);
+        std::fs::remove_file(&old)?;
+
+        let start = Instant::now();
+        for polls in 0..200 {
+            let (_, new) = create(&format!("while-held-{polls}"))?;
+            assert_ne!(
+                new, id,
+                "the inode number is given out while the file is known"
+            );
+            let now = start + polls * JVM_RECHECK;
+            let rescan = probe.release_unused(&mut bpf, now, &|| Ok(Vec::new()));
+            assert_eq!(rescan, !known(&probe.known_targets));
+            if rescan {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!known(&probe.known_targets) && !known(&probe.attached));
+        assert_eq!(scan().expect("lock"), None);
+        let (reused, _) = create("reused")?;
+        let known = probe.known_targets.lock().expect("lock").clone();
+        assert_eq!(unique_new_files([&reused], &known).len(), 1);
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 
     /// The attach gets the file as it was opened: a path swapped to another file meanwhile does not matter.

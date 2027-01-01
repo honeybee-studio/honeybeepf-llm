@@ -279,8 +279,7 @@ fn install_service(host: &str, config: Option<&str>) -> Result<()> {
 }
 
 /// Capabilities the agent needs, as the chart grants them: NET_ADMIN before Linux 6.9, SYS_RESOURCE before 5.11.
-const AGENT_CAPABILITIES: &str =
-    "CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_NET_ADMIN CAP_SYS_RESOURCE";
+const AGENT_CAPABILITIES: &str = "CAP_BPF CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_SYS_RESOURCE";
 
 /// Write a script the package's instructions run as `./name`, so it is executable.
 fn write_script(path: &Path, script: &str) -> Result<()> {
@@ -493,5 +492,11 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn service_can_open_a_deleted_library_of_another_user() {
+        let unit = generate_systemd_service(None);
+        assert!(unit.contains("CAP_DAC_READ_SEARCH"), "{unit}");
     }
 }

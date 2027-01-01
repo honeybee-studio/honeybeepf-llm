@@ -132,16 +132,12 @@ fn text_offset(text: &object::Section<'_, '_>, addr: u64) -> u64 {
     file_start + (addr - text.address())
 }
 
-/// File offsets of the RET instructions `go tool objdump` lists in Conn.Read.
-fn objdump_returns(go: &Path, path: &str) -> BTreeSet<u64> {
+/// (file offset, objdump's line) of each instruction `go tool objdump` lists in Conn's `method`.
+fn objdump(go: &Path, path: &str, method: &str) -> Vec<(u64, String)> {
     let out = Command::new(go)
-        .args([
-            "tool",
-            "objdump",
-            "-s",
-            r"^crypto/tls\.\(\*Conn\)\.Read$",
-            path,
-        ])
+        .args(["tool", "objdump", "-s"])
+        .arg(format!(r"^crypto/tls\.\(\*Conn\)\.{method}$"))
+        .arg(path)
         .output()
         .expect("go tool objdump");
     let text = String::from_utf8_lossy(&out.stdout);
@@ -149,13 +145,17 @@ fn objdump_returns(go: &Path, path: &str) -> BTreeSet<u64> {
     let obj = object::File::parse(&*data).expect("parse fixture");
     let section = obj.section_by_name(".text").expect(".text");
     text.lines()
-        .filter(|l| l.split_whitespace().any(|w| w == "RET"))
-        .map(|l| {
-            let addr = l.split_whitespace().nth(1).expect("address column");
-            let addr = u64::from_str_radix(addr.trim_start_matches("0x"), 16).expect("hex address");
-            text_offset(&section, addr)
+        .filter_map(|l| {
+            let addr = l.split_whitespace().nth(1)?.strip_prefix("0x")?;
+            let addr = u64::from_str_radix(addr, 16).ok()?;
+            Some((text_offset(&section, addr), l.to_owned()))
         })
         .collect()
+}
+
+/// Whether objdump's `line` is the instruction `mnemonic`.
+fn is_ins(line: &str, mnemonic: &str) -> bool {
+    line.split_whitespace().any(|w| w == mnemonic)
 }
 
 #[test]
@@ -190,7 +190,16 @@ fn read_returns_are_the_ret_instructions_objdump_lists() -> Result<()> {
         let targets = inspect(&path)?.context("probe targets")?;
         let ours: BTreeSet<u64> = targets.read_returns.iter().copied().collect();
         // objdump needs symbols, so the stripped binary is checked against its unstripped twin.
-        let reference = objdump_returns(go, &fixture(dir, name.trim_end_matches("-stripped")));
+        let listed = objdump(
+            go,
+            &fixture(dir, name.trim_end_matches("-stripped")),
+            "Read",
+        );
+        let reference: BTreeSet<u64> = listed
+            .iter()
+            .filter(|(_, line)| is_ins(line, "RET"))
+            .map(|(offset, _)| *offset)
+            .collect();
         assert!(!reference.is_empty(), "{name}: objdump listed no RET");
         assert_eq!(ours, reference, "{name}");
     }
@@ -198,7 +207,29 @@ fn read_returns_are_the_ret_instructions_objdump_lists() -> Result<()> {
 }
 
 #[test]
-fn entry_offsets_point_at_the_functions() -> Result<()> {
+fn write_and_read_are_probed_after_their_stack_check() -> Result<()> {
+    let Some((go, dir)) = fixtures() else {
+        return Ok(());
+    };
+    for name in built(dir).filter(|n| !n.ends_with("-stripped")) {
+        let path = fixture(dir, name);
+        let targets = inspect(&path)?.context("probe targets")?;
+        for (method, offset) in [("Write", targets.write), ("Read", targets.read)] {
+            let listed = objdump(go, &path, method);
+            // The check ends with the first branch to the call that grows the stack.
+            let branch = listed
+                .iter()
+                .position(|(_, line)| is_ins(line, "JBE") || is_ins(line, "BLS"))
+                .context("no stack check listed")?;
+            assert!(branch < 6, "{name} {method}: {}", listed[branch].1);
+            assert_eq!(offset, listed[branch + 1].0, "{name} {method}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn close_is_probed_at_its_entry() -> Result<()> {
     let Some((_, dir)) = fixtures() else {
         return Ok(());
     };
@@ -207,17 +238,104 @@ fn entry_offsets_point_at_the_functions() -> Result<()> {
         let data = std::fs::read(&path)?;
         let obj = object::File::parse(&*data)?;
         let text = obj.section_by_name(".text").context(".text")?;
-        let symbol = |sym: &str| -> Result<u64> {
-            let s = obj
-                .symbols()
-                .find(|s| s.name() == Ok(sym))
-                .context(sym.to_owned())?;
-            Ok(text_offset(&text, s.address()))
-        };
+        let close = obj
+            .symbols()
+            .find(|s| s.name() == Ok(CLOSE))
+            .context(CLOSE)?;
         let targets = inspect(&path)?.context("probe targets")?;
-        assert_eq!(targets.write, symbol(WRITE)?, "{name}");
-        assert_eq!(targets.read, symbol(READ)?, "{name}");
-        assert_eq!(targets.close, Some(symbol(CLOSE)?), "{name}");
+        assert_eq!(
+            targets.close,
+            Some(text_offset(&text, close.address())),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+/// The stack check `arch` code starts with, as `body_offset` reads it.
+fn stack_check(arch: GoArch, code: &[u8]) -> Option<usize> {
+    match arch {
+        GoArch::Amd64 => x86_stack_check(code),
+        GoArch::Arm64 => arm64_stack_check(code),
+    }
+}
+
+#[test]
+fn stack_checks_of_real_binaries_end_where_the_body_starts() {
+    /// (what, arch, stack check, the instruction after it); the frame sizes are of functions built with go1.27.3.
+    #[rustfmt::skip]
+    const CHECKS: &[(&str, GoArch, &[u8], &[u8])] = &[
+        ("Read, go1.22.2", GoArch::Amd64, b"\x49\x3b\x66\x10\x0f\x86\x9a\x03\x00\x00", b"\x55"),
+        ("Write, go1.22.2", GoArch::Amd64, b"\x4c\x8d\x64\x24\xb0\x4d\x3b\x66\x10\x0f\x86\xae\x07\x00\x00", b"\x55"),
+        ("Write, go1.24.11", GoArch::Amd64, b"\x4c\x8d\x64\x24\xb8\x4d\x3b\x66\x10\x0f\x86\x8e\x07\x00\x00", b"\x55"),
+        ("Write, go1.25.5", GoArch::Amd64, b"\x4c\x8d\x64\x24\xb8\x4d\x3b\x66\x10\x0f\x86\x93\x07\x00\x00", b"\x55"),
+        ("Write, go1.27.4", GoArch::Amd64, b"\x4c\x8d\x64\x24\xb8\x4d\x3b\x66\x10\x0f\x86\xb3\x07\x00\x00", b"\x55"),
+        ("short branch", GoArch::Amd64, b"\x49\x3b\x66\x10\x76\x2e", b"\x55"),
+        ("1,000-byte frame", GoArch::Amd64, b"\x4c\x8d\xa4\x24\x78\xfc\xff\xff\x4d\x3b\x66\x10\x0f\x86\xcf\x00\x00\x00", b"\x55"),
+        ("5,000-byte frame", GoArch::Amd64, b"\x49\x89\xe4\x49\x81\xec\x30\x13\x00\x00\x0f\x82\xb6\x00\x00\x00\x4d\x3b\x66\x10\x0f\x86\xac\x00\x00\x00", b"\x55"),
+        ("Read, go1.27.3", GoArch::Arm64, b"\x90\x0b\x40\xf9\xff\x63\x30\xeb\x49\x18\x00\x54", b"\xfe\x0f\x19\xf8"),
+        ("Write, go1.27.3", GoArch::Arm64, b"\x90\x0b\x40\xf9\xf1\x43\x01\xd1\x3f\x02\x10\xeb\x29\x34\x00\x54", b"\xfe\x0f\x13\xf8"),
+        ("4,096-byte frame", GoArch::Arm64, b"\x90\x0b\x40\xf9\xf1\x43\x3e\xf1\x23\x02\x00\x54\x3f\x02\x10\xeb\xe9\x01\x00\x54", b"\x1b\x02\x82\xd2"),
+        ("5,000-byte frame", GoArch::Arm64, b"\x90\x0b\x40\xf9\x1b\x66\x82\xd2\xf1\x63\x3b\xeb\xa3\x06\x00\x54\x3f\x02\x10\xeb\x69\x06\x00\x54", b"\x1b\x76\x82\xd2"),
+        ("100,000-byte frame", GoArch::Arm64, b"\x90\x0b\x40\xf9\x1b\xca\x90\xd2\x3b\x00\xa0\xf2\xf1\x63\x3b\xeb\x03\x08\x00\x54\x3f\x02\x10\xeb\xc9\x07\x00\x54", b"\xf4\x43\x1b\xd1"),
+    ];
+    for (what, arch, check, body) in CHECKS {
+        let code = [*check, *body].concat();
+        assert_eq!(stack_check(*arch, &code), Some(check.len()), "{what}");
+        for cut in 0..check.len() {
+            assert_eq!(
+                stack_check(*arch, &code[..cut]),
+                None,
+                "{what} cut at {cut}"
+            );
+        }
+    }
+}
+
+#[test]
+fn other_function_starts_are_not_taken_for_a_stack_check() {
+    #[rustfmt::skip]
+    let cases: &[(&str, GoArch, &[u8])] = &[
+        ("a leaf without a check", GoArch::Amd64, b"\x48\x89\x5c\x24\x10\x48\x03\x08\x48\x89\xc8\xc3"),
+        ("a system stack check (stackguard1)", GoArch::Amd64, b"\x49\x3b\x66\x18\x0f\x86\x88\x00\x00\x00\x55"),
+        ("another base register", GoArch::Amd64, b"\x49\x3b\x65\x10\x76\x2e\x55"),
+        ("an argument changed before the compare", GoArch::Amd64, b"\x48\x89\xe0\x49\x3b\x66\x10\x76\x2e\x55"),
+        ("a compare with no branch", GoArch::Amd64, b"\x49\x3b\x66\x10\x55\x76\x2e"),
+        ("a branch with no compare", GoArch::Amd64, b"\x76\x2e\x55"),
+        ("not an instruction", GoArch::Amd64, b"\x06\x49\x3b\x66\x10\x76\x2e\x55"),
+        ("a leaf without a check", GoArch::Arm64, b"\xe1\x0b\x00\xf9\x01\x00\x40\xf9\x20\x00\x02\x8b\xc0\x03\x5f\xd6"),
+        ("a system stack check (stackguard1)", GoArch::Arm64, b"\x90\x0f\x40\xf9\xff\x63\x30\xeb\x09\x06\x00\x54\xfe\x0f\x1e\xf8"),
+        ("an argument changed before the compare", GoArch::Arm64, b"\x90\x0b\x40\xf9\xe0\x43\x01\xd1\x3f\x02\x10\xeb\x29\x34\x00\x54"),
+        ("a compare with no branch", GoArch::Arm64, b"\x90\x0b\x40\xf9\xff\x63\x30\xeb\xfe\x0f\x19\xf8\x49\x18\x00\x54"),
+    ];
+    for (what, arch, code) in cases {
+        assert_eq!(stack_check(*arch, code), None, "{arch:?}: {what}");
+    }
+}
+
+#[test]
+fn a_function_without_a_known_check_is_probed_at_its_entry() -> Result<()> {
+    let Some((_, dir)) = fixtures() else {
+        return Ok(());
+    };
+    for name in ["fx-amd64", "fx-arm64"] {
+        let elf = Elf::open(&fixture(dir, name))?.context("an ELF file")?;
+        let md = moduledata(&elf)?.context("moduledata")?;
+        let write = find_funcs(&elf, &md, &[WRITE])?[0].context("Write")?;
+        let probed_at = |func| body_offset(&elf, func, WRITE, name);
+        let check = probed_at(write)? - elf.code_offset(write)?;
+        assert!(check > 0, "{name}");
+        let body = Func {
+            addr: write.addr + check,
+            size: write.size - check,
+        };
+        assert_eq!(probed_at(body)?, elf.code_offset(body)?);
+        // A function that ends with its check has no body to probe.
+        let only_check = Func {
+            addr: write.addr,
+            size: check,
+        };
+        assert_eq!(probed_at(only_check)?, elf.code_offset(write)?);
     }
     Ok(())
 }

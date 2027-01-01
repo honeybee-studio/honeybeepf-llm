@@ -624,30 +624,123 @@ fn test_anthropic_single_iteration_adds_no_declined_attempt() {
     assert!(usage.iterations.is_empty());
 }
 
-// Threshold compaction also uses usage.iterations, but its last entry is `message`, not
-// `fallback_message`, and the top level excludes the compaction tokens. Only a fallback is handled
-// here, so this response engages nothing and records just the served total (compaction is out of scope).
-#[test]
-fn test_anthropic_compaction_iterations_are_left_alone() {
+/// The usage of a Claude Opus 5.6 response, and the USD of all it bills rounded to 1e-9.
+fn opus_usage(usage: serde_json::Value) -> (UsageInfo, f64) {
     let provider = default_provider("api.anthropic.com", "/v1/messages");
-    let response = json!({
-        "type": "message",
-        "model": "claude-opus-4-8",
-        "usage": {
-            "input_tokens": 23000, "output_tokens": 1000,
-            "iterations": [
-                {"type": "compaction", "input_tokens": 180000, "output_tokens": 3500},
-                {"type": "message", "input_tokens": 23000, "output_tokens": 1000}
-            ]
-        }
-    });
+    let response = json!({"type": "message", "model": "claude-opus-5-6", "usage": usage});
+    let usage = provider.parse_usage(&response).expect("usage");
+    let table = PriceTable::builtin().expect("built-in prices");
+    let usd: f64 = std::iter::once(&usage)
+        .chain(&usage.iterations)
+        .map(|u| table.cost(u).expect("a priced model"))
+        .map(|c| c.input + c.cache_read + c.cache_write + c.output)
+        .sum();
+    (usage, (usd * 1e9).round() / 1e9)
+}
 
-    let usage = provider.parse_usage(&response).unwrap();
+// The threshold compaction docs' example: the top level leaves the compaction out, and it is billed.
+#[test]
+fn test_anthropic_threshold_compaction_is_its_own_iteration_at_the_response_model() {
+    let (usage, usd) = opus_usage(json!({
+        "input_tokens": 23000, "output_tokens": 1000,
+        "iterations": [
+            {"type": "compaction", "input_tokens": 180000, "output_tokens": 3500},
+            {"type": "message", "input_tokens": 23000, "output_tokens": 1000}
+        ]
+    }));
     assert_eq!(
         (usage.prompt_tokens, usage.completion_tokens),
         (23000, 1000)
     );
-    assert!(usage.iterations.is_empty());
+    assert_eq!(usage.iterations.len(), 1);
+    let compaction = &usage.iterations[0];
+    assert!(compaction.compaction && !compaction.advisor && !compaction.cost_suppressed);
+    assert_eq!(compaction.model.as_deref(), Some("claude-opus-5-6"));
+    assert_eq!(
+        (compaction.prompt_tokens, compaction.completion_tokens),
+        (180_000, 3500)
+    );
+    // (203,000 x $4 + 4,500 x $20) / 1M.
+    assert_eq!(usd, 0.902);
+}
+
+// The on-demand compaction docs' example: no reply, so the top level is zero, yet the call did not fail.
+#[test]
+fn test_anthropic_on_demand_compaction_is_not_an_empty_call() {
+    let on_demand = |input: u64, output: u64| {
+        opus_usage(json!({
+            "input_tokens": 0, "output_tokens": 0,
+            "iterations": [{"type": "compaction", "input_tokens": input, "output_tokens": output}]
+        }))
+    };
+    let (usage, usd) = on_demand(144, 276);
+    assert_eq!((usage.prompt_tokens, usage.completion_tokens), (0, 0));
+    assert!(!usage.is_empty());
+    assert_eq!(usd, 0.006_096);
+    // "Zero usage when no call could be made": nothing was summarized or billed.
+    assert!(on_demand(0, 0).0.is_empty());
+}
+
+// Server tools can trigger several compactions in one request; the API reference gives the entry cache
+// counts, and the request's speed and region set the price of all its inferences.
+#[test]
+fn test_anthropic_every_compaction_is_priced_with_its_cache_and_the_response_modifiers() {
+    let (usage, usd) = opus_usage(json!({
+        "input_tokens": 0, "output_tokens": 0, "speed": "fast", "inference_geo": "us",
+        "iterations": [
+            {"type": "compaction", "input_tokens": 1000, "output_tokens": 500,
+             "cache_read_input_tokens": 100_000, "cache_creation_input_tokens": 3000,
+             "cache_creation": {"ephemeral_5m_input_tokens": 1000, "ephemeral_1h_input_tokens": 2000}},
+            {"type": "message", "input_tokens": 0, "output_tokens": 0},
+            {"type": "compaction", "input_tokens": 2000, "output_tokens": 100}
+        ]
+    }));
+    let counts: Vec<_> = usage
+        .iterations
+        .iter()
+        .map(|c| (c.compaction, c.prompt_tokens, c.cache_read_tokens))
+        .collect();
+    assert_eq!(counts, [(true, 104_000, Some(100_000)), (true, 2000, None)]);
+    let table = PriceTable::builtin().expect("built-in prices");
+    let mut plain = usage;
+    for c in &mut plain.iterations {
+        (c.speed, c.inference_geo) = (None, None);
+    }
+    let base: f64 = plain
+        .iterations
+        .iter()
+        .map(|u| table.cost(u).expect("a priced model"))
+        .map(|c| c.input + c.cache_read + c.cache_write + c.output)
+        .sum();
+    // Fast is 2x and US-only inference 1.1x.
+    assert!((usd - base * 2.2).abs() < 1e-9, "{usd} vs {base}");
+}
+
+// Neither an advisor call nor a fallback in the same response changes what a compaction is.
+#[test]
+fn test_anthropic_compaction_beside_an_advisor_and_a_fallback_keeps_its_kind() {
+    let (usage, _) = opus_usage(json!({
+        "input_tokens": 412, "output_tokens": 264,
+        "iterations": [
+            {"type": "compaction", "input_tokens": 9000, "output_tokens": 700},
+            {"type": "message", "model": "claude-fable-5", "input_tokens": 535, "output_tokens": 40},
+            {"type": "advisor_message", "model": "claude-opus-5-5", "input_tokens": 823, "output_tokens": 1612},
+            {"type": "fallback_message", "model": "claude-opus-5-6", "input_tokens": 412, "output_tokens": 264}
+        ]
+    }));
+    let kinds: Vec<_> = usage
+        .iterations
+        .iter()
+        .map(|i| (i.model.as_deref().unwrap(), i.compaction, i.advisor))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("claude-opus-5-6", true, false),
+            ("claude-opus-5-5", false, true),
+            ("claude-fable-5", false, false)
+        ]
+    );
 }
 
 // The advisor tool docs' usage example: the top level sums only the executor `message` entries, and
@@ -1105,6 +1198,7 @@ fn test_custom_provider_reads_every_flat_field() -> Result<(), serde_json::Error
         iterations: Vec::new(),
         cost_suppressed: false,
         advisor: false,
+        compaction: false,
     };
     assert_eq!(format!("{usage:?}"), format!("{expected:?}"));
 
