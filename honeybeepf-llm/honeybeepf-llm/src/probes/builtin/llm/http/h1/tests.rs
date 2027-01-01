@@ -113,6 +113,8 @@ fn only_post_to_a_generation_path_is_detected() {
         b"POST /v1/chat/completions/chatcmpl-1 HTTP/1.1\r\nHost: api.openai.com\r\n\r\n{\"metadata\":{}}",
         b"POST /v1/messages/count_tokens HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n{}",
         b"GET /v1/messages/batches/msgbatch_01 HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n",
+        b"GET /v1/messages/threads/thread_01/messages HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n",
+        b"POST /v1/messages/threads/thread_01 HTTP/1.1\r\nHost: api.anthropic.com\r\n\r\n{}",
     ] {
         let line = String::from_utf8_lossy(req);
         assert!(Http11Parser.detect_request(req).is_none(), "{line}");

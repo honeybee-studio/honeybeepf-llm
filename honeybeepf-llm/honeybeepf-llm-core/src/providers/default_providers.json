@@ -140,7 +140,7 @@
     },
     {
       "name": "anthropic",
-      "note": "Anthropic Messages across Claude API, Claude Platform on AWS, Bedrock Mantle and Bedrock Runtime /anthropic/v1, Claude on Google Cloud, and Claude in Microsoft Foundry /anthropic/v1. `$` keeps /v1/messages/count_tokens and /v1/messages/batches out.",
+      "note": "Anthropic Messages across Claude API, Claude Platform on AWS, Bedrock Mantle and Bedrock Runtime /anthropic/v1, Claude on Google Cloud, and Claude in Microsoft Foundry /anthropic/v1. `$` keeps /v1/messages/count_tokens and /v1/messages/batches out. Claude Code names the threads path; its answer has not been seen, so one of another shape counts as unparsed.",
       "hosts": [
         "api.anthropic.com",
         "aws-external-anthropic.*.api.aws",
@@ -149,7 +149,7 @@
         "claude.googleapis.com",
         "services.ai.azure.com"
       ],
-      "paths": ["/v1/messages$"],
+      "paths": ["/v1/messages$", "/v1/messages/threads/*/messages$"],
       "response": {
         "usage_path": "usage",
         "prompt_tokens": "input_tokens",
