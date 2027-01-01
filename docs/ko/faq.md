@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob f976dd61769e -->
+<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
 
 # 자주 묻는 질문 { #faq }
 
@@ -51,7 +51,7 @@ OpenAI, Anthropic, Gemini, Bedrock, Azure OpenAI, Vertex AI, Meta와 여러 Open
 
 ## 노드에는 무엇이 필요한가요? { #what-does-it-need-on-the-nodes }
 
-x86-64 또는 arm64에서 BTF를 갖춘 Linux 5.10 이상 또는 RHEL 8.10, 9.6, 9.7 커널이 필요합니다. 에이전트는 특권 컨테이너가 아니지만 노드 전체에 미치는 권한을 가집니다. 호스트의 PID 네임스페이스를 공유하고(`hostPID`) `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`(오래된 커널에서는 `NET_ADMIN`, `SYS_RESOURCE`도)를 더하므로, 노드의 어느 프로세스 메모리든 읽을 수 있습니다. 각각은 [설치](install.md#permissions-and-resources)와 [보안 검토](security-review.md#2-privileges)에서 설명합니다. Linux 노드에서만 실행되며, EKS Fargate나 GKE Autopilot처럼 이런 설정의 DaemonSet을 거부하는 환경에서는 실행되지 않습니다.
+x86-64 또는 arm64에서 BTF를 갖춘 Linux 5.10 이상 또는 RHEL 8.10, 9.6, 9.7 커널이 필요합니다. 에이전트는 특권 컨테이너가 아니지만 노드 전체에 미치는 권한을 가집니다. 호스트의 PID 네임스페이스를 공유하고(`hostPID`) `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE`, `DAC_READ_SEARCH`(오래된 커널에서는 `NET_ADMIN`, `SYS_RESOURCE`도)를 더하므로, 노드의 어느 프로세스 메모리든, 어느 파일이든 읽을 수 있습니다. 각각은 [설치](install.md#permissions-and-resources)와 [보안 검토](security-review.md#2-privileges)에서 설명합니다. Linux 노드에서만 실행되며, EKS Fargate나 GKE Autopilot처럼 이런 설정의 DaemonSet을 거부하는 환경에서는 실행되지 않습니다.
 
 ## Kubernetes 없이도 동작하나요? { #does-it-work-without-kubernetes }
 

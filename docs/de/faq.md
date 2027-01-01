@@ -1,4 +1,4 @@
-<!-- translated from docs/en/faq.md, git blob f976dd61769e -->
+<!-- translated from docs/en/faq.md, git blob 3fd8315a60a7 -->
 
 # FAQ { #faq }
 
@@ -51,7 +51,7 @@ Wir würden es nicht tun. Der Agent ist für die Kostenzuordnung gebaut: welcher
 
 ## Was wird auf den Nodes benötigt? { #what-does-it-need-on-the-nodes }
 
-Linux 5.10 oder neuer oder ein RHEL-Kernel 8.10, 9.6 oder 9.7, mit BTF, auf x86-64 oder arm64. Der Agent ist kein privilegierter Container, reicht aber über den ganzen Node: Er teilt den PID-Namespace des Hosts (`hostPID`) und fügt `BPF`, `PERFMON`, `SYS_ADMIN` und `SYS_PTRACE` hinzu (auf älteren Kernels auch `NET_ADMIN` und `SYS_RESOURCE`), womit er den Speicher jedes Prozesses auf dem Node lesen kann. Jede davon ist unter [Installation](install.md#permissions-and-resources) und in der [Sicherheitsprüfung](security-review.md#2-privileges) erklärt. Er läuft nur auf Linux-Nodes und nicht dort, wo DaemonSets mit diesen Einstellungen abgelehnt werden, etwa auf EKS Fargate und GKE Autopilot.
+Linux 5.10 oder neuer oder ein RHEL-Kernel 8.10, 9.6 oder 9.7, mit BTF, auf x86-64 oder arm64. Der Agent ist kein privilegierter Container, reicht aber über den ganzen Node: Er teilt den PID-Namespace des Hosts (`hostPID`) und fügt `BPF`, `PERFMON`, `SYS_ADMIN`, `SYS_PTRACE` und `DAC_READ_SEARCH` hinzu (auf älteren Kernels auch `NET_ADMIN` und `SYS_RESOURCE`), womit er den Speicher jedes Prozesses und jede Datei auf dem Node lesen kann. Jede davon ist unter [Installation](install.md#permissions-and-resources) und in der [Sicherheitsprüfung](security-review.md#2-privileges) erklärt. Er läuft nur auf Linux-Nodes und nicht dort, wo DaemonSets mit diesen Einstellungen abgelehnt werden, etwa auf EKS Fargate und GKE Autopilot.
 
 ## Funktioniert es ohne Kubernetes? { #does-it-work-without-kubernetes }
 
