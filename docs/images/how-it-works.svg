@@ -16,10 +16,10 @@
 
   <!-- app -->
   <rect x="24" y="46" width="262" height="60" rx="8" fill="#ddf4ff" stroke="#54aeff"/>
-  <text x="40" y="70" font-weight="600" fill="#0a3069">Python / Node.js / curl app</text>
+  <text x="40" y="70" font-weight="600" fill="#0a3069">Python / Node.js / Go / curl app</text>
   <text x="40" y="90" fill="#0a3069">OpenAI, Anthropic, Gemini SDK calls</text>
   <rect x="322" y="46" width="250" height="60" rx="8" fill="#ddf4ff" stroke="#54aeff"/>
-  <text x="338" y="70" font-weight="600" fill="#0a3069">OpenSSL: SSL_write / SSL_read</text>
+  <text x="338" y="70" font-weight="600" fill="#0a3069">OpenSSL, GnuTLS, Go crypto/tls</text>
   <text x="338" y="90" fill="#0a3069">plaintext before / after TLS</text>
   <line x1="286" y1="76" x2="318" y2="76" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
   <rect x="608" y="46" width="160" height="60" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
@@ -39,8 +39,8 @@
 
   <!-- agent -->
   <rect x="24" y="248" width="196" height="60" rx="8" fill="#dafbe1" stroke="#4ac26b"/>
-  <text x="40" y="272" font-weight="600" fill="#044f1e">HTTP/1.1 + SSE parser</text>
-  <text x="40" y="292" fill="#044f1e">chunked, gzip/br/zstd</text>
+  <text x="40" y="272" font-weight="600" fill="#044f1e">HTTP/1.1, HTTP/2, SSE</text>
+  <text x="40" y="292" fill="#044f1e">WebSocket, gzip/br/zstd</text>
   <rect x="248" y="248" width="208" height="60" rx="8" fill="#dafbe1" stroke="#4ac26b"/>
   <text x="264" y="272" font-weight="600" fill="#044f1e">provider match</text>
   <text x="264" y="292" fill="#044f1e">host + path → usage fields</text>
@@ -49,7 +49,7 @@
   <text x="500" y="292" fill="#044f1e">cgroup → namespace/pod</text>
   <rect x="708" y="248" width="248" height="60" rx="8" fill="#fbefff" stroke="#c297ff"/>
   <text x="724" y="272" font-weight="600" fill="#3e1f79">OTLP → Collector → Prometheus</text>
-  <text x="724" y="292" fill="#3e1f79">tokens, requests, latency per pod</text>
+  <text x="724" y="292" fill="#3e1f79">tokens, USD cost, latency per pod</text>
   <path d="M688 194 L688 216 L122 216 L122 244" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
   <line x1="220" y1="278" x2="244" y2="278" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
   <line x1="456" y1="278" x2="480" y2="278" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
