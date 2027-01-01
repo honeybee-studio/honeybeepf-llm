@@ -44,7 +44,7 @@ The agent exports OpenTelemetry metrics under the names below, which Prometheus 
 
 | Label | Value |
 |---|---|
-| `model` | the model the response names; if none (Gemini Decisions, Bedrock Converse), the request's top-level `model` (over HTTP/2, of a body up to 4 KB) or the model ID in a Bedrock `/model/{id}/...` path (an inference profile ARN is left out); with neither, `unknown`. A value is taken only if it is 1 to 128 printable ASCII characters (no spaces) |
+| `model` | the model the response names; if none (Gemini Decisions, Bedrock Converse), the request's top-level `model` (of a body over 4 KB, if it comes within the first 4 KB) or the model ID in a Bedrock `/model/{id}/...` path (an inference profile ARN is left out); with neither, `unknown`. A value is taken only if it is 1 to 128 printable ASCII characters (no spaces) |
 | `transport` | `tls`, or `plain` for a call captured at the socket ([plain HTTP](guides/plaintext.md)); on requests, tokens and latency only |
 | `operation` | `chat`, `embeddings`, or `agent_session` for the tokens of a [Managed Agents session](#managed-agents-sessions); on requests, tokens and latency |
 | `modality` | `text`, `image`, `audio` or `video`, on tokens; text is what remains after the others |

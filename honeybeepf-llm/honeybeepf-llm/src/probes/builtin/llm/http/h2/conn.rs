@@ -195,10 +195,11 @@ impl H2Conn {
         } else {
             CONN_BUFFER_CAP
         };
-        // The stream a client gap cut is not known, and a body with a hole could name a wrong model.
+        // The stream a client gap cut is not known, and a body with a hole could name a wrong model, so every
+        // body ends before the gap.
         if request && gap != H2Gap::None {
             for s in streams.values_mut() {
-                *buffered = buffered.saturating_add_signed(s.drop_request_body());
+                *buffered = buffered.saturating_add_signed(s.end_request());
             }
         }
         // The stream a server gap cut is not known, so every session stream drops its unfinished line rather
@@ -442,14 +443,9 @@ fn on_frame(
                 *buffered = buffered.saturating_add_signed(s.request_data(data, room));
             }
         }
-        Frame::StreamEnd { stream } => {
+        Frame::StreamEnd { stream } | Frame::Reset { stream } => {
             if let Some(s) = streams.get_mut(&stream) {
                 *buffered = buffered.saturating_add_signed(s.end_request());
-            }
-        }
-        Frame::Reset { stream } => {
-            if let Some(s) = streams.get_mut(&stream) {
-                *buffered = buffered.saturating_add_signed(s.drop_request_body());
             }
         }
         // `Frame` is non-exhaustive.

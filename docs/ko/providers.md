@@ -1,4 +1,4 @@
-<!-- translated from docs/en/providers.md, git blob 7efabc6c9efa -->
+<!-- translated from docs/en/providers.md, git blob e15b3f6c2e50 -->
 
 # 지원 범위 { #what-is-supported }
 
@@ -31,7 +31,7 @@
 | Meta Model API, Muse Spark (`api.meta.ai`) | ✅ | ✅ | |
 | [OpenAI 호환 프로바이더](#openai-compatible-providers) | Chat Completions | | |
 
-¹ 입력 토큰만 기록합니다. 응답에 모델 이름이 없어 요청 본문의 모델을 씁니다. HTTP/2에서는 4 KB 이하인 본문에서만 모델을 읽으므로, 본문이 더 긴 호출에는 가격이 매겨지지 않습니다.
+¹ 입력 토큰만 기록합니다. 응답에 모델 이름이 없어 요청 본문의 모델을 씁니다. 본문이 4 KB를 넘으면 앞 4 KB만 읽으므로, 모델이 그 뒤에 적힌 호출에는 가격이 매겨지지 않습니다.
 
 ² 캐시 토큰을 포함해 Anthropic Messages와 같은 방식으로 기록하지만, 녹화한 Bedrock 응답으로는 아직 확인하지 않았습니다.
 

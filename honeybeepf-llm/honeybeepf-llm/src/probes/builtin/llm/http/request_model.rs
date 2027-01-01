@@ -1,7 +1,10 @@
 //! The model a request names, for responses that carry none (Gemini Decisions, Bedrock Converse).
 
+use std::fmt;
+
+use honeybeepf_llm_common::MAX_SSL_BUF_SIZE;
 use honeybeepf_llm_core::types::model_name;
-use serde::Deserialize;
+use serde::de::{Deserializer as _, IgnoredAny, MapAccess, Visitor};
 
 /// Bedrock runtime operations whose path names the model: `/model/{modelId}/{operation}`.
 const BEDROCK_OPERATIONS: [&str; 4] = [
@@ -11,19 +14,43 @@ const BEDROCK_OPERATIONS: [&str; 4] = [
     "invoke-with-response-stream",
 ];
 
-#[derive(Deserialize)]
-struct Named {
-    model: Option<String>,
+/// Takes the first top-level `model` of a JSON object and stops there, so what follows may be cut off.
+struct FirstModel<'a>(&'a mut Option<String>);
+
+impl<'de> Visitor<'de> for FirstModel<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a JSON object")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "model" {
+                *self.0 = Some(map.next_value()?);
+                break;
+            }
+            map.next_value::<IgnoredAny>()?;
+        }
+        Ok(())
+    }
 }
 
-/// The model an HTTP/1.1 request names in its path or, failing that, in its JSON body.
+/// The model an HTTP/1.1 request names in its path or, failing that, in its JSON body. Of a body not captured
+/// whole only the start is read: each write is captured up to `MAX_SSL_BUF_SIZE`, so no earlier byte is missing.
 pub(crate) fn from_h1(request: &[u8]) -> Option<String> {
-    let (path, body) = h1_parts(request)?;
-    path.and_then(from_path).or_else(|| from_body(body?))
+    let (path, body, whole) = h1_parts(request)?;
+    path.and_then(from_path).or_else(|| {
+        if whole {
+            return from_body(body);
+        }
+        let start = request.get(..MAX_SSL_BUF_SIZE).unwrap_or(request);
+        from_body(h1_parts(start)?.1)
+    })
 }
 
-/// The path and the body (None when shorter than its `Content-Length`) of an HTTP/1.1 request.
-pub(crate) fn h1_parts(request: &[u8]) -> Option<(Option<&str>, Option<&[u8]>)> {
+/// The path of an HTTP/1.1 request, its body as captured, and whether that is all of its `Content-Length`.
+pub(crate) fn h1_parts(request: &[u8]) -> Option<(Option<&str>, &[u8], bool)> {
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut req = httparse::Request::new(&mut headers);
     let httparse::Status::Complete(head) = req.parse(request).ok()? else {
@@ -41,11 +68,13 @@ pub(crate) fn h1_parts(request: &[u8]) -> Option<(Option<&str>, Option<&[u8]>)> 
                 .parse::<usize>()
                 .ok()
         });
-    let body = match len {
-        Some(len) => body.get(..len),
-        None => Some(body),
-    };
-    Some((req.path, body))
+    Some(match len {
+        Some(len) => match body.get(..len) {
+            Some(body) => (req.path, body, true),
+            None => (req.path, body, false),
+        },
+        None => (req.path, body, true),
+    })
 }
 
 /// The model in a Bedrock runtime path, percent-decoded. None for other paths and for ARNs, which name an
@@ -63,12 +92,12 @@ pub(crate) fn from_path(path: &str) -> Option<String> {
     model_name(id)
 }
 
-/// The top-level `model` string of a JSON request body.
+/// The top-level `model` string of a JSON request body, or of its start without a hole.
 pub(crate) fn from_body(body: &[u8]) -> Option<String> {
-    serde_json::from_slice::<Named>(body)
-        .ok()?
-        .model
-        .and_then(model_name)
+    let mut model = None;
+    // An error only says that the object was not read to its end.
+    let _ = serde_json::Deserializer::from_slice(body).deserialize_map(FirstModel(&mut model));
+    model.and_then(model_name)
 }
 
 /// A model named by a URL query value (`?model=`, Azure `?deployment=`).
@@ -136,6 +165,34 @@ mod tests {
     }
 
     #[test]
+    fn a_body_cut_after_its_model_names_it() {
+        let body = br#"{"input":[{"model":"nested"},"\"model\":\"text\""],"model":"gemini-decision-1","questions":{}}"#;
+        let named = body
+            .windows(3)
+            .position(|w| w == b"-1\"")
+            .map_or(0, |at| at + 3);
+        for end in 0..=body.len() {
+            let want = (end >= named).then_some("gemini-decision-1");
+            assert_eq!(from_body(&body[..end]).as_deref(), want, "{end}");
+        }
+    }
+
+    #[test]
+    fn a_long_h1_body_is_read_up_to_the_first_possible_hole() {
+        let head = "POST /v1beta/decisions HTTP/1.1\r\nHost: g\r\nContent-Length: 90000\r\n\r\n";
+        let named = r#"{"model":"gemini-decision-1","input":""#;
+        let long = format!("{head}{named}{}", "a".repeat(MAX_SSL_BUF_SIZE));
+        assert_eq!(
+            from_h1(long.as_bytes()).as_deref(),
+            Some("gemini-decision-1")
+        );
+        // Past the first write's capture the bytes may be another write's, joined over a hole.
+        let input = "a".repeat(MAX_SSL_BUF_SIZE);
+        let late = format!(r#"{head}{{"input":"{input}","model":"gemini-decision-1","#);
+        assert_eq!(from_h1(late.as_bytes()), None);
+    }
+
+    #[test]
     fn odd_model_values_are_dropped() {
         let long = format!(
             r#"{{"model":"{}"}}"#,
@@ -176,6 +233,9 @@ mod tests {
         );
 
         let partial = "POST /v1beta/decisions HTTP/1.1\r\nContent-Length: 500\r\n\r\n{\"model\":\"gemini-decision-1\"";
-        assert_eq!(from_h1(partial.as_bytes()), None);
+        assert_eq!(
+            from_h1(partial.as_bytes()).as_deref(),
+            Some("gemini-decision-1")
+        );
     }
 }

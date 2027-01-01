@@ -1475,22 +1475,33 @@ fn a_response_without_a_model_takes_it_from_the_request_body() {
 }
 
 #[test]
-fn a_request_body_at_the_cap_names_the_model_and_one_past_it_does_not() {
-    for (size, want) in [
-        (REQUEST_BODY_CAP, Some("gemini-decision-1")),
-        (REQUEST_BODY_CAP + 1, None),
+fn a_long_request_body_names_a_model_in_its_first_bytes() {
+    let late = {
+        let pad = "x".repeat(REQUEST_BODY_CAP);
+        format!("{{\"input\":\"{pad}\",\"model\":\"gemini-decision-1\"}}").into_bytes()
+    };
+    let want = Some("gemini-decision-1");
+    for (body, want) in [
+        (decision_of(REQUEST_BODY_CAP - 1), want),
+        (decision_of(REQUEST_BODY_CAP), want),
+        (decision_of(REQUEST_BODY_CAP + 1), want),
+        (decision_of(3 * REQUEST_BODY_CAP), want),
+        (late, None),
     ] {
-        let body = decision_of(size);
-        assert_eq!(body.len(), size);
+        let size = body.len();
         for step in [1000, size] {
             let frames: Vec<u8> = body
                 .chunks(step)
                 .flat_map(|part| frame(0, 0, 1, part))
                 .collect();
-            let conn = decisions_conn(&[(&frames, H2Gap::None)]);
-            let held = want.map_or(0, |_| REQUEST_BODY_CAP);
+            let mut conn = decisions_conn(&[(&frames, H2Gap::None)]);
+            // At the cap the model is read and the bytes are freed, before the request ends.
+            let held = if size < REQUEST_BODY_CAP {
+                REQUEST_BODY_CAP
+            } else {
+                0
+            };
             assert_eq!(conn.buffered, held, "{size} in {step}");
-            let mut conn = conn;
             let end = frame(0, 0x1, 1, b"");
             conn.feed(LlmDirection::Write, &end, H2Gap::None, |_| {});
             let model = answered_model(conn, &decisions_answer(1, None));
@@ -1531,18 +1542,27 @@ fn an_unfinished_request_body_is_freed_when_its_stream_ends() {
 }
 
 #[test]
-fn a_request_body_with_a_capture_gap_names_no_model() {
-    // The bytes around the hole join into valid JSON that would name the wrong model.
+fn a_request_body_is_read_up_to_its_capture_gap() {
+    let named = |body: &[u8], kept: usize, lost: usize| {
+        let whole = frame(0, 0x1, 1, body);
+        let cut = whole.len() - body.len() + kept;
+        let conn = decisions_conn(&[
+            (&whole[..cut], H2Gap::None),
+            (&whole[cut + lost..], H2Gap::Skip(lost)),
+        ]);
+        assert_eq!(conn.buffered, 0);
+        answered_model(conn, &decisions_answer(1, None))
+    };
+    // The bytes around this hole join into valid JSON that would name the wrong model.
     let body = b"{\"model\":\"gemini-decision-1\",\"input\":\"hi\"}";
-    let whole = frame(0, 0x1, 1, body);
-    let cut = whole.len() - body.len() + b"{\"model\":\"gemini".len();
-    let lost = b"-decision-1".len();
-    let conn = decisions_conn(&[
-        (&whole[..cut], H2Gap::None),
-        (&whole[cut + lost..], H2Gap::Skip(lost)),
-    ]);
-    assert_eq!(conn.buffered, 0);
-    assert_eq!(answered_model(conn, &decisions_answer(1, None)), None);
+    let inside = b"{\"model\":\"gemini".len();
+    assert_eq!(named(body, inside, b"-decision-1".len()), None);
+    // A write over 4 KB is cut after the model.
+    let long = decision_of(3 * REQUEST_BODY_CAP);
+    assert_eq!(
+        named(&long, REQUEST_BODY_CAP - 9, 2 * REQUEST_BODY_CAP).as_deref(),
+        Some("gemini-decision-1")
+    );
 }
 
 #[test]

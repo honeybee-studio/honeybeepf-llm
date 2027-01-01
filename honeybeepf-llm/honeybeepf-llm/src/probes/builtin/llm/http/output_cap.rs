@@ -90,7 +90,8 @@ fn client_tool(tool: &Value) -> bool {
 /// The output cap of an HTTP/1.1 request's JSON body; None without one, or when the provider may run
 /// more than one generation under it.
 pub(crate) fn from_h1(request: &[u8]) -> Option<OutputCap> {
-    from_body(super::request_model::h1_parts(request)?.1?)
+    let (_, body, whole) = super::request_model::h1_parts(request)?;
+    from_body(whole.then_some(body)?)
 }
 
 /// The output cap of a JSON request body.
