@@ -1,25 +1,17 @@
-//! One log line per workload whose TLS calls cannot be read, for an agent that runs without a metrics stack.
+//! Log lines for the workloads whose TLS calls cannot be read, for an agent that runs without a metrics stack.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use super::{Coverage, Tls, Workload};
 
-/// Workloads named per scan; the rest are counted and named by the next scans.
-const MAX_LINES: usize = 10;
-/// Workloads remembered as named, several times the pods a node runs; past it the longest unseen are forgotten.
+/// Workloads with a known reason logged per scan (the next scans log the rest), and names in the line for `other`.
+const MAX_NAMED: usize = 10;
+/// Workloads remembered as logged, several times the pods a node runs; past it only running ones are kept.
 const MAX_SAID: usize = 1024;
 /// The longest name Kubernetes allows.
 const MAX_NAME: usize = 253;
 const DOCS: &str =
     "https://honeybee-studio.github.io/honeybeepf-llm/guides/coverage/#what-to-do-about-each";
-/// Kinds whose names a person chose; any other kind may get a new generated name on each run.
-const NAMED_KINDS: [&str; 5] = [
-    "Deployment",
-    "Rollout",
-    "StatefulSet",
-    "DaemonSet",
-    "CronJob",
-];
 
 /// State, namespace, kind and name without its generated suffix, in the order workloads are named.
 type Id = (Tls, String, String, String);
@@ -27,17 +19,14 @@ type Id = (Tls, String, String, String);
 /// What was already said, so each workload and reason is logged once.
 #[derive(Default)]
 pub(super) struct Unseen {
-    /// The scan that last saw each named workload.
-    said: HashMap<Id, u64>,
+    said: HashSet<Id>,
     /// Not readable in the previous scan: a program that just started may not have loaded its TLS library yet.
     before: HashSet<Id>,
-    scan: u64,
 }
 
 impl Unseen {
     /// The lines to log for the scan result `now`; `own` is the agent's workload, which is never named.
     pub(super) fn lines(&mut self, now: &Coverage, own: Option<&Workload>) -> Vec<String> {
-        self.scan += 1;
         let hooked: HashSet<_> = now
             .keys()
             .filter(|(.., tls)| *tls == Tls::Hooked)
@@ -54,43 +43,54 @@ impl Unseen {
             unseen.entry(id).or_insert_with(|| (clean(name), 0)).1 += pods;
         }
 
-        let mut new = Vec::new();
+        let (mut lines, mut other, mut waiting) = (Vec::new(), Vec::new(), 0);
         for (id, (name, pods)) in &unseen {
-            if let Some(last) = self.said.get_mut(id) {
-                *last = self.scan;
-            } else if self.before.contains(id) {
-                new.push((id, name, pods));
+            if self.said.contains(id) || !self.before.contains(id) {
+                continue;
             }
-        }
-        let rest = new.len().saturating_sub(MAX_LINES);
-        let mut lines = Vec::new();
-        for (id, name, pods) in new.into_iter().take(MAX_LINES) {
             let (tls, namespace, kind, _) = id;
-            lines.push(format!(
-                "LLM COVERAGE | Workload: {namespace}/{kind}/{name} | Pods: {pods} | TLS: {} | {} | See {DOCS}",
-                tls.as_str(),
-                why(*tls)
-            ));
-            self.said.insert(id.clone(), self.scan);
+            let workload = format!("{namespace}/{kind}/{name}");
+            if *tls == Tls::Other {
+                other.push(workload);
+            } else if lines.len() < MAX_NAMED {
+                let (state, why) = (tls.as_str(), why(*tls));
+                lines.push(format!(
+                    "LLM COVERAGE | Workload: {workload} | Pods: {pods} | TLS: {state} | {why} | See {DOCS}"
+                ));
+            } else {
+                waiting += 1;
+                continue;
+            }
+            self.said.insert(id.clone());
         }
-        if rest > 0 {
+        if waiting > 0 {
             lines.push(format!(
-                "LLM COVERAGE | {rest} more workloads not readable, named by the next scans"
+                "LLM COVERAGE | {waiting} more workloads not readable, named by the next scans"
             ));
         }
-        self.forget_oldest();
+        if !other.is_empty() {
+            lines.push(other_line(other));
+        }
+        if self.said.len() > MAX_SAID {
+            self.said.retain(|id| unseen.contains_key(id));
+        }
         self.before = unseen.into_keys().collect();
         lines
     }
+}
 
-    fn forget_oldest(&mut self) {
-        let Some(extra) = self.said.len().checked_sub(MAX_SAID + 1) else {
-            return;
-        };
-        let mut last: Vec<u64> = self.said.values().copied().collect();
-        let (_, &mut cutoff, _) = last.select_nth_unstable(extra);
-        self.said.retain(|_, scan| *scan > cutoff);
+/// One line for all of them: most such pods make no TLS calls.
+fn other_line(mut names: Vec<String>) -> String {
+    let (count, why) = (names.len(), why(Tls::Other));
+    let s = if count == 1 { "" } else { "s" };
+    if count > MAX_NAMED {
+        names.truncate(MAX_NAMED);
+        names.push(format!("and {} more", count - MAX_NAMED));
     }
+    let names = names.join(", ");
+    format!(
+        "LLM COVERAGE | TLS: other | {count} workload{s} with no TLS library the agent can read: {names} | {why} | See {DOCS}"
+    )
 }
 
 fn why(tls: Tls) -> &'static str {
@@ -101,25 +101,25 @@ fn why(tls: Tls) -> &'static str {
         }
         Tls::Go => "TLS calls not readable: a Go program before Go 1.20, or without crypto/tls",
         Tls::Java => "TLS calls not readable: no probe for Java's own TLS (JSSE)",
-        Tls::Other => {
-            "No TLS library with a probe found: rustls, one built into the program, or no TLS at all"
-        }
+        Tls::Other => "rustls, one built into the program, or no TLS at all",
     }
 }
 
-/// `name` without the parts a controller generates, so a pod or Job that comes back under a new name is the same.
-fn stem<'a>(kind: &str, name: &'a str) -> &'a str {
-    let mut stem = name;
-    if NAMED_KINDS.contains(&kind) {
-        return stem;
+/// `name` without its generated parts, so a pod or Job that comes back is the same; the kinds listed have none.
+fn stem<'a>(kind: &str, mut name: &'a str) -> &'a str {
+    if matches!(
+        kind,
+        "Deployment" | "Rollout" | "StatefulSet" | "DaemonSet" | "CronJob"
+    ) {
+        return name;
     }
-    while let Some((head, last)) = stem.rsplit_once('-')
+    while let Some((head, last)) = name.rsplit_once('-')
         && !head.is_empty()
         && is_generated(last)
     {
-        stem = head;
+        name = head;
     }
-    stem
+    name
 }
 
 /// A part with a digit (a hash, time or index), or five letters Kubernetes picks from, which has no vowels.
@@ -148,6 +148,13 @@ mod tests {
             (("team-a".into(), kind.into(), name.into(), tls), 1)
         };
         workloads.iter().map(key).collect()
+    }
+
+    /// Deployments `w10`, `w11`, … in one state.
+    fn many(count: usize, tls: Tls) -> Coverage {
+        (10..10 + count)
+            .flat_map(|i| scan(&[("Deployment", &format!("w{i}"), tls)]))
+            .collect()
     }
 
     /// The lines of the second of two equal scans.
@@ -229,21 +236,54 @@ mod tests {
     }
 
     #[test]
-    fn many_workloads_are_named_a_few_per_scan() {
-        let names: Vec<String> = (0..MAX_LINES * 2 + 1).map(|i| format!("w{i}")).collect();
-        let now: Coverage = names
-            .iter()
-            .flat_map(|n| scan(&[("Deployment", n, Tls::Other)]))
-            .chain(scan(&[("Deployment", "z", Tls::Java)]))
-            .collect();
+    fn many_workloads_with_a_known_reason_are_named_a_few_per_scan() {
+        let now = many(MAX_NAMED * 2 + 1, Tls::Go);
         let mut unseen = Unseen::default();
         let first = second(&mut unseen, &now);
-        assert_eq!(first.len(), MAX_LINES + 1);
-        assert!(first[0].contains("/z |"), "known reasons come first");
-        assert!(first[MAX_LINES].contains("| 12 more workloads"));
-        assert_eq!(unseen.lines(&now, None).len(), MAX_LINES + 1);
-        assert_eq!(unseen.lines(&now, None).len(), 2);
+        assert_eq!(first.len(), MAX_NAMED + 1);
+        assert!(first[MAX_NAMED].contains("| 11 more workloads"));
+        assert_eq!(unseen.lines(&now, None).len(), MAX_NAMED + 1);
+        assert_eq!(unseen.lines(&now, None).len(), 1);
         assert_eq!(unseen.lines(&now, None), [""; 0]);
+    }
+
+    #[test]
+    fn workloads_without_a_tls_library_share_one_line() {
+        let line = |workloads: &str| {
+            format!(
+                "LLM COVERAGE | TLS: other | {workloads} | \
+                 rustls, one built into the program, or no TLS at all | See {DOCS}"
+            )
+        };
+        let mut now = many(12, Tls::Other);
+        let mut unseen = Unseen::default();
+        let ten: Vec<_> = (10..20)
+            .map(|i| format!("team-a/Deployment/w{i}"))
+            .collect();
+        assert_eq!(
+            second(&mut unseen, &now),
+            [line(&format!(
+                "12 workloads with no TLS library the agent can read: {}, and 2 more",
+                ten.join(", ")
+            ))]
+        );
+        assert_eq!(
+            unseen.lines(&now, None),
+            [""; 0],
+            "the 2 more count as said"
+        );
+        now.extend(scan(&[
+            ("Deployment", "new", Tls::Other),
+            ("Deployment", "jvm", Tls::Java),
+        ]));
+        let lines = second(&mut unseen, &now);
+        assert!(lines[0].contains("/jvm | Pods: 1 | TLS: java"));
+        assert_eq!(
+            lines[1..],
+            [line(
+                "1 workload with no TLS library the agent can read: team-a/Deployment/new"
+            )]
+        );
     }
 
     #[test]
@@ -255,7 +295,6 @@ mod tests {
             second(&mut unseen, &now);
             assert!(unseen.said.len() <= MAX_SAID);
         }
-        assert_eq!(unseen.said.len(), MAX_SAID);
         assert_eq!(second(&mut unseen, &scan(&[running])), [""; 0]);
     }
 
