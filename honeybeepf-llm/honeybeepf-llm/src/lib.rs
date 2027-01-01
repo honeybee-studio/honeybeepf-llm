@@ -122,6 +122,9 @@ impl HoneyBeeEngine {
         #[cfg(not(feature = "k8s"))]
         let in_scope: Option<InScope> = None;
         if settings.builtin_probes.llm.unwrap_or(false) {
+            if settings.builtin_probes.llm_call_events.unwrap_or(false) {
+                telemetry::enable_call_events();
+            }
             let executables = settings.builtin_probes.llm_executables.unwrap_or(true);
             let detect_by_shape = settings.builtin_probes.llm_detect_by_shape.unwrap_or(false);
             let aead = aead_scan(

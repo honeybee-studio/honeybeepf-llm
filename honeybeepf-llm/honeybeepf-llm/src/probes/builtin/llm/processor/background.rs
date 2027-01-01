@@ -105,7 +105,7 @@ fn record_poll_result(
             pid: call.pid,
             #[cfg(feature = "k8s")]
             pod_info: call.pod_info,
-            matched: MatchedBy::Host,
+            matched: call.matched,
         },
     );
     Outcome::Recorded
@@ -132,6 +132,7 @@ fn settle_create(
                 ctx.pid,
                 #[cfg(feature = "k8s")]
                 ctx.pod_info.clone(),
+                ctx.matched,
             );
             Some(defer(id, call, background))
         }
@@ -183,7 +184,7 @@ pub(crate) fn give_up(call: PendingCall) -> Outcome {
             pid: call.pid,
             #[cfg(feature = "k8s")]
             pod_info: call.pod_info,
-            matched: MatchedBy::Host,
+            matched: MatchedBy::Unknown,
         },
     )
 }
@@ -263,8 +264,8 @@ pub(super) fn record_usage(
     #[cfg(not(feature = "k8s"))]
     let pod_str = "";
     let shape_str = match ctx.matched {
-        MatchedBy::Host => "",
-        MatchedBy::Gateway => " | To a gateway",
+        MatchedBy::Unknown | MatchedBy::Host(_) => "",
+        MatchedBy::Gateway(_) => " | To a gateway",
         MatchedBy::Shape => " | Matched by shape",
     };
 

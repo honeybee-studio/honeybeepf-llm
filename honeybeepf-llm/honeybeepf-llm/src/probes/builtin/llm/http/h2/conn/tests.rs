@@ -48,13 +48,13 @@ fn match_request_detects_provider_posts_and_responses_polls() {
     let openai = block(b"POST", "api.openai.com", "/v1/chat/completions?x=1");
     assert!(matches!(
         m(&openai),
-        Some(Matched::Create { path, record_only: None, matched: MatchedBy::Host }) if path == "/v1/chat/completions"
+        Some(Matched::Create { path, record_only: None, matched: MatchedBy::Host("openai") }) if path == "/v1/chat/completions"
     ));
     // A Managed Agents session POST is matched as record-only.
     let session = block(b"POST", "api.anthropic.com", "/v1/sessions");
     assert!(matches!(
         m(&session),
-        Some(Matched::Create { path, record_only: Some(UnparsedReason::AgentSession), matched: MatchedBy::Host }) if path == "/v1/sessions"
+        Some(Matched::Create { path, record_only: Some(UnparsedReason::AgentSession), matched: MatchedBy::Host("anthropic-agents") }) if path == "/v1/sessions"
     ));
     assert!(m(&block(b"POST", "noise.internal", "/p")).is_none());
     // A background poll: GET /v1/responses/{id} to a provider host, query stripped.
@@ -129,7 +129,7 @@ fn gemini_openai_compat_chat_is_matched_as_usage_unsupported() {
                 match_request(&mut Decoder::new(), block),
                 Some(Matched::Create {
                     record_only: Some(UnparsedReason::UsageUnsupported),
-                    matched: MatchedBy::Host,
+                    matched: MatchedBy::Host("gemini-openai"),
                     ..
                 })
             ));
@@ -239,7 +239,7 @@ fn a_data_frame_past_16_kb_is_read_when_the_client_allowed_it() {
             H2Event::Recorded {
                 usage,
                 midjoin: false,
-                matched: MatchedBy::Host,
+                matched: MatchedBy::Host(_),
                 ..
             } => {
                 rec += 1;
@@ -1108,7 +1108,10 @@ fn a_queued_background_create_emits_deferred() {
     let (mut deferred, mut recorded) = (None, 0);
     {
         let mut on = |e| match e {
-            H2Event::Deferred { id, .. } => deferred = Some(id),
+            H2Event::Deferred { id, matched, .. } => {
+                assert_eq!(matched, MatchedBy::Host("openai"));
+                deferred = Some(id);
+            }
             H2Event::Recorded { .. } => recorded += 1,
             _ => {}
         };
@@ -1556,18 +1559,28 @@ fn request_bodies_stay_within_the_stream_count_and_the_connection_budget() {
     assert_eq!(conn.buffered, MAX_STREAMS * REQUEST_BODY_CAP);
 
     // A connection whose budget is taken by a response keeps no request body, and the call is still recorded.
-    let mut s = H2Stream::open_for(Instant::now(), None, MatchedBy::Host, "/v1beta/decisions");
+    let mut s = H2Stream::open_for(
+        Instant::now(),
+        None,
+        MatchedBy::Host("gemini"),
+        "/v1beta/decisions",
+    );
     assert_eq!(s.request_data(part, REQUEST_BODY_CAP - 1), 0);
     assert_eq!((s.request_data(part, usize::MAX), s.held()), (0, 0));
     // One that fits exactly is counted once, however many frames it takes.
-    let mut s = H2Stream::open_for(Instant::now(), None, MatchedBy::Host, "/v1beta/decisions");
+    let mut s = H2Stream::open_for(
+        Instant::now(),
+        None,
+        MatchedBy::Host("gemini"),
+        "/v1beta/decisions",
+    );
     let cap = REQUEST_BODY_CAP as isize;
     assert_eq!(s.request_data(part, REQUEST_BODY_CAP), cap);
     assert_eq!((s.request_data(part, 0), s.held()), (0, REQUEST_BODY_CAP));
 
     // A path that names the model needs no body.
     let path = "/model/amazon.nova-pro-v1%3A0/converse";
-    let mut s = H2Stream::open_for(Instant::now(), None, MatchedBy::Host, path);
+    let mut s = H2Stream::open_for(Instant::now(), None, MatchedBy::Host("gemini"), path);
     assert_eq!(
         (s.request_data(DECISION, usize::MAX), s.end_request()),
         (0, 0)

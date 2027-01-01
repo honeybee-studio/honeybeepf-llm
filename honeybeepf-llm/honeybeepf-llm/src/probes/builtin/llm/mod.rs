@@ -1112,7 +1112,7 @@ fn route_event(
                     pid: header.metadata.pid,
                     #[cfg(feature = "k8s")]
                     pod_info: pod_info(&stream),
-                    matched: MatchedBy::Host,
+                    matched: MatchedBy::Unknown,
                 };
                 guarded(|| stream.close(&ctx)).unwrap_or_else(|| {
                     StreamProcessor::count_unparsed(UnparsedReason::ParserFailed, &ctx)
@@ -1130,7 +1130,7 @@ fn route_event(
         pid: header.metadata.pid,
         #[cfg(feature = "k8s")]
         pod_info: pod_info(stream),
-        matched: MatchedBy::Host,
+        matched: MatchedBy::Unknown,
     };
     let outcome = guarded(|| {
         stream.handle_fragment(

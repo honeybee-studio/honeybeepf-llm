@@ -14,6 +14,7 @@ The agent writes its log to stdout. `RUST_LOG` sets the levels (the chart's `rus
 - `LLM INTERRUPTED`, after `LLM UNPARSED`, with the tokens a streamed answer had reported when it was cut and their list cost.
 - Kernel event counters and open streams, once a minute when they changed.
 - Audit events, below.
+- With `builtinProbes.llm.callEvents` on, one [`llm_call` event](call-events.md) per recorded call, with its tokens and list cost as fields.
 
 `List cost` is an estimate from the [price table](../cost.md), with [your own prices](prices.md) where you set them, and the same amount the call adds to `honeybeepf_llm_cost_usd_total`. It covers every attempt billed for the call, such as a declined fallback attempt, an advisor call or a compaction, while `Tokens` counts the served answer only. On an `LLM INTERRUPTED` line it covers what was reported before the cut, which [may not be the billed amount](../cost.md#attempt-served-or-declined).
 

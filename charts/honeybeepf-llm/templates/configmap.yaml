@@ -46,6 +46,9 @@ data:
   {{- if .Values.builtinProbes.llm.podLabels }}
   BUILTIN_PROBES__LLM_POD_LABELS: {{ .Values.builtinProbes.llm.podLabels | join "," | quote }}
   {{- end }}
+  {{- if not (kindIs "invalid" .Values.builtinProbes.llm.callEvents) }}
+  BUILTIN_PROBES__LLM_CALL_EVENTS: {{ .Values.builtinProbes.llm.callEvents | quote }}
+  {{- end }}
   {{- if .Values.builtinProbes.llm.providers }}
   LLM_PROVIDERS_CONFIG: {{ dict "providers" .Values.builtinProbes.llm.providers | toJson | quote }}
   {{- end }}

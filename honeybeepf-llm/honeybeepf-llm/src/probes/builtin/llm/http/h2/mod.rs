@@ -24,7 +24,7 @@ fn detected(path: &str) -> Detected {
     Detected {
         path: path.to_string(),
         record_only: None,
-        matched: MatchedBy::Host,
+        matched: MatchedBy::Unknown,
     }
 }
 

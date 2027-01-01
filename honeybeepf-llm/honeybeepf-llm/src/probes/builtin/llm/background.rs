@@ -5,6 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::telemetry::MatchedBy;
+
 /// Calls kept at most; the one idle longest goes first.
 const MAX_CALLS: usize = 4096;
 /// A call not polled for this long is given up on.
@@ -16,6 +18,7 @@ pub struct PendingCall {
     pub pid: u32,
     #[cfg(feature = "k8s")]
     pub pod_info: Option<std::sync::Arc<crate::k8s::PodInfo>>,
+    pub matched: MatchedBy,
     last_seen: Instant,
 }
 
@@ -24,12 +27,14 @@ impl PendingCall {
         start_time: Instant,
         pid: u32,
         #[cfg(feature = "k8s")] pod_info: Option<std::sync::Arc<crate::k8s::PodInfo>>,
+        matched: MatchedBy,
     ) -> Self {
         Self {
             start_time,
             pid,
             #[cfg(feature = "k8s")]
             pod_info,
+            matched,
             last_seen: Instant::now(),
         }
     }
@@ -94,6 +99,7 @@ mod tests {
             1,
             #[cfg(feature = "k8s")]
             None,
+            MatchedBy::Unknown,
         )
     }
 

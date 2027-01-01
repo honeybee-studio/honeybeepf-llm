@@ -55,12 +55,12 @@ pub fn prices_reloaded(from: &str, to: &str, replaced: &[String], added: &[Strin
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
 
     /// What `emit` logs through a subscriber in `json` or text format.
-    fn capture(json: bool, emit: impl FnOnce()) -> String {
+    pub(crate) fn capture(json: bool, emit: impl FnOnce()) -> String {
         let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
         let writer = {
             let buf = buf.clone();

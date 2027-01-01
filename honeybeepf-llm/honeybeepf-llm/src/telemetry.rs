@@ -29,9 +29,11 @@ use crate::probes::builtin::llm::agent_sessions::{Growth, Total};
 #[cfg(feature = "k8s")]
 use crate::probes::builtin::llm::coverage::Coverage;
 
+mod call_event;
 mod list_cost;
 mod prices;
 mod rotate;
+pub use call_event::{TARGET as CALL_EVENT_TARGET, enable as enable_call_events};
 pub use list_cost::ListCost;
 use prices::{PriceFile, PriceInputs, inline_prices, load_prices_over, start_price_reload};
 
@@ -174,6 +176,17 @@ enum Attempt {
 }
 
 impl Attempt {
+    /// Which one an entry of `UsageInfo::iterations` is.
+    fn of(iteration: &UsageInfo) -> Self {
+        if iteration.advisor {
+            Self::Advisor
+        } else if iteration.compaction {
+            Self::Compaction
+        } else {
+            Self::Declined
+        }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Attempt::Served => "served",
@@ -205,11 +218,13 @@ impl Transport {
 /// How a call's request was matched, which sets its `match` or `hop` label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MatchedBy {
-    /// A provider's host: no label.
+    /// The request was not seen, so neither was its host: no label.
     #[default]
-    Host,
-    /// A host marked as a gateway: `hop="gateway"`.
-    Gateway,
+    Unknown,
+    /// A provider's host, with the entry's name: no label.
+    Host(&'static str),
+    /// A host marked as a gateway, with the entry's name: `hop="gateway"`.
+    Gateway(&'static str),
     /// The path alone, the host unlisted (shape detection): `match="shape"`.
     Shape,
 }
@@ -498,14 +513,8 @@ impl HoneyBeeMetrics {
                 continue;
             }
             let model = attempt.model.as_deref().unwrap_or("unknown");
-            let kind = if attempt.advisor {
-                Attempt::Advisor
-            } else if attempt.compaction {
-                Attempt::Compaction
-            } else {
-                Attempt::Declined
-            };
-            let cost = self.record_tokens(attempt, transport, attrs_for(model, "success", kind));
+            let attrs = attrs_for(model, "success", Attempt::of(attempt));
+            let cost = self.record_tokens(attempt, transport, attrs);
             sum = total(sum, cost);
         }
         sum
@@ -953,24 +962,23 @@ pub fn record_llm_request(
     matched: MatchedBy,
     #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
 ) -> Option<ListCost> {
-    if let Some(m) = metrics() {
-        m.record_llm_call(
-            usage,
+    let attrs_for = |model: &str, status: &str, attempt| {
+        llm_attrs(
             model,
-            latency_secs,
-            is_error,
-            transport,
-            |model, status, attempt| {
-                llm_attrs(
-                    model,
-                    status,
-                    attempt,
-                    matched,
-                    #[cfg(feature = "k8s")]
-                    pod_info,
-                )
-            },
+            status,
+            attempt,
+            matched,
+            #[cfg(feature = "k8s")]
+            pod_info,
         )
+    };
+    let end = call_event::End::Answered {
+        latency_secs,
+        is_error,
+    };
+    call_event::log_call(usage, end, transport, matched, attrs_for);
+    if let Some(m) = metrics() {
+        m.record_llm_call(usage, model, latency_secs, is_error, transport, attrs_for)
     } else if is_error {
         None
     } else {
@@ -987,17 +995,25 @@ pub fn record_llm_interrupted(
     matched: MatchedBy,
     #[cfg(feature = "k8s")] pod_info: Option<&std::sync::Arc<PodInfo>>,
 ) -> Option<ListCost> {
+    let attrs_for = |model: &str, status: &str, attempt| {
+        llm_attrs(
+            model,
+            status,
+            attempt,
+            matched,
+            #[cfg(feature = "k8s")]
+            pod_info,
+        )
+    };
+    call_event::log_call(
+        usage,
+        call_event::End::Interrupted,
+        transport,
+        matched,
+        attrs_for,
+    );
     if let Some(m) = metrics() {
-        m.record_interrupted(usage, model, transport, |model, status, attempt| {
-            llm_attrs(
-                model,
-                status,
-                attempt,
-                matched,
-                #[cfg(feature = "k8s")]
-                pod_info,
-            )
-        })
+        m.record_interrupted(usage, model, transport, attrs_for)
     } else {
         PRICES.load().as_deref().map(|p| p.list_cost(usage))
     }
@@ -1020,8 +1036,8 @@ fn llm_attrs(
         KeyValue::new("attempt", attempt.as_str()),
     ];
     match matched {
-        MatchedBy::Host => {}
-        MatchedBy::Gateway => attrs.push(KeyValue::new("hop", "gateway")),
+        MatchedBy::Unknown | MatchedBy::Host(_) => {}
+        MatchedBy::Gateway(_) => attrs.push(KeyValue::new("hop", "gateway")),
         MatchedBy::Shape => attrs.push(KeyValue::new("match", "shape")),
     }
     #[cfg(feature = "k8s")]
@@ -1044,7 +1060,7 @@ pub fn record_agent_session(
         model,
         "success",
         Attempt::Served,
-        MatchedBy::Host,
+        MatchedBy::Unknown,
         #[cfg(feature = "k8s")]
         pod_info,
     );
@@ -1152,8 +1168,8 @@ pub fn record_usage_over_cap(
     if let Some(m) = metrics() {
         let mut attrs = vec![KeyValue::new("model", model.to_string())];
         match matched {
-            MatchedBy::Host => {}
-            MatchedBy::Gateway => attrs.push(KeyValue::new("hop", "gateway")),
+            MatchedBy::Unknown | MatchedBy::Host(_) => {}
+            MatchedBy::Gateway(_) => attrs.push(KeyValue::new("hop", "gateway")),
             MatchedBy::Shape => attrs.push(KeyValue::new("match", "shape")),
         }
         #[cfg(feature = "k8s")]

@@ -130,7 +130,7 @@ impl H2Stream {
             key_tail: Vec::new(),
             status: None,
             record_only,
-            matched: MatchedBy::Host,
+            matched: MatchedBy::Unknown,
             poll: None,
             request_model: None,
             request_body: None,
@@ -667,7 +667,7 @@ mod tests {
         let mut s = H2Stream::open_for(
             Instant::now(),
             None,
-            MatchedBy::Host,
+            MatchedBy::Host("bedrock"),
             "/model/amazon.nova-pro-v1%3A0/converse",
         );
         s.response_headers(Some(200), Some(b"application/json"), b"");

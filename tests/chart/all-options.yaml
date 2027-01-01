@@ -12,6 +12,7 @@ builtinProbes:
     aeadExecutables: [claude]
     namespaces: [team-a]
     podLabels: [app]
+    callEvents: true
     providers:
       - name: ollama
         hosts: [ollama]

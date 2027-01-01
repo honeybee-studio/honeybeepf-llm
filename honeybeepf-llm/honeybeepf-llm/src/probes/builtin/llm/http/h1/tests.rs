@@ -187,7 +187,7 @@ fn shape_detection_gates_unknown_host_by_path_then_usage() {
     let listed = b"POST /v1/chat/completions HTTP/1.1\r\nHost: api.openai.com\r\n\r\n{}";
     assert_eq!(
         Http11Parser.detect_request(listed).expect("listed").matched,
-        MatchedBy::Host
+        MatchedBy::Host("openai")
     );
     // Recording still needs the usage fields: present -> read, absent -> nothing, even with the flag on.
     assert_eq!(

@@ -103,6 +103,7 @@ plugins:
             Compare workload variants: 워크로드 변형 비교
             Record only some namespaces: 일부 네임스페이스만 기록
             Logs and audit events: 로그와 감사 이벤트
+            Call events and FOCUS: 호출 이벤트와 FOCUS
             Budgets and alerts: 예산과 알림
             Grafana dashboards: Grafana 대시보드
             Metrics: 메트릭
@@ -143,6 +144,7 @@ plugins:
             Compare workload variants: 比较工作负载变体
             Record only some namespaces: 只记录部分命名空间
             Logs and audit events: 日志与审计事件
+            Call events and FOCUS: 调用事件与 FOCUS
             Budgets and alerts: 预算与告警
             Grafana dashboards: Grafana 仪表板
             Metrics: 指标
@@ -183,6 +185,7 @@ plugins:
             Compare workload variants: ワークロードのバリアントを比較
             Record only some namespaces: 一部の Namespace だけ記録
             Logs and audit events: ログと監査イベント
+            Call events and FOCUS: 呼び出しイベントと FOCUS
             Budgets and alerts: 予算とアラート
             Grafana dashboards: Grafana ダッシュボード
             Metrics: メトリクス
@@ -223,6 +226,7 @@ plugins:
             Compare workload variants: Comparar variantes de una carga
             Record only some namespaces: Registrar solo algunos espacios de nombres
             Logs and audit events: Registros y eventos de auditoría
+            Call events and FOCUS: Eventos de llamada y FOCUS
             Budgets and alerts: Presupuestos y alertas
             Grafana dashboards: Paneles de Grafana
             Metrics: Métricas
@@ -263,6 +267,7 @@ plugins:
             Compare workload variants: Comparar variantes de uma carga
             Record only some namespaces: Registrar só alguns namespaces
             Logs and audit events: Logs e eventos de auditoria
+            Call events and FOCUS: Eventos de chamada e FOCUS
             Budgets and alerts: Orçamentos e alertas
             Grafana dashboards: Dashboards do Grafana
             Metrics: Métricas
@@ -303,6 +308,7 @@ plugins:
             Compare workload variants: Workload-Varianten vergleichen
             Record only some namespaces: Nur einige Namespaces aufzeichnen
             Logs and audit events: Logs und Audit-Ereignisse
+            Call events and FOCUS: Aufrufereignisse und FOCUS
             Budgets and alerts: Budgets und Alerts
             Grafana dashboards: Grafana-Dashboards
             Metrics: Metriken
@@ -362,6 +368,7 @@ nav:
       - Compare workload variants: guides/pod-labels.md
       - Record only some namespaces: guides/namespace-scope.md
       - Logs and audit events: guides/logs.md
+      - Call events and FOCUS: guides/call-events.md
       - Budgets and alerts: alerts.md
       - Grafana dashboards: grafana/README.md
   - Reference:

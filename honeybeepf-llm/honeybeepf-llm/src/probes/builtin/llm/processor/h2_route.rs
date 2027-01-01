@@ -69,12 +69,13 @@ impl StreamProcessor {
             event @ (http::H2Event::Recorded { .. } | http::H2Event::Unparsed { .. }) => {
                 outcome = settle_h2_call(event, self.transport, ctx);
             }
-            http::H2Event::Deferred { id, start } => {
+            http::H2Event::Deferred { id, start, matched } => {
                 let call = PendingCall::new(
                     start,
                     ctx.pid,
                     #[cfg(feature = "k8s")]
                     ctx.pod_info.clone(),
+                    matched,
                 );
                 outcome = defer(id, call, background);
             }

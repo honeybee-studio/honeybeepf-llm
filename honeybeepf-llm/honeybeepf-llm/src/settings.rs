@@ -25,6 +25,8 @@ pub struct BuiltinProbes {
     /// file named only by its version (`claude/versions/2.1.328`) goes by its program's folder.
     #[serde(skip)]
     pub llm_aead_executables: Option<Vec<String>>,
+    /// Log one `llm_call` event per recorded call, for a log pipeline; off by default.
+    pub llm_call_events: Option<bool>,
     /// Pod labels copied onto LLM metrics (k8s feature); each adds series, so none by default.
     #[serde(skip)]
     pub llm_pod_labels: Option<Vec<String>>,
@@ -128,6 +130,19 @@ mod tests {
         assert_eq!(namespaces("team-a, team-b,"), Some(expected));
         assert_eq!(namespaces(""), None);
         assert_eq!(namespaces(" , "), None);
+    }
+
+    #[test]
+    fn test_call_events_are_off_unless_asked_for() {
+        let events = |vars| {
+            Settings::from_vars(vars)
+                .expect("settings load")
+                .builtin_probes
+                .llm_call_events
+        };
+        assert_eq!(events(Map::new()), None);
+        let on = Map::from([("BUILTIN_PROBES__LLM_CALL_EVENTS".into(), "true".into())]);
+        assert_eq!(events(on), Some(true));
     }
 
     /// `try_parsing` turns a single list value that looks like a number or bool into one.

@@ -54,6 +54,7 @@ pub(crate) enum H2Event {
     Deferred {
         id: Box<str>,
         start: Instant,
+        matched: MatchedBy,
     },
     /// A poll (`GET <responses path>/{id}`) of a background call ended; its result settles the kept call.
     Poll {
@@ -500,7 +501,7 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
                 start,
                 status,
                 midjoin: true,
-                matched: MatchedBy::Host,
+                matched: MatchedBy::Unknown,
             });
         } else if !counts {
             // No LLM key in the body: another JSON API on the joined connection, not a missed call.
@@ -530,7 +531,7 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
     } else if over {
         on(cut_short(&s, UnparsedReason::ResponseTooLarge));
     } else if let Some(BackgroundState::Running(id)) = background {
-        on(H2Event::Deferred { id, start });
+        on(H2Event::Deferred { id, start, matched });
     } else if errored {
         // The stream ended on a provider `event: error` frame (a 200 whose SSE aborted), told apart
         // from a usage-absent completion and from capture loss.
