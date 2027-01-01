@@ -27,6 +27,8 @@ maintainers:
   - name: jundorok
     url: https://github.com/jundorok
 annotations:
+  # Set by the release with image.digest in values.yaml; daemonset.yaml compares the two.
+  honeybeepf/image-digest: ""
   artifacthub.io/category: monitoring-logging
   # Shown per version on Artifact Hub; rewrite both for each release.
   artifacthub.io/containsSecurityUpdates: "true"

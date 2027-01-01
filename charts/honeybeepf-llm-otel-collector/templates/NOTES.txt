@@ -1,0 +1,7 @@
+{{- $collector := index .Values "opentelemetry-collector" }}
+{{- $exporters := dig "config" "exporters" dict $collector | default dict }}
+{{- if and $collector.alternateConfig (omit $exporters "debug") -}}
+WARNING: opentelemetry-collector.config is ignored: this chart's collector reads alternateConfig.
+Move your own settings there and remove them from config:
+  https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/README.md#changing-the-collectors-configuration
+{{- end }}

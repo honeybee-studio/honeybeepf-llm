@@ -352,6 +352,9 @@ jobs:
       - name: Test that the chart runs the image by tag or digest
         run: bash ci/test-chart-image.sh
 
+      - name: Test that the collector chart warns about ignored settings
+        run: bash ci/test-chart-collector-notes.sh
+
       - name: Test that price sync is opt-in and scoped to one ConfigMap
         run: bash ci/test-chart-price-sync.sh
 

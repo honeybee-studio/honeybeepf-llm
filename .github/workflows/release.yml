@@ -212,10 +212,7 @@ jobs:
       # The chart runs this release's image by digest, so its signature also covers the image and a later
       # push to the X.Y.Z tag cannot change what the chart runs.
       - name: Pin the image digest in the chart
-        run: |
-          values=charts/honeybeepf-llm/values.yaml
-          sed -i "s|^  digest: \"\"\r\$|  digest: \"$DIGEST\"\r|" "$values"
-          grep -q "^  digest: \"$DIGEST\"" "$values"
+        run: bash ci/pin-image-digest.sh "$DIGEST"
 
       - name: Download subcharts
         run: bash ci/fetch-subcharts.sh

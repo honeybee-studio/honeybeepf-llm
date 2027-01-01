@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # The chart runs the release's image by digest when the release set one, and the tag a user sets otherwise.
+# A digest left from another version of the chart stops the install or upgrade.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 chart=charts/honeybeepf-llm
@@ -17,8 +18,22 @@ check() {
 check "ghcr.io/honeybee-studio/honeybeepf-llm:$version"
 check "ghcr.io/honeybee-studio/honeybeepf-llm:$version@$digest" --set image.digest=$digest
 check "ghcr.io/honeybee-studio/honeybeepf-llm:latest" --set image.digest=$digest --set image.tag=latest
-# The release pins the digest with this sed (release.yml); it must still match the values file.
-sed "s|^  digest: \"\"\r\$|  digest: \"$digest\"\r|" "$chart/values.yaml" | grep -q "^  digest: \"$digest\"" \
-  || { echo "::error::release.yml's digest sed no longer matches $chart/values.yaml"; fail=1; }
+# The same chart as the release packages it.
+released=$(mktemp -d)
+trap 'rm -rf "$released"' EXIT
+cp -r "$chart/." "$released"
+bash ci/pin-image-digest.sh "$digest" "$released"
+chart=$released
+check "ghcr.io/honeybee-studio/honeybeepf-llm:$version@$digest"
+# helm upgrade --reuse-values brings the digest of the chart installed before, or none from a clone of the repository.
+old=sha256:$(printf '%064d' 8)
+for reused in "$old" ""; do
+  if out=$(helm template t "$chart" --set "image.digest=$reused" 2>&1); then
+    echo "::error::image.digest='$reused' of another chart renders"; fail=1
+  elif ! grep -q -- '--reset-then-reuse-values' <<<"$out"; then
+    echo "::error::the message does not name the flag to use: $out"; fail=1
+  fi
+done
+check "ghcr.io/honeybee-studio/honeybeepf-llm:latest" --set "image.digest=$old" --set image.tag=latest
 [ "$fail" = 0 ] && echo "ok - the chart's image follows tag and digest"
 exit "$fail"

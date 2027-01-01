@@ -1,3 +1,8 @@
+{{- /* --reuse-values brings the previous chart's whole values, its image digest too: the old agent would keep running. */}}
+{{- $digest := index (.Chart.Annotations | default dict) "honeybeepf/image-digest" }}
+{{- if and $digest (not .Values.image.tag) (ne $digest (.Values.image.digest | default "")) }}
+{{- fail (printf "image.digest is not the image of chart %s, so the values come from another version of the chart. Use --reset-then-reuse-values (Helm 3.14 or later) in place of --reuse-values, or pass only your own values with -f. To run another image, set image.tag, which may end in @sha256:..." .Chart.Version) }}
+{{- end }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
