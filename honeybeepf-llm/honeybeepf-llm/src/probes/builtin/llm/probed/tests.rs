@@ -69,9 +69,13 @@ fn stop(mut child: Child) -> io::Result<()> {
     child.wait().map(drop)
 }
 
+fn in_time() -> Instant {
+    Instant::now() + Duration::from_secs(60)
+}
+
 /// Whether the one file is released within `checks` checks.
 fn released(files: &mut ProbedFiles, pids: &[u32], checks: u8) -> bool {
-    (0..checks).any(|_| files.take_unused(&|| Ok(pids.to_vec())).len() == 1)
+    (0..checks).any(|_| files.take_unused(&|| Ok(pids.to_vec()), in_time()).len() == 1)
 }
 
 fn wait_until(what: &str, done: impl Fn() -> bool) -> Result<()> {
@@ -223,9 +227,22 @@ fn nothing_is_released_while_the_processes_cannot_be_listed() -> Result<()> {
     let mut files = shell.probed(Release::Unused)?;
     for _ in 0..5 {
         let failed = || Err(io::Error::from_raw_os_error(libc::EMFILE));
-        assert!(files.take_unused(&failed).is_empty());
+        assert!(files.take_unused(&failed, in_time()).is_empty());
     }
     assert!(released(&mut files, &[], 2));
     assert!(all_pids()?.contains(&std::process::id()));
+    Ok(())
+}
+
+/// Discovery waits for a check, so one that runs out of time stops, and a file it did not rule out stays.
+#[test]
+fn nothing_is_released_by_a_check_out_of_time() -> Result<()> {
+    let shell = Shell::new("late")?;
+    let mut files = shell.probed(Release::Unused)?;
+    let pids = || Ok(vec![std::process::id()]);
+    for _ in 0..3 {
+        assert!(files.take_unused(&pids, Instant::now()).is_empty());
+    }
+    assert!(released(&mut files, &[std::process::id()], 2));
     Ok(())
 }

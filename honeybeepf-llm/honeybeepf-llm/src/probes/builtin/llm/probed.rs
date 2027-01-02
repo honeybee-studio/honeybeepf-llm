@@ -31,6 +31,8 @@ use crate::probes::{
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
 /// Checks in a row that must find no user: a process forked while one of them read `/proc` can be missed.
 const UNUSED_CHECKS: u8 = 2;
+/// Longest a check may take, since discovery waits for it. One not done by then finds no file unused.
+const CHECK_LIMIT: Duration = Duration::from_secs(2);
 /// Files of a probed file's name looked up per process at a check; one that maps more counts as a user.
 const MAX_ASKED: usize = 64;
 
@@ -104,7 +106,7 @@ impl ProbedFiles {
         }
         self.next_check = Some(now + CHECK_INTERVAL);
         let mut released = Vec::new();
-        for (id, probed) in self.take_unused(pids) {
+        for (id, probed) in self.take_unused(pids, Instant::now() + CHECK_LIMIT) {
             let (links, failed): (Vec<_>, Vec<_>) = probed
                 .links
                 .into_iter()
@@ -136,8 +138,9 @@ impl ProbedFiles {
         }
     }
 
-    /// Take out the files due for release that none of `pids` maps, at this check and the ones before.
-    fn take_unused(&mut self, pids: ListPids) -> Vec<(FileId, Probed)> {
+    /// Take out the files due for release that none of `pids` maps, at this check and the ones before. Past
+    /// `deadline` no process is read and none is taken.
+    fn take_unused(&mut self, pids: ListPids, deadline: Instant) -> Vec<(FileId, Probed)> {
         let mut unseen = Vec::new();
         for (id, probed) in &mut self.files {
             let due = |links| probed.release == Release::Unused || links == 0;
@@ -151,11 +154,16 @@ impl ProbedFiles {
         let last_users: Vec<u32> = unseen.iter().filter_map(|(_, p)| p.user).collect();
         let mut take = |pids: Vec<u32>| -> io::Result<bool> {
             let mut pids = pids.into_iter();
-            pids.try_for_each(|pid| take_used(pid, &mut unseen))?;
+            pids.try_for_each(|pid| {
+                if Instant::now() > deadline {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                take_used(pid, &mut unseen)
+            })?;
             Ok(unseen.is_empty())
         };
         let checked = take(last_users).and_then(|all| if all { Ok(all) } else { take(pids()?) });
-        // A process that cannot be read may map any of them.
+        // A process that cannot be read, or was not in time, may map any of them.
         if let Err(e) = checked {
             debug!("Probed files not checked: {e}");
             return Vec::new();
