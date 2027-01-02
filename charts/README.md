@@ -22,7 +22,7 @@ How to install them, in which order and with which values: [Install](https://hon
 
 Charts after 0.7.0 keep it under `opentelemetry-collector.alternateConfig`, for example `--set opentelemetry-collector.alternateConfig.exporters.prometheus.metric_expiration=10m`. If you set your own values on 0.7.0 or earlier, change them when you upgrade:
 
-- Move values under `opentelemetry-collector.config` to the same keys under `alternateConfig`. Left there, they are ignored without an error. A `null` under `alternateConfig` does not remove a key this chart sets.
+- Move values under `opentelemetry-collector.config` to the same keys under `alternateConfig`. Left there, they are ignored without an error; `helm` prints a warning only if exporters are among them. A `null` under `alternateConfig` does not remove a key this chart sets.
 - Define every component your pipelines name, such as `batch`: the subchart's defaults are no longer merged in. Keep `health_check` in `service.extensions`, or the pod does not become Ready.
 - `internalTelemetryViaOTLP` and `telemetry.resourceAttributes` are ignored too. Write those settings, and `metrics.readers` if you turn on the collector's own metrics, under `alternateConfig.service.telemetry`.
 
