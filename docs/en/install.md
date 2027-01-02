@@ -140,6 +140,42 @@ securityContext:
 
 If a capability the node's kernel needs is missing, the agent exits at startup with `Operation not permitted` while creating a map. Without `DAC_READ_SEARCH` it starts, but does not record a program that runs as a non-root user and whose TLS library file was deleted: Java with netty-tcnative, which deletes the library once it is loaded, or a program still running after a package upgrade replaced its library.
 
+## Upgrade
+
+These steps upgrade the three charts installed above. They were tested from 0.7.0; from 0.6.0 or earlier, also read [Upgrading the bundled Prometheus to Prometheus 3](#upgrading-the-bundled-prometheus-to-prometheus-3).
+
+Before upgrading from 0.7.0, check these:
+
+- Your own values under `opentelemetry-collector.config` have to move to `opentelemetry-collector.alternateConfig`, otherwise they are ignored without an error. See [Changing the collector's configuration](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/README.md#changing-the-collectors-configuration).
+- The agent needs a new capability, `DAC_READ_SEARCH` ([what it is for](#permissions-and-resources)). Add it to a policy that allow-lists capabilities, and to your own `securityContext.capabilities.add` if you set that list.
+- A namespace that enforces the Pod Security level `baseline` or `restricted` needs `privileged` first, or the old agent is removed and the new one cannot start. Run the label command [above](#agent-collector-and-prometheus) with `--overwrite`.
+
+Then upgrade the charts with Helm 3.14 or later. Leave out a chart you did not install:
+
+```bash
+helm upgrade honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+```
+
+`--reset-then-reuse-values` keeps the values you set and takes the rest from the new chart. Do not use `--reuse-values`: it keeps the old chart's image digest, which would leave the old agent running. Agent charts after 0.7.0 stop such an upgrade with an error that names the right flag.
+
+Check which version runs:
+
+```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix --tail=-1 | grep 'honeybeepf-llm starting'
+```
+
+The first log line of each agent has `version=`, which must be the version you installed. `helm list` does not tell: it shows the version of the chart, not of the agent that runs.
+
+An upgrade misses some calls. Measured on one k3s node:
+
+- LLM calls made while a node's agent is replaced, about 10 seconds, are not recorded. A slow image pull makes this longer.
+- When the collector pod is replaced, about a minute of calls and cost is missing from the dashboards: the counters go on, but `increase()` does not see that step.
+
+To go back, run `helm rollback honeybeepf-llm -n honeybeepf`, and the same with the name of each other chart you want to return to its previous version.
+
 ## Uninstall
 
 ```bash

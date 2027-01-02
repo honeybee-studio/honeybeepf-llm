@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 0c0dcb8dc1bc -->
+<!-- translated from docs/en/install.md, git blob d5c2cdf15cce -->
 
 # 安装 { #install }
 
@@ -144,6 +144,42 @@ securityContext:
 ```
 
 如果缺少节点内核所需的某项权能，agent 会在启动、创建 map 时报 `Operation not permitted` 并退出。缺少 `DAC_READ_SEARCH` 时 agent 可以启动，但不会记录以非 root 用户运行且 TLS 库文件已被删除的程序：例如使用 netty-tcnative 的 Java（加载后即删除该库），或软件包升级替换了库文件后仍在运行的程序。
+
+## 升级 { #upgrade }
+
+以下步骤升级上文安装的三个 chart。这些步骤已在从 0.7.0 升级时测试过；如果从 0.6.0 或更早版本升级，还请阅读[将随附的 Prometheus 升级到 Prometheus 3](#upgrading-the-bundled-prometheus-to-prometheus-3)。
+
+从 0.7.0 升级之前，请检查以下几点：
+
+- 你在 `opentelemetry-collector.config` 下自行设置的值必须移到 `opentelemetry-collector.alternateConfig`，否则会被忽略且不报错。参见[更改收集器的配置（英文）](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/README.md#changing-the-collectors-configuration)。
+- agent 需要一项新权能 `DAC_READ_SEARCH`（[用途](#permissions-and-resources)）。如果有策略以允许列表限制权能，请将它加入该策略；如果你自行设置了 `securityContext.capabilities.add`，也请加入该列表。
+- 强制执行 Pod Security 级别 `baseline` 或 `restricted` 的命名空间必须先改为 `privileged`，否则旧 agent 会被移除，而新 agent 无法启动。请运行[上文](#agent-collector-and-prometheus)的标签命令，并加上 `--overwrite`。
+
+然后使用 Helm 3.14 或更高版本升级这些 chart。没有安装的 chart 请略过：
+
+```bash
+helm upgrade honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+```
+
+`--reset-then-reuse-values` 保留你设置的值，其余取自新 chart。不要使用 `--reuse-values`：它会保留旧 chart 的镜像摘要，这会让旧 agent 继续运行。0.7.0 之后的 agent chart 会中止这样的升级，并在错误信息中指出正确的参数。
+
+检查正在运行的版本：
+
+```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix --tail=-1 | grep 'honeybeepf-llm starting'
+```
+
+每个 agent 的第一行日志都有 `version=`，它必须是你安装的版本。`helm list` 无法说明这一点：它显示的是 chart 的版本，而不是正在运行的 agent 的版本。
+
+升级会漏掉一些调用。以下是在一个 k3s 节点上测得的结果：
+
+- 替换节点上的 agent 大约需要 10 秒，期间发出的 LLM 调用不会被记录。如果拉取镜像较慢，这段时间会更长。
+- 替换收集器 Pod 时，仪表板会缺少大约一分钟的调用和成本：计数器仍在继续增长，但 `increase()` 看不到这一段增量。
+
+要回退，请运行 `helm rollback honeybeepf-llm -n honeybeepf`；如果还要将其他 chart 恢复到之前的版本，请用各自的名称运行同样的命令。
 
 ## 卸载 { #uninstall }
 

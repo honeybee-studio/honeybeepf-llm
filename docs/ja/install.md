@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 0c0dcb8dc1bc -->
+<!-- translated from docs/en/install.md, git blob d5c2cdf15cce -->
 
 # インストール { #install }
 
@@ -144,6 +144,42 @@ securityContext:
 ```
 
 ノードのカーネルが必要とするケーパビリティが欠けていると、エージェントは起動時のマップ作成中に `Operation not permitted` で終了します。`DAC_READ_SEARCH` がない場合は起動しますが、root 以外のユーザーで動き、TLS ライブラリのファイルが削除されているプログラムは記録されません。読み込んだあとにライブラリを削除する netty-tcnative を使う Java や、パッケージの更新でライブラリが置き換えられたあとも動き続けているプログラムが該当します。
+
+## アップグレード { #upgrade }
+
+上でインストールした 3 つのチャートをアップグレードする手順です。0.7.0 からのアップグレードで検証しました。0.6.0 以前からの場合は、[同梱の Prometheus を Prometheus 3 にアップグレードする](#upgrading-the-bundled-prometheus-to-prometheus-3)も読んでください。
+
+0.7.0 からアップグレードする前に、次の点を確認してください。
+
+- `opentelemetry-collector.config` の下に独自に設定した値は、`opentelemetry-collector.alternateConfig` に移す必要があります。移さないと、エラーなしで無視されます。[Collector の設定の変更 (英語)](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/README.md#changing-the-collectors-configuration)を参照してください。
+- エージェントには新しいケーパビリティ `DAC_READ_SEARCH` が必要です ([用途](#permissions-and-resources))。許可するケーパビリティをリストで制限するポリシーがあればそこに追加し、`securityContext.capabilities.add` を独自に設定している場合はそのリストにも追加してください。
+- Pod Security レベル `baseline` または `restricted` を強制している Namespace は、先に `privileged` に変更する必要があります。変更しないと、古いエージェントは削除され、新しいエージェントは起動できません。[上記](#agent-collector-and-prometheus)のラベル付けコマンドに `--overwrite` を付けて実行してください。
+
+次に、Helm 3.14 以降でチャートをアップグレードします。インストールしていないチャートは省いてください。
+
+```bash
+helm upgrade honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+```
+
+`--reset-then-reuse-values` は、設定した値を残し、それ以外は新しいチャートから取ります。`--reuse-values` は使わないでください。古いチャートのイメージダイジェストが残り、古いエージェントが動き続けることになります。0.7.0 より後のエージェントのチャートは、このようなアップグレードを止め、正しいフラグを示すエラーを出します。
+
+どのバージョンが動いているかを確認します。
+
+```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix --tail=-1 | grep 'honeybeepf-llm starting'
+```
+
+各エージェントの最初のログ行に `version=` があり、インストールしたバージョンと一致している必要があります。`helm list` ではわかりません。表示されるのはチャートのバージョンで、動いているエージェントのバージョンではないためです。
+
+アップグレード中は一部の呼び出しが抜けます。1 台の k3s ノードで測定した結果です。
+
+- ノードのエージェントが入れ替わる約 10 秒の間に行われた LLM 呼び出しは記録されません。イメージの取得が遅いと、この時間は長くなります。
+- Collector の Pod が入れ替わるとき、約 1 分間の呼び出しとコストがダッシュボードから抜けます。カウンターは増え続けますが、`increase()` にはその増加分が見えません。
+
+元に戻すには `helm rollback honeybeepf-llm -n honeybeepf` を実行し、前のバージョンに戻したいチャートがほかにもあれば、その名前でも同じように実行してください。
 
 ## アンインストール { #uninstall }
 

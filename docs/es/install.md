@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 0c0dcb8dc1bc -->
+<!-- translated from docs/en/install.md, git blob d5c2cdf15cce -->
 
 # Instalación { #install }
 
@@ -144,6 +144,42 @@ securityContext:
 ```
 
 Si falta una capacidad que necesita el kernel del nodo, el agente se detiene al iniciarse con `Operation not permitted` cuando crea un mapa. Sin `DAC_READ_SEARCH` se inicia, pero no registra un programa que se ejecuta como usuario no root y cuyo archivo de biblioteca TLS se ha eliminado: Java con netty-tcnative, que elimina la biblioteca una vez cargada, o un programa que sigue en ejecución después de que una actualización de paquetes reemplazara su biblioteca.
+
+## Actualización { #upgrade }
+
+Estos pasos actualizan los tres charts instalados arriba. Se probaron desde 0.7.0; desde 0.6.0 o anterior, lea también [Actualizar el Prometheus incluido a Prometheus 3](#upgrading-the-bundled-prometheus-to-prometheus-3).
+
+Antes de actualizar desde 0.7.0, compruebe lo siguiente:
+
+- Los valores propios que tenga en `opentelemetry-collector.config` deben pasar a `opentelemetry-collector.alternateConfig`; de lo contrario, se ignoran sin ningún error. Consulte [Cambiar la configuración del collector (en inglés)](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/README.md#changing-the-collectors-configuration).
+- El agente necesita una capacidad nueva, `DAC_READ_SEARCH` ([para qué sirve](#permissions-and-resources)). Añádala a la política que limite las capacidades con una lista de permitidas, si tiene una, y a su propio `securityContext.capabilities.add` si definió esa lista.
+- Un espacio de nombres que aplica el nivel de Pod Security `baseline` o `restricted` necesita antes `privileged`; de lo contrario, el agente antiguo se elimina y el nuevo no puede iniciarse. Ejecute el comando de etiquetado de [arriba](#agent-collector-and-prometheus) con `--overwrite`.
+
+Después, actualice los charts con Helm 3.14 o posterior. Omita los charts que no haya instalado:
+
+```bash
+helm upgrade honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+```
+
+`--reset-then-reuse-values` conserva los valores que usted definió y toma el resto del chart nuevo. No use `--reuse-values`: conserva el digest de imagen del chart antiguo, lo que dejaría en ejecución el agente antiguo. Los charts del agente posteriores a 0.7.0 detienen una actualización así con un error que indica la opción correcta.
+
+Compruebe qué versión se está ejecutando:
+
+```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix --tail=-1 | grep 'honeybeepf-llm starting'
+```
+
+La primera línea de log de cada agente contiene `version=`, que debe ser la versión que instaló. `helm list` no lo indica: muestra la versión del chart, no la del agente que se está ejecutando.
+
+Una actualización pierde algunas llamadas. Medido en un solo nodo k3s:
+
+- Las llamadas a LLM hechas mientras se reemplaza el agente de un nodo, unos 10 segundos, no se registran. Si la descarga de la imagen es lenta, ese tiempo se alarga.
+- Cuando se reemplaza el pod del collector, falta en los dashboards alrededor de un minuto de llamadas y costo: los contadores siguen avanzando, pero `increase()` no ve ese incremento.
+
+Para volver atrás, ejecute `helm rollback honeybeepf-llm -n honeybeepf`, y lo mismo con el nombre de cada uno de los demás charts que quiera devolver a su versión anterior.
 
 ## Desinstalación { #uninstall }
 

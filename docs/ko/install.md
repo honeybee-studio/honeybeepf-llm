@@ -1,4 +1,4 @@
-<!-- translated from docs/en/install.md, git blob 0c0dcb8dc1bc -->
+<!-- translated from docs/en/install.md, git blob d5c2cdf15cce -->
 
 # 설치 { #install }
 
@@ -144,6 +144,42 @@ securityContext:
 ```
 
 노드의 커널이 요구하는 기능이 빠져 있으면, 에이전트는 시작할 때 맵을 만들다가 `Operation not permitted`로 종료됩니다. `DAC_READ_SEARCH`가 없으면 시작은 되지만, root가 아닌 사용자로 실행되고 TLS 라이브러리 파일이 이미 삭제된 프로그램은 기록하지 못합니다. 라이브러리를 읽어 들인 뒤 파일을 지우는 netty-tcnative를 쓰는 Java나, 패키지 업그레이드로 라이브러리가 바뀐 뒤에도 계속 실행 중인 프로그램이 그렇습니다.
+
+## 업그레이드 { #upgrade }
+
+위에서 설치한 차트 세 개를 업그레이드하는 방법입니다. 0.7.0에서 올리는 것을 시험했습니다. 0.6.0 이하에서 올린다면 [함께 제공되는 Prometheus를 Prometheus 3으로 업그레이드하기](#upgrading-the-bundled-prometheus-to-prometheus-3)도 읽으세요.
+
+0.7.0에서 업그레이드하기 전에 다음을 확인하세요.
+
+- `opentelemetry-collector.config` 아래에 직접 설정한 값은 `opentelemetry-collector.alternateConfig`로 옮겨야 합니다. 옮기지 않으면 오류 없이 무시됩니다. [Collector 설정 바꾸기(영어)](https://github.com/honeybee-studio/honeybeepf-llm/blob/main/charts/README.md#changing-the-collectors-configuration)를 참고하세요.
+- 에이전트에 새 capability `DAC_READ_SEARCH`가 필요합니다([쓰이는 곳](#permissions-and-resources)). 허용할 capability를 목록으로 정해 둔 정책이 있으면 거기에 추가하고, `securityContext.capabilities.add`를 직접 설정했다면 그 목록에도 추가하세요.
+- Pod Security 수준 `baseline`이나 `restricted`를 강제하는 네임스페이스는 먼저 `privileged`로 바꿔야 합니다. 그러지 않으면 이전 에이전트는 제거되고 새 에이전트는 시작하지 못합니다. [위](#agent-collector-and-prometheus)의 라벨 명령에 `--overwrite`를 붙여 실행하세요.
+
+그다음 Helm 3.14 이상으로 차트를 업그레이드합니다. 설치하지 않은 차트는 빼세요.
+
+```bash
+helm upgrade honeybeepf-llm-prometheus oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-prometheus --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm-otel-collector oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm-otel-collector --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values
+```
+
+`--reset-then-reuse-values`는 직접 설정한 값은 유지하고 나머지는 새 차트에서 가져옵니다. `--reuse-values`는 쓰지 마세요. 이전 차트의 이미지 다이제스트가 그대로 남아 이전 에이전트가 계속 실행되게 됩니다. 0.7.0보다 새 에이전트 차트는 이런 업그레이드를 멈추고, 올바른 플래그를 알려 주는 오류를 냅니다.
+
+어떤 버전이 실행 중인지 확인합니다.
+
+```bash
+kubectl rollout status ds/honeybeepf-llm -n honeybeepf
+kubectl logs -n honeybeepf -l app.kubernetes.io/name=honeybeepf-llm --prefix --tail=-1 | grep 'honeybeepf-llm starting'
+```
+
+각 에이전트의 첫 로그 줄에 `version=`이 있으며, 설치한 버전과 같아야 합니다. `helm list`로는 알 수 없습니다. 실행 중인 에이전트가 아니라 차트의 버전을 보여 주기 때문입니다.
+
+업그레이드하는 동안 일부 호출이 빠집니다. k3s 노드 하나에서 측정한 결과입니다.
+
+- 노드의 에이전트가 교체되는 약 10초 동안 일어난 LLM 호출은 기록되지 않습니다. 이미지를 받는 속도가 느리면 더 길어집니다.
+- Collector pod가 교체될 때 약 1분치 호출과 비용이 대시보드에서 빠집니다. 카운터는 계속 올라가지만 `increase()`가 그 증가분을 보지 못합니다.
+
+되돌리려면 `helm rollback honeybeepf-llm -n honeybeepf`를 실행하고, 이전 버전으로 되돌릴 다른 차트가 있으면 그 이름으로도 똑같이 실행하세요.
 
 ## 제거 { #uninstall }
 

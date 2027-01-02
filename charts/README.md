@@ -16,7 +16,7 @@ cosign verify ghcr.io/honeybee-studio/charts/$CHART:$V \
 
 [Verify](https://honeybee-studio.github.io/honeybeepf-llm/verify/) covers the image and binaries too.
 
-How to install them, in which order and with which values: [Install](https://honeybee-studio.github.io/honeybeepf-llm/install/). Every agent value: [chart values](https://honeybee-studio.github.io/honeybeepf-llm/reference-values/). Running the agent without Kubernetes: [Run the binary](https://honeybee-studio.github.io/honeybeepf-llm/run-binary/).
+How to install them, in which order and with which values: [Install](https://honeybee-studio.github.io/honeybeepf-llm/install/). How to upgrade them: [Upgrade](https://honeybee-studio.github.io/honeybeepf-llm/install/#upgrade). Every agent value: [chart values](https://honeybee-studio.github.io/honeybeepf-llm/reference-values/). Running the agent without Kubernetes: [Run the binary](https://honeybee-studio.github.io/honeybeepf-llm/run-binary/).
 
 ## Changing the collector's configuration
 
