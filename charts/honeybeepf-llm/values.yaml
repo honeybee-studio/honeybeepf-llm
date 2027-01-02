@@ -188,7 +188,8 @@ alerts:
   #   team-b: 200
   # Budget for every namespace not listed above that spends anything; 0 means none.
   defaultDailyBudgetUSD: 0
-  # LLMSpendSpike: the last hour's spend is over `factor` times the same hour yesterday and over minUSD.
+  # LLMSpendSpike: the last hour's spend is over `factor` times the same hour yesterday and over minUSD. A namespace
+  # that spent nothing then is over it too.
   spike:
     factor: 3
     minUSD: 5

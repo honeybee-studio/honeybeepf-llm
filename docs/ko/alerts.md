@@ -1,4 +1,4 @@
-<!-- translated from docs/en/alerts.md, git blob 15ccdfe9dae6 -->
+<!-- translated from docs/en/alerts.md, git blob 15f57e952162 -->
 
 # 알림 { #alerts }
 
@@ -36,7 +36,7 @@ alerts:
   defaultDailyBudgetUSD: 20   # every other namespace that spends anything; 0 (the default) sets none
 ```
 
-예산은 에이전트 차트에 설정합니다. 예: `helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. 예산은 `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}` 시리즈가 되고, 두 예산 알림은 이 시리즈와 비교합니다. 따라서 예산을 직접 만든 recording rule에서 가져올 수도 있습니다. 예산이 없으면 두 알림은 발생하지 않습니다. "하루"는 달력의 하루가 아니라 최근 24시간입니다. `LLMSpendPaceOverBudget`은 조기 경고입니다. 예산이 아직 남아 있을 때, 프로바이더의 사용량 데이터에 지출이 나타나기 몇 시간 전에 발생합니다. `LLMSpendSpike`는 어제와 비교하므로, 평일에서 주말로 넘어가는 평범한 변화로도 발생할 수 있습니다. 이 때문에 심각도가 `info`입니다.
+예산은 에이전트 차트에 설정합니다. 예: `helm upgrade honeybeepf-llm oci://ghcr.io/honeybee-studio/charts/honeybeepf-llm --version 0.7.0 -n honeybeepf --reset-then-reuse-values --set alerts.budgets.team-a=50`. 예산은 `honeybeepf_llm:namespace_daily_budget_usd{target_namespace="team-a"}` 시리즈가 되고, 두 예산 알림은 이 시리즈와 비교합니다. 따라서 예산을 직접 만든 recording rule에서 가져올 수도 있습니다. 예산이 없으면 두 알림은 발생하지 않습니다. "하루"는 달력의 하루가 아니라 최근 24시간입니다. `LLMSpendPaceOverBudget`은 조기 경고입니다. 예산이 아직 남아 있을 때, 프로바이더의 사용량 데이터에 지출이 나타나기 몇 시간 전에 발생합니다. `LLMSpendSpike`는 어제와 비교하므로, 주말에서 평일로 넘어가는 평범한 변화로도 발생할 수 있습니다. 이 때문에 심각도가 `info`입니다. 그 시간에 아무것도 쓰지 않은 네임스페이스는 $0으로 셉니다. 따라서 새 팀이나 어제 돌지 않은 작업도 `minUSD`를 넘으면 발생합니다. 이 알림은 에이전트를 설치하고 25시간이 지나 비교할 한 시간이 온전히 있을 때부터 동작합니다.
 
 ## 숫자를 믿을 수 있는가 { #can-the-numbers-be-trusted }
 
