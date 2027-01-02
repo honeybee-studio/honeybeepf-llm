@@ -578,6 +578,28 @@ fn test_anthropic_fallback_matches_category_to_the_declined_model_not_position()
     assert!(!usage.iterations[1].cost_suppressed); // before output but `bio` is billed
 }
 
+#[test]
+fn test_anthropic_fallback_takes_the_first_category_of_a_model() {
+    let provider = default_provider("api.anthropic.com", "/v1/messages");
+    let suppressed = |categories: [&str; 2]| {
+        let block = |c| json!({"type": "fallback", "from": {"model": "claude-fable-5"}, "trigger": {"category": c}});
+        let response = json!({
+            "type": "message",
+            "content": categories.map(block),
+            "usage": {
+                "input_tokens": 412, "output_tokens": 264,
+                "iterations": [
+                    {"type": "message", "model": "claude-fable-5", "input_tokens": 535, "output_tokens": 0},
+                    {"type": "fallback_message", "model": "claude-opus-4-8", "input_tokens": 412, "output_tokens": 264}
+                ]
+            }
+        });
+        provider.parse_usage(&response).unwrap().iterations[0].cost_suppressed
+    };
+    assert!(!suppressed(["bio", "other"]));
+    assert!(suppressed(["other", "bio"]));
+}
+
 // Without billed_categories the provider does not opt into the rule, so every declined attempt
 // bills as it did before this feature, even a before-output decline.
 #[test]

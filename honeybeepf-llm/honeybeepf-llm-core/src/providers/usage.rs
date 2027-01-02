@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use super::config::{
@@ -139,7 +141,7 @@ impl ConfigurableProvider {
                         let category = attempt
                             .model
                             .as_deref()
-                            .and_then(|model| category_of(&categories, model));
+                            .and_then(|model| categories.get(model).copied().flatten());
                         attempt.cost_suppressed = !is_billed_category(category, billed);
                     }
                     info.iterations.push(attempt);
@@ -219,31 +221,20 @@ struct Cache {
     write_long_ttl: Option<u64>,
 }
 
-/// The response's `content` fallback blocks as (declined model, refusal category) pairs, keyed by
-/// the block's `from.model`; a block without that model cannot be matched and is dropped.
-fn fallback_categories(root: &Value) -> Vec<(String, Option<String>)> {
-    let Some(blocks) = root.get("content").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    blocks
-        .iter()
-        .filter(|b| b.get("type").and_then(Value::as_str) == Some("fallback"))
-        .filter_map(|b| {
-            let from = get_nested_value(b, "from.model").and_then(Value::as_str)?;
-            let category = get_nested_value(b, "trigger.category")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            Some((from.to_string(), category))
-        })
-        .collect()
-}
-
-/// The refusal category recorded for a declined model; `None` when no block named it or it carried none.
-fn category_of<'a>(blocks: &'a [(String, Option<String>)], model: &str) -> Option<&'a str> {
-    blocks
-        .iter()
-        .find(|(from, _)| from == model)
-        .and_then(|(_, category)| category.as_deref())
+/// The refusal category each of the response's `content` fallback blocks names, by the declined model in its
+/// `from.model`: the first block of a model counts, and one without a model cannot be matched.
+fn fallback_categories(root: &Value) -> HashMap<&str, Option<&str>> {
+    let mut categories = HashMap::new();
+    let blocks = root.get("content").and_then(Value::as_array);
+    for block in blocks.into_iter().flatten() {
+        if block.get("type").and_then(Value::as_str) == Some("fallback")
+            && let Some(from) = get_nested_value(block, "from.model").and_then(Value::as_str)
+        {
+            let category = get_nested_value(block, "trigger.category").and_then(Value::as_str);
+            categories.entry(from).or_insert(category);
+        }
+    }
+    categories
 }
 
 /// Whether a before-output decline in this category is billed; an unknown category never is.

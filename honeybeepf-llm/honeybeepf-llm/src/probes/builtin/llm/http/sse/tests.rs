@@ -957,3 +957,16 @@ fn the_completed_event_of_an_image_or_transcription_stream_ends_it() {
     cursor.feed(done.as_bytes());
     assert_eq!(tokens(cursor.usage()), Some((14, 45)));
 }
+
+/// A stream read to its end marker without usage is not read again on each later read, until an event adds to it.
+#[test]
+fn usage_after_the_end_marker_is_still_read() {
+    let mut cursor = SseCursor::default();
+    cursor.feed(b"data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"fallback\",\"from\":{\"model\":\"m\"}}}\n\n");
+    cursor.feed(b"data: {\"model\":\"m\",\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n");
+    assert_eq!((cursor.ended(), tokens(cursor.usage())), (true, None));
+    cursor.feed(b"\n");
+    assert!(cursor.no_usage.get() && cursor.usage().is_none());
+    cursor.feed(b"data: {\"model\":\"m\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":4}}\n\n");
+    assert_eq!(tokens(cursor.usage()), Some((11, 4)));
+}

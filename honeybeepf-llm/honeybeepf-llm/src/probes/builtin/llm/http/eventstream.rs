@@ -81,9 +81,9 @@ impl EventStreamCursor {
         }
     }
 
-    /// Bytes of a message not yet complete, held until the next read.
-    pub(super) fn partial_len(&self) -> usize {
-        self.partial.len()
+    /// All the memory this cursor holds: the message not yet complete and the merged usage.
+    pub(super) fn held(&self) -> usize {
+        self.partial.len() + self.acc.weight
     }
 
     /// The merged usage once the last event was read; a failed stream is an error call.
