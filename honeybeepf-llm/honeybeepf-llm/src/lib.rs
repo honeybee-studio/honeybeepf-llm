@@ -251,8 +251,10 @@ impl HoneyBeeEngine {
             // Can take seconds to attach, so the first scan does not wait for it; the second one finds what opened a
             // TLS library meanwhile.
             let lib_watch = setup_lib_open_watch(&mut self.bpf)?;
-            self.rescan_processes();
-            self.run_discovery(exec_watch, lib_watch, &mut term).await?;
+            let beat = health::register("discovery loop");
+            self.rescan_processes(&beat);
+            self.run_discovery(exec_watch, lib_watch, &mut term, &beat)
+                .await?;
         } else {
             info!("Monitoring active. Press Ctrl-C to exit.");
             info!("{} received", stop_signal(&mut term).await);
@@ -269,6 +271,7 @@ impl HoneyBeeEngine {
         (queue, notify): (ExecPidQueue, ExecNotify),
         (lib_queue, lib_notify, mut lib_seen): (LibOpenQueue, ExecNotify, LibOpenSeen),
         term: &mut Signal,
+        beat: &health::Beat,
     ) -> Result<()> {
         const BATCH_WAIT_MS: u64 = 50;
 
@@ -278,7 +281,6 @@ impl HoneyBeeEngine {
 
         info!("Dynamic discovery active. Press Ctrl-C to exit.");
 
-        let beat = health::register("discovery loop");
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         let mut poll = tokio::time::interval(Duration::from_millis(DYNAMIC_POLL_MS));
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -315,6 +317,7 @@ impl HoneyBeeEngine {
                         q.drain(..).collect()
                     };
                     for open in opens {
+                        beat.beat();
                         debug!("TLS library open: {} (PID: {})", open.path, open.pid);
                         let root = PathBuf::from(format!("/proc/{}/root", open.pid));
                         // Process gone: not marked seen, so the kernel reports the next open again.
@@ -342,6 +345,7 @@ impl HoneyBeeEngine {
 
                     if !self.nested_pidns && !pids.is_empty() {
                         for pid in pids {
+                            beat.beat();
                             if let Some(info) = ProcessInfo::of(pid) {
                                 self.notify_probes(&info);
                             }
@@ -351,7 +355,7 @@ impl HoneyBeeEngine {
             }
 
             if rescan.take(std::time::Instant::now()) {
-                self.rescan_processes();
+                self.rescan_processes(beat);
             }
 
             if shutdown.load(Ordering::Relaxed) {
@@ -365,11 +369,13 @@ impl HoneyBeeEngine {
     }
 
     /// Offer every process in /proc to the probes as its exec would; files already tried are skipped there.
-    fn rescan_processes(&mut self) {
+    /// Each process beats, as in the loop below: many slow programs in a row are progress, one stuck is not.
+    fn rescan_processes(&mut self, beat: &health::Beat) {
         let Ok(procs) = procfs::process::all_processes() else {
             return;
         };
         for process in procs.flatten() {
+            beat.beat();
             if let Some(info) = ProcessInfo::of(process.pid as u32) {
                 self.notify_probes(&info);
             }
