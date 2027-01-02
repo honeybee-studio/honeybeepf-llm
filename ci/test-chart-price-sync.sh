@@ -22,6 +22,11 @@ grep -q '^    verbs: \["get", "patch"\]$' <<<"$role" || err "the sync Role has v
 while read -r image; do
   [[ $image == *@sha256:* ]] || err "price sync image not pinned by digest: $image"
 done < <(sed -n 's/^ *image: "\(.*\)"$/\1/p' <<<"$sync")
+for tool in verify write; do
+  step=$(awk -v tool="$tool" '/^ *- name: (pull|verify|write)$/ {on = $3 == tool} /^ *volumes:$/ {on = 0} on' <<<"$sync")
+  grep -A1 -- '- name: HOME$' <<<"$step" | grep -q 'value: /home/sync$' || err "the HOME of '$tool' holds the files pulled"
+  grep -A1 'mountPath: /work$' <<<"$step" | grep -q 'readOnly: true$' || err "'$tool' can change the files pulled"
+done
 grep -q 'mountPath: /current' <<<"$sync" || err "the sync does not see the copy in use, so it cannot refuse an older table"
 
 cronjob_name() { awk '/^kind: / {c = /CronJob/} c && /^  name: / {print $2}'; }
