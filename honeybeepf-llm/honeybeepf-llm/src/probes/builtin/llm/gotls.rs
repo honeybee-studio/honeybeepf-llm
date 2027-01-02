@@ -2,7 +2,7 @@
 //! Returns get uprobes, not uretprobes: the Go runtime moves goroutine stacks, which breaks a uretprobe.
 //! Functions come from the runtime's own tables (moduledata and pclntab), which stripping keeps, read in chunks.
 
-use std::{collections::HashMap, fs::File, os::unix::fs::FileExt};
+use std::{collections::BTreeMap, fs::File, os::unix::fs::FileExt};
 
 use anyhow::{Context, Result, anyhow, bail};
 use log::debug;
@@ -49,10 +49,12 @@ const MD_FTAB: usize = 16;
 const MD_MINPC: usize = 20;
 const MD_MAXPC: usize = 21;
 const MD_TEXT: usize = 22;
-const MD_WORDS: usize = 23;
+const MD_SIZE: u64 = 23 * 8;
 /// Size of a dynamic relocation entry, and the RELATIVE types whose addend is what a PIE loader writes.
 const DYN_RELOC_ENTRY: u64 = 24;
 const RELATIVE: [u32; 2] = [elf::R_X86_64_RELATIVE, elf::R_AARCH64_RELATIVE];
+/// Most relocations kept of the moduledata sections; real position-independent builds have up to about 2,300 (dockerd).
+const MAX_RELOCATED: usize = 65_536;
 /// Bytes of a table read at a time, so a large binary never sits in memory whole.
 const CHUNK: usize = 64 * 1024;
 /// Most sections of an executable that is read further, as each address lookup walks them; Go builds have 16 to 55.
@@ -359,86 +361,97 @@ fn uvarint(data: &[u8]) -> Option<(u64, usize)> {
 /// match. Only its own pointers are used (a C linker can move the tables the header's offsets name), and
 /// entries are relative to its `text`, which a C linker's code before Go's moves off the `.text` start.
 fn moduledata(elf: &Elf) -> Result<Option<Moduledata>> {
-    if let Some(md) = scan_moduledata(elf, &HashMap::new())? {
-        return Ok(Some(md));
-    }
-    // A PIE's words can be stale in the file, with the loaded values only in its relocations.
-    let relocated = relative_relocations(elf)?;
-    if relocated.is_empty() {
-        return Ok(None);
-    }
-    scan_moduledata(elf, &relocated)
-}
-
-/// The moduledata in the first moduledata section that has one, each word taken from `relocated`
-/// when a relocation sets it, else from the file.
-fn scan_moduledata(elf: &Elf, relocated: &HashMap<u64, u64>) -> Result<Option<Moduledata>> {
-    for name in MODULEDATA_SECTIONS {
-        let Some(s) = elf.section(name) else {
+    let none = BTreeMap::new();
+    for s in moduledata_sections(elf) {
+        let Some(last) = s.size.checked_sub(MD_SIZE) else {
             continue;
         };
         let mut data = Chunked::at_offset(elf, s.offset, s.size);
-        let span = (MD_WORDS * 8) as u64;
-        let mut off = 0;
-        while off + span <= s.size {
-            let mut w = [0u64; MD_WORDS];
-            for (i, (word, b)) in w
-                .iter_mut()
-                .zip(data.get(off, MD_WORDS * 8)?.as_chunks::<8>().0)
-                .enumerate()
-            {
-                let addr = s.addr + off + 8 * i as u64;
-                *word = relocated
-                    .get(&addr)
-                    .copied()
-                    .unwrap_or(u64::from_le_bytes(*b));
+        for off in (0..=last).step_by(8) {
+            if let Some(md) = moduledata_at(elf, s, &mut data, off, &none)? {
+                return Ok(Some(md));
             }
-            off += 8;
-            if w[0] == 0
-                || w[MD_FTAB] != w[MD_PCLNTABLE]
-                || w[MD_FTAB + 1] == 0
-                || w[MD_MINPC] != w[MD_TEXT]
-            {
-                continue;
+        }
+    }
+    // A PIE's words can be stale in the file, with the loaded values only in its relocations. The first word
+    // is a pointer, so it has one too, and only those places are looked at.
+    let relocated = relative_relocations(elf)?;
+    for s in moduledata_sections(elf) {
+        let Some(last) = s.size.checked_sub(MD_SIZE) else {
+            continue;
+        };
+        let mut data = Chunked::at_offset(elf, s.offset, s.size);
+        for (&addr, _) in relocated.range(s.addr..=s.addr + last) {
+            if let Some(md) = moduledata_at(elf, s, &mut data, addr - s.addr, &relocated)? {
+                return Ok(Some(md));
             }
-            let md = Moduledata {
-                text: w[MD_TEXT],
-                maxpc: w[MD_MAXPC],
-                funcnametab: (w[MD_FUNCNAMETAB], w[MD_FUNCNAMETAB + 1]),
-                pclntable: (w[MD_PCLNTABLE], w[MD_PCLNTABLE + 1]),
-                ftab: (w[MD_FTAB], w[MD_FTAB + 1].saturating_mul(8)),
-            };
-            let in_file = |(addr, len): (u64, u64)| elf.file_offset(addr, len).is_some();
-            if !(in_file(md.funcnametab) && in_file(md.pclntable) && in_file(md.ftab)) {
-                continue;
-            }
-            let Ok(header) = elf.read_addr(w[0], 16) else {
-                continue;
-            };
-            // The header's first word after the magic is the function count.
-            let nfunc = u64::from_le_bytes(header[8..16].try_into()?);
-            if u32::from_le_bytes(header[..4].try_into()?) != PCLNTAB_GO120
-                || header[7] != 8
-                || nfunc.wrapping_add(1) != w[MD_FTAB + 1]
-            {
-                continue;
-            }
-            return Ok(Some(md));
         }
     }
     Ok(None)
 }
 
+fn moduledata_sections(elf: &Elf) -> impl Iterator<Item = &Section> {
+    MODULEDATA_SECTIONS
+        .iter()
+        .filter_map(|name| elf.section(name))
+}
+
+/// The moduledata at `off` in section `s`, if one is there; each word is taken from `relocated` when a
+/// relocation sets it, else from the file.
+fn moduledata_at(
+    elf: &Elf,
+    s: &Section,
+    data: &mut Chunked,
+    off: u64,
+    relocated: &BTreeMap<u64, u64>,
+) -> Result<Option<Moduledata>> {
+    let bytes = data.get(off, MD_SIZE as usize)?.as_chunks::<8>().0;
+    let w = |i: usize| {
+        let addr = s.addr + off + 8 * i as u64;
+        relocated
+            .get(&addr)
+            .copied()
+            .unwrap_or(u64::from_le_bytes(bytes[i]))
+    };
+    let header = w(0);
+    if header == 0
+        || w(MD_FTAB) != w(MD_PCLNTABLE)
+        || w(MD_FTAB + 1) == 0
+        || w(MD_MINPC) != w(MD_TEXT)
+    {
+        return Ok(None);
+    }
+    let funcs = w(MD_FTAB + 1);
+    let md = Moduledata {
+        text: w(MD_TEXT),
+        maxpc: w(MD_MAXPC),
+        funcnametab: (w(MD_FUNCNAMETAB), w(MD_FUNCNAMETAB + 1)),
+        pclntable: (w(MD_PCLNTABLE), w(MD_PCLNTABLE + 1)),
+        ftab: (w(MD_FTAB), funcs.saturating_mul(8)),
+    };
+    let in_file = |(addr, len): (u64, u64)| elf.file_offset(addr, len).is_some();
+    if !(in_file(md.funcnametab) && in_file(md.pclntable) && in_file(md.ftab)) {
+        return Ok(None);
+    }
+    let Ok(header) = elf.read_addr(header, 16) else {
+        return Ok(None);
+    };
+    // The header's first word after the magic is the function count.
+    let nfunc = u64::from_le_bytes(header[8..16].try_into()?);
+    let matches = u32::from_le_bytes(header[..4].try_into()?) == PCLNTAB_GO120
+        && header[7] == 8
+        && nfunc.wrapping_add(1) == funcs;
+    Ok(matches.then_some(md))
+}
+
 /// Values the loader writes into the moduledata sections, by address: the addends of the RELATIVE
 /// dynamic relocations that land there.
-fn relative_relocations(elf: &Elf) -> Result<HashMap<u64, u64>> {
-    let mut out = HashMap::new();
+fn relative_relocations(elf: &Elf) -> Result<BTreeMap<u64, u64>> {
+    let mut out = BTreeMap::new();
     let Some(relocs) = elf.section(b".rela.dyn") else {
         return Ok(out);
     };
-    let targets: Vec<(u64, u64)> = MODULEDATA_SECTIONS
-        .iter()
-        .filter_map(|name| elf.section(name))
+    let targets: Vec<(u64, u64)> = moduledata_sections(elf)
         .map(|s| (s.addr, s.addr + s.size))
         .collect();
     let mut table = Chunked::at_offset(elf, relocs.offset, relocs.size);
@@ -452,6 +465,9 @@ fn relative_relocations(elf: &Elf) -> Result<HashMap<u64, u64>> {
             && targets.iter().any(|&(lo, hi)| (lo..hi).contains(&at))
         {
             out.insert(at, addend);
+            if out.len() > MAX_RELOCATED {
+                bail!("over {MAX_RELOCATED} relocations in the Go moduledata section");
+            }
         }
     }
     Ok(out)

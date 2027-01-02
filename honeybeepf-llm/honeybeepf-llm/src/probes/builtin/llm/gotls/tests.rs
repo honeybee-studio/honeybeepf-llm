@@ -435,6 +435,40 @@ fn table_reads_stop_at_the_budget_of_the_file() -> Result<()> {
 }
 
 #[test]
+fn relocations_kept_of_a_file_are_limited() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("hb-gotls-relocs-{}", std::process::id()));
+    let base = 0x1000;
+    let entries = (0..=MAX_RELOCATED as u64)
+        .flat_map(|i| [base + 8 * i, u64::from(elf::R_X86_64_RELATIVE), i])
+        .flat_map(u64::to_le_bytes)
+        .collect::<Vec<_>>();
+    std::fs::write(&path, &entries)?;
+    let kept = |relocs: usize| {
+        let section = |name: &[u8], addr, size| Section {
+            name: name.to_vec(),
+            addr,
+            offset: 0,
+            size,
+            exec: false,
+        };
+        let elf = Elf {
+            file: File::open(&path)?,
+            arch: GoArch::Amd64,
+            sections: vec![
+                section(b".noptrdata", base, 8 * (MAX_RELOCATED as u64 + 1)),
+                section(b".rela.dyn", 0, relocs as u64 * DYN_RELOC_ENTRY),
+            ],
+            budget: Budget::default(),
+        };
+        relative_relocations(&elf).map(|found| found.len())
+    };
+    assert_eq!(kept(MAX_RELOCATED)?, MAX_RELOCATED);
+    assert!(kept(MAX_RELOCATED + 1).is_err());
+    std::fs::remove_file(&path)?;
+    Ok(())
+}
+
+#[test]
 fn a_file_with_more_sections_than_the_limit_is_not_read() -> Result<()> {
     let path = std::env::temp_dir().join(format!("hb-gotls-sections-{}", std::process::id()));
     let mut opened = Vec::new();
