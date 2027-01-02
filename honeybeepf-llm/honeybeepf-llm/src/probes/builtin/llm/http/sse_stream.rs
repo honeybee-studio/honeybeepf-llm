@@ -23,42 +23,50 @@ impl SseStream {
     /// Takes over a buffered HTTP/1.1 SSE response sent without a content coding.
     pub fn start(buffer: &[u8]) -> Option<Self> {
         let (framing, body) = h1::plain_sse_body(buffer)?;
-        Self::take_over(framing, None, body, usize::MAX)
+        Self::take_over(framing, None, body)
     }
 
     /// Takes over a buffered HTTP/1.1 SSE response under a single content coding.
     pub fn start_encoded(buffer: &[u8]) -> Option<Self> {
         let (framing, body, coding) = h1::encoded_sse_body(buffer)?;
         let decoder = SseDecoder::new_for(&coding)?;
-        Self::take_over(framing, Some(decoder), body, usize::MAX)
+        Self::take_over(framing, Some(decoder), body)
     }
 
     /// What a coded SSE body had reported when it was cut. It is decoded up to the limit of a whole body;
-    /// past it nothing is read.
-    pub(super) fn cut_usage_of(framing: Framing, coding: &[u8], body: &[u8]) -> Option<CutUsage> {
+    /// past it nothing is read. Adds the decoded bytes to `spent`.
+    pub(super) fn cut_usage_of(
+        framing: Framing,
+        coding: &[u8],
+        body: &[u8],
+        spent: &mut usize,
+    ) -> Option<CutUsage> {
         let decoder = SseDecoder::new_for(coding)?;
-        Self::take_over(framing, Some(decoder), body, MAX_RESPONSE_BUFFER_SIZE)?.cut_usage()
+        let mut stream = Self::new(framing, Some(decoder), MAX_RESPONSE_BUFFER_SIZE);
+        let followed = stream.feed(body);
+        let undelivered = stream.decoder.as_mut().map_or(0, SseDecoder::undelivered);
+        *spent += MAX_RESPONSE_BUFFER_SIZE - stream.room + undelivered;
+        followed.then(|| stream.cut_usage()).flatten()
     }
 
-    fn take_over(
-        framing: Framing,
-        decoder: Option<SseDecoder>,
-        body: &[u8],
-        room: usize,
-    ) -> Option<Self> {
+    fn take_over(framing: Framing, decoder: Option<SseDecoder>, body: &[u8]) -> Option<Self> {
+        let mut stream = Self::new(framing, decoder, usize::MAX);
+        stream.feed(body).then_some(stream)
+    }
+
+    fn new(framing: Framing, decoder: Option<SseDecoder>, room: usize) -> Self {
         let length = match framing {
             Framing::Length(len) => Some(len),
             Framing::Chunked => None,
             // Only the connection's close ends it, so no byte count runs out first.
             Framing::UntilClose => Some(usize::MAX),
         };
-        let mut stream = Self {
+        Self {
             walk: BodyWalk::new(length),
             events: SseCursor::default(),
             decoder,
             room,
-        };
-        stream.feed(body).then_some(stream)
+        }
     }
 
     /// Reads more body bytes; false once the framing broke or one line outgrew the buffer limit.
@@ -291,8 +299,11 @@ mod tests {
                 (Framing::Chunked, chunked(&body, 1024)),
                 (Framing::UntilClose, body.clone()),
             ] {
-                let cut = SseStream::cut_usage_of(framing, b"gzip", &body);
+                let mut spent = 0;
+                let cut = SseStream::cut_usage_of(framing, b"gzip", &body, &mut spent);
                 assert_eq!(tokens(cut.map(|c| c.usage)), want, "{over}");
+                let whole = MAX_RESPONSE_BUFFER_SIZE - 64 * 1024..=MAX_RESPONSE_BUFFER_SIZE;
+                assert!(whole.contains(&spent), "{over}: {spent}");
             }
         }
     }

@@ -567,7 +567,13 @@ fn a_stalled_response_is_swept_and_counted_closed() {
         assert_eq!(conn.open_streams(), 1);
         // A test cannot wait out the idle window, so sweep with a clock past it directly.
         let future = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
-        sweep_idle(&mut conn.streams, &mut conn.buffered, future, &mut on);
+        sweep_idle(
+            &mut conn.streams,
+            &mut conn.buffered,
+            future,
+            &mut Decoded::default(),
+            &mut on,
+        );
     }
     assert_eq!((conn.open_streams(), closed, conn.buffered), (0, 1, 0));
 }
@@ -585,7 +591,13 @@ fn a_stream_awaiting_its_first_byte_is_not_swept() {
             }
         };
         let future = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
-        sweep_idle(&mut conn.streams, &mut conn.buffered, future, &mut on);
+        sweep_idle(
+            &mut conn.streams,
+            &mut conn.buffered,
+            future,
+            &mut Decoded::default(),
+            &mut on,
+        );
     }
     assert_eq!((conn.open_streams(), closed), (1, 0));
 }
@@ -1282,7 +1294,13 @@ fn a_session_stream_survives_gaps_and_idle_and_is_never_a_call() {
         conn.feed(Read, &data[cut + 1..], H2Gap::Skip(1), &mut on);
         conn.feed(Read, &next, H2Gap::None, &mut on);
         let later = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
-        sweep_idle(&mut conn.streams, &mut conn.buffered, later, &mut on);
+        sweep_idle(
+            &mut conn.streams,
+            &mut conn.buffered,
+            later,
+            &mut Decoded::default(),
+            &mut on,
+        );
         assert!(conn.has_session_stream() && conn.open_streams() == 0);
         conn.feed(dir, end, H2Gap::None, &mut on);
         let model = SessionEvent::Model("claude-opus-5-5".into());
@@ -1329,9 +1347,65 @@ fn a_cut_stream_carries_the_usage_it_had_reported() {
         open().feed(LlmDirection::Read, &reset, H2Gap::None, &mut on);
         let mut idle = open();
         let later = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
-        sweep_idle(&mut idle.streams, &mut idle.buffered, later, &mut on);
+        sweep_idle(
+            &mut idle.streams,
+            &mut idle.buffered,
+            later,
+            &mut Decoded::default(),
+            &mut on,
+        );
         let closed = (UnparsedReason::ConnectionClosed, Some((125, 1)));
         assert_eq!(cut, [closed, closed, closed]);
+    }
+}
+
+/// Streams that end together are decoded up to one whole body's limit between them: here two of 9 MB each.
+#[test]
+fn streams_ending_together_share_one_decode_limit() {
+    use std::io::Write;
+    const ENDS: [&[u8]; 2] = [
+        b"data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-test\",\"usage\":{\"input_tokens\":125,\"output_tokens\":1}}}\n\n",
+        b"data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":15}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+    ];
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    for part in [ENDS[0], &b": ping\n".repeat(9 * 1024 * 1024 / 7), ENDS[1]] {
+        gz.write_all(part).expect("gzip");
+    }
+    let body = gz.finish().expect("gzip");
+    let head = [
+        lit(b":status", b"200"),
+        lit(b"content-type", b"text/event-stream"),
+        lit(b"content-encoding", b"gzip"),
+    ]
+    .concat();
+    let ids = [1, 3, 5];
+    let open = || {
+        let mut conn = H2Conn::new();
+        conn.feed(LlmDirection::Write, PREFACE, H2Gap::None, |_| {});
+        for id in ids {
+            conn.feed(LlmDirection::Write, &req(id), H2Gap::None, |_| {});
+            let mut answer = frame(1, 0x4, id, &head);
+            answer.extend(body.chunks(16384).flat_map(|c| frame(0, 0, id, c)));
+            conn.feed(LlmDirection::Read, &answer, H2Gap::None, |_| {});
+        }
+        conn
+    };
+    let each = |payload: &[u8], kind, flags| ids.map(|id| frame(kind, flags, id, payload)).concat();
+    let goaway = frame(7, 0, 0, &[0; 8]);
+    let reset = each(&[0, 0, 0, 8], 3, 0);
+    for how in [Some(each(b"", 0, 1)), Some(reset), Some(goaway), None] {
+        let mut read = Vec::new();
+        let mut on = |e| match e {
+            H2Event::Recorded { usage, .. } => read.push(Some(usage.completion_tokens)),
+            H2Event::Unparsed { so_far: None, .. } => read.push(None),
+            _ => panic!("only whole calls and unread ones"),
+        };
+        let mut conn = open();
+        match how {
+            Some(end) => conn.feed(LlmDirection::Read, &end, H2Gap::None, &mut on),
+            None => conn.open_calls().for_each(&mut on),
+        }
+        assert_eq!(read, [Some(15), Some(15), None]);
     }
 }
 
@@ -1406,7 +1480,13 @@ fn a_stream_cut_after_its_last_event_is_recorded() {
         reset_conn.feed(LlmDirection::Read, &reset, H2Gap::None, &mut on);
         assert_eq!((reset_conn.open_streams(), reset_conn.buffered), (0, 0));
         let later = Instant::now() + STREAM_IDLE + Duration::from_secs(1);
-        sweep_idle(&mut idle.streams, &mut idle.buffered, later, &mut on);
+        sweep_idle(
+            &mut idle.streams,
+            &mut idle.buffered,
+            later,
+            &mut Decoded::default(),
+            &mut on,
+        );
         closed.feed(LlmDirection::Write, &reset, H2Gap::None, &mut on);
         closed.open_calls().for_each(&mut on);
         assert_eq!(calls, [(125, 15, Some(200)); 3]);

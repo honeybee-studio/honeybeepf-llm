@@ -471,8 +471,11 @@ impl H2Stream {
     /// `queued`, or `Ended` once a result arrives). A JSON array carries usage in its last element; any other
     /// body that is not a JSON object (bad coding, a body given up for a cap) records nothing.
     /// The usage with the request's model when the response named none.
-    pub(super) fn finish_named(&self) -> (Option<UsageInfo>, Option<BackgroundState>) {
-        let (mut usage, background) = self.finish();
+    pub(super) fn finish_named(
+        &self,
+        decoded: &mut Decoded,
+    ) -> (Option<UsageInfo>, Option<BackgroundState>) {
+        let (mut usage, background) = self.finish(decoded);
         if let Some(u) = usage.as_mut()
             && u.model.is_none()
         {
@@ -483,7 +486,7 @@ impl H2Stream {
 
     /// What the response had reported when its stream was cut. A poll's usage belongs to another call, and
     /// a record-only call's is never read.
-    pub(super) fn cut_usage(&self) -> Option<CutUsage> {
+    pub(super) fn cut_usage(&self, decoded: &mut Decoded) -> Option<CutUsage> {
         if self.poll.is_some() || self.record_only.is_some() {
             return None;
         }
@@ -495,7 +498,9 @@ impl H2Stream {
                 framing: Framing::Sse,
                 buf,
                 ..
-            } => SseStream::cut_usage_of(H1Framing::UntilClose, coding, buf),
+            } => decoded.within_limit(|spent| {
+                SseStream::cut_usage_of(H1Framing::UntilClose, coding, buf, spent)
+            }),
             _ => None,
         }?;
         if cut.usage.model.is_none() {
@@ -512,7 +517,10 @@ impl H2Stream {
         }
     }
 
-    pub(super) fn finish(&self) -> (Option<UsageInfo>, Option<BackgroundState>) {
+    pub(super) fn finish(
+        &self,
+        decoded: &mut Decoded,
+    ) -> (Option<UsageInfo>, Option<BackgroundState>) {
         match &self.body {
             Body::Streaming(cursor) => sse_result(cursor.usage()),
             Body::Events(cursor) => (cursor.usage(), None),
@@ -527,7 +535,7 @@ impl H2Stream {
                 if *too_large {
                     return (None, None);
                 }
-                let Some(body) = decoded(coding, buf) else {
+                let Some(body) = decoded.body(coding, buf) else {
                     return (None, None);
                 };
                 match framing {
@@ -551,7 +559,7 @@ impl H2Stream {
     }
 
     /// The session a create call's whole 2xx JSON answer names.
-    pub(super) fn created_session(&self) -> Option<Created> {
+    pub(super) fn created_session(&self, decoded: &mut Decoded) -> Option<Created> {
         if !(self.creates_session && self.is_success()) {
             return None;
         }
@@ -564,20 +572,33 @@ impl H2Stream {
         else {
             return None;
         };
-        created_body(&decoded(coding, buf)?)
+        created_body(&decoded.body(coding, buf)?)
     }
 }
 
-/// A buffered body with its content coding undone; None if it cannot be.
-fn decoded<'a>(coding: &[u8], buf: &'a [u8]) -> Option<Cow<'a, [u8]>> {
-    if coding.is_empty() {
-        return Some(Cow::Borrowed(buf));
+/// Bytes decoded for the streams that ended in one read, or with their connection. Once they come to the limit of
+/// one whole body no further one is decoded, so that many streams ending together do not hold up the reader.
+#[derive(Default)]
+pub(super) struct Decoded(usize);
+
+impl Decoded {
+    fn within_limit<T>(&mut self, decode: impl FnOnce(&mut usize) -> Option<T>) -> Option<T> {
+        (self.0 < MAX_RESPONSE_BUFFER_SIZE)
+            .then(|| decode(&mut self.0))
+            .flatten()
     }
-    let headers = [httparse::Header {
-        name: "content-encoding",
-        value: coding,
-    }];
-    encoding::decode(Cow::Borrowed(buf), &headers)
+
+    /// A buffered body with its content coding undone; None if it cannot be.
+    fn body<'a>(&mut self, coding: &[u8], buf: &'a [u8]) -> Option<Cow<'a, [u8]>> {
+        if coding.is_empty() {
+            return Some(Cow::Borrowed(buf));
+        }
+        let headers = [httparse::Header {
+            name: "content-encoding",
+            value: coding,
+        }];
+        self.within_limit(|spent| encoding::decode_counted(Cow::Borrowed(buf), &headers, spent))
+    }
 }
 
 /// A streamed Responses poll carries its result only in the terminal event, so a stream that produced
@@ -606,7 +627,9 @@ mod tests {
         let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), content_type, coding);
         s.data(body, usize::MAX);
-        s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens))
+        s.finish(&mut Decoded::default())
+            .0
+            .map(|u| (u.prompt_tokens, u.completion_tokens))
     }
 
     /// Bedrock's ConverseStream over HTTP/2: AWS event stream messages split across DATA frames at any byte,
@@ -629,7 +652,9 @@ mod tests {
         }
         assert_eq!(s.held(), 0);
         assert_eq!(
-            s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens)),
+            s.finish(&mut Decoded::default())
+                .0
+                .map(|u| (u.prompt_tokens, u.completion_tokens)),
             Some((30, 9))
         );
 
@@ -654,7 +679,7 @@ mod tests {
             "past the room, the stream is given up"
         );
         assert_eq!((s.held(), s.data(SSE, usize::MAX)), (0, 0));
-        assert_eq!(s.finish().0, None);
+        assert_eq!(s.finish(&mut Decoded::default()).0, None);
 
         // A line that ends frees what it held.
         let mut s = H2Stream::open(Instant::now(), None);
@@ -674,7 +699,7 @@ mod tests {
         );
         s.response_headers(Some(200), Some(b"application/json"), b"");
         s.data(converse, usize::MAX);
-        let usage = s.finish_named().0.expect("usage");
+        let usage = s.finish_named(&mut Decoded::default()).0.expect("usage");
         assert_eq!(usage.model.as_deref(), Some("amazon.nova-pro-v1:0"));
         assert_eq!((usage.prompt_tokens, usage.completion_tokens), (12, 3));
     }
@@ -699,7 +724,10 @@ mod tests {
             assert!(buffered <= cap);
             assert_eq!(buffered, s.held());
         }
-        let usage = s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens));
+        let usage = s
+            .finish(&mut Decoded::default())
+            .0
+            .map(|u| (u.prompt_tokens, u.completion_tokens));
         (usage, s.over_limit(), s.held())
     }
 
@@ -743,7 +771,9 @@ mod tests {
         s.data(JSON, usize::MAX);
         s.response_headers(None, None, b"");
         assert_eq!(
-            s.finish().0.map(|u| (u.prompt_tokens, u.completion_tokens)),
+            s.finish(&mut Decoded::default())
+                .0
+                .map(|u| (u.prompt_tokens, u.completion_tokens)),
             Some((11, 4))
         );
     }
@@ -758,7 +788,7 @@ mod tests {
         }
         // The cursor was dropped once its unfinished line passed the cap, so it holds nothing.
         assert_eq!(s.held(), 0);
-        assert_eq!(s.finish().0, None);
+        assert_eq!(s.finish(&mut Decoded::default()).0, None);
     }
 
     #[test]
@@ -767,7 +797,7 @@ mod tests {
         let mut s = H2Stream::open(Instant::now(), None);
         s.response_headers(Some(200), Some(b"application/json"), b"");
         s.data(body, usize::MAX);
-        let (usage, bg) = s.finish();
+        let (usage, bg) = s.finish(&mut Decoded::default());
         assert!(usage.is_none());
         assert!(matches!(bg, Some(BackgroundState::Running(id)) if &*id == "resp_bg1"));
     }

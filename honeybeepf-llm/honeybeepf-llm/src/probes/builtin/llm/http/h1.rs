@@ -76,7 +76,7 @@ impl ResponseProgress {
             .or_else(|| self.events.cut_usage())
             .or_else(|| {
                 let (framing, body, coding) = encoded_sse_body(buffer)?;
-                SseStream::cut_usage_of(framing, &coding, body)
+                SseStream::cut_usage_of(framing, &coding, body, &mut 0)
             })
     }
 

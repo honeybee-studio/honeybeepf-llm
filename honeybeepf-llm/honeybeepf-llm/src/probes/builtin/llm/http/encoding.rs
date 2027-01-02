@@ -188,6 +188,16 @@ impl SseDecoder {
     pub(super) fn healthy(&self) -> bool {
         !self.failed
     }
+
+    /// Bytes decoded but never handed out, because their write failed.
+    pub(super) fn undelivered(&mut self) -> usize {
+        match &mut self.inner {
+            Inner::Gz(d) => d.sink().0.len(),
+            Inner::Zlib(d) => d.sink().0.len(),
+            Inner::Br(d) => d.sink().0.len(),
+            Inner::Zstd(_) => 0,
+        }
+    }
 }
 
 /// Collects a write-adapter decoder's output but refuses past the response cap, so a decompression

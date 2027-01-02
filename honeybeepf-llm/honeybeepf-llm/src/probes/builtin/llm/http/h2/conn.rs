@@ -13,7 +13,7 @@ use super::super::agent_session::{Created, SessionEvent, stream_session};
 use super::super::body::{BackgroundState, is_response_id};
 use super::super::registry::{PROVIDER_REGISTRY, detect_by_shape, unlisted_llm_path};
 use super::super::{CutUsage, is_error_status};
-use super::stream::H2Stream;
+use super::stream::{Decoded, H2Stream};
 use crate::probes::builtin::llm::processor::{H2Gap, UnparsedReason};
 
 /// Streams tracked at once; a connection rarely runs many in parallel (SETTINGS_MAX_CONCURRENT_STREAMS ~100).
@@ -218,6 +218,7 @@ impl H2Conn {
                 }
             }
         }
+        let mut decoded = Decoded::default();
         reader.read(data, |frame| {
             // A client that takes larger frames (Go sends 1 MiB) gets server DATA frames past 16 KB.
             if let Frame::MaxFrameSize { size } = frame {
@@ -235,12 +236,20 @@ impl H2Conn {
                 *midjoin = true;
             }
             on_frame(
-                frame, request, *midjoin, cap, decoder, streams, buffered, &mut on,
+                frame,
+                request,
+                *midjoin,
+                cap,
+                decoder,
+                streams,
+                buffered,
+                &mut decoded,
+                &mut on,
             );
         });
         // A live connection's traffic is the only clock here, so drop idle streams as it flows.
         if !streams.is_empty() {
-            sweep_idle(streams, buffered, Instant::now(), &mut on);
+            sweep_idle(streams, buffered, Instant::now(), &mut decoded, &mut on);
         }
         if *midjoin {
             // A connection that became mid-join in this read had no share in the node-wide count.
@@ -255,10 +264,11 @@ impl H2Conn {
 
     /// The event of each detected call whose stream is still open when the connection closes.
     pub(crate) fn open_calls(&self) -> impl Iterator<Item = H2Event> {
+        let mut decoded = Decoded::default();
         self.streams
             .values()
             .filter(|s| s.counts_unparsed())
-            .map(|s| cut_short(s, UnparsedReason::ConnectionClosed))
+            .map(move |s| cut_short(s, UnparsedReason::ConnectionClosed, &mut decoded))
     }
 
     /// Whether a detected call still waits for the first byte of its answer's body.
@@ -341,6 +351,7 @@ fn on_frame(
     decoder: &mut Decoder,
     streams: &mut BTreeMap<u32, H2Stream>,
     buffered: &mut usize,
+    decoded: &mut Decoded,
     on: &mut impl FnMut(H2Event),
 ) {
     match frame {
@@ -416,7 +427,7 @@ fn on_frame(
         Frame::StreamEnd { stream } if !request => {
             if let Some(s) = streams.remove(&stream) {
                 *buffered = buffered.saturating_sub(s.held());
-                end_stream(s, on);
+                end_stream(s, decoded, on);
             }
         }
         // A server RST_STREAM rejects the request, so the stream ended with no usage. A client RST on its
@@ -425,7 +436,7 @@ fn on_frame(
         Frame::Reset { stream }
             if !request || streams.get(&stream).is_some_and(|s| s.session().is_some()) =>
         {
-            drop_stream(stream, streams, buffered, on);
+            drop_stream(stream, streams, buffered, decoded, on);
         }
         // Only the server's GOAWAY bounds our client-initiated streams (a client GOAWAY's last-stream-id
         // names server-pushed streams, which we never track). Streams above it are abandoned; the rest may
@@ -436,7 +447,7 @@ fn on_frame(
                 .map(|(id, _)| *id)
                 .collect();
             for stream in gone {
-                drop_stream(stream, streams, buffered, on);
+                drop_stream(stream, streams, buffered, decoded, on);
             }
         }
         // The client's own DATA, END_STREAM and RST_STREAM only feed, end or cut the body that may name the model.
@@ -460,17 +471,17 @@ fn on_frame(
 /// its old handling; a matched stream routes a background create's `queued` result to `Deferred` and a poll
 /// to `Poll`, so its usage settles against the node-wide background-calls map. A session create also names
 /// the session it starts, before being counted as record-only.
-fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
+fn end_stream(s: H2Stream, decoded: &mut Decoded, on: &mut impl FnMut(H2Event)) {
     // A session event stream reported its totals as they came; its end is not a call.
     if s.session().is_some() {
         return;
     }
     if let Some(reason) = s.record_only() {
-        if let Some(created) = s.created_session() {
+        if let Some(created) = s.created_session(decoded) {
             on(H2Event::SessionCreated(Box::new(created)));
         }
         // Counted at its end; the usage is never read (a running session total, or misleading fields).
-        on(cut_short(&s, reason));
+        on(cut_short(&s, reason, decoded));
         return;
     }
     let (over, speculative, start, matched, status) = (
@@ -483,7 +494,7 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
     let (success, errored) = (s.is_success(), s.errored());
     let poll = s.poll().map(Box::<str>::from);
     let counts = s.counts_unparsed();
-    let (mut usage, background) = s.finish_named();
+    let (mut usage, background) = s.finish_named(decoded);
     // An error with no `error` key (Bedrock, a proxy's page) is a failed call like one with it.
     if usage.is_none()
         && !speculative
@@ -505,11 +516,11 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
         } else if !counts {
             // No LLM key in the body: another JSON API on the joined connection, not a missed call.
         } else if over {
-            on(cut_short(&s, UnparsedReason::ResponseTooLarge));
+            on(cut_short(&s, UnparsedReason::ResponseTooLarge, decoded));
         } else {
             // A response tracked without its request (lost headers or a mid-join) that carried no usage
             // but an LLM key: count it, since it was an LLM call we could not identify.
-            on(cut_short(&s, UnparsedReason::HeadersLost));
+            on(cut_short(&s, UnparsedReason::HeadersLost, decoded));
         }
         return;
     }
@@ -528,24 +539,24 @@ fn end_stream(s: H2Stream, on: &mut impl FnMut(H2Event)) {
             matched,
         });
     } else if over {
-        on(cut_short(&s, UnparsedReason::ResponseTooLarge));
+        on(cut_short(&s, UnparsedReason::ResponseTooLarge, decoded));
     } else if let Some(BackgroundState::Running(id)) = background {
         on(H2Event::Deferred { id, start, matched });
     } else if errored {
         // The stream ended on a provider `event: error` frame (a 200 whose SSE aborted), told apart
         // from a usage-absent completion and from capture loss.
-        on(cut_short(&s, UnparsedReason::StreamError));
+        on(cut_short(&s, UnparsedReason::StreamError, decoded));
     } else if success {
         // A matched 2xx call whose completed stream carried no usage (an embedding with none, or a chunk
         // missed), apart from the capture-loss and too-large reasons.
-        on(cut_short(&s, UnparsedReason::UsageAbsent));
+        on(cut_short(&s, UnparsedReason::UsageAbsent, decoded));
     }
 }
 
 /// The event for a stream that ended before its usage was recorded: a call like any other once its last event
 /// was read, else counted under `reason` with what its response had reported by then.
-fn cut_short(s: &H2Stream, reason: UnparsedReason) -> H2Event {
-    match reason.is_cut().then(|| s.cut_usage()).flatten() {
+fn cut_short(s: &H2Stream, reason: UnparsedReason, decoded: &mut Decoded) -> H2Event {
+    match reason.is_cut().then(|| s.cut_usage(decoded)).flatten() {
         Some(CutUsage { usage, ended: true }) => H2Event::Recorded {
             usage: Box::new(usage),
             // The answer ended with its last frame; the cut may come minutes later.
@@ -569,6 +580,7 @@ fn sweep_idle(
     streams: &mut BTreeMap<u32, H2Stream>,
     buffered: &mut usize,
     now: Instant,
+    decoded: &mut Decoded,
     on: &mut impl FnMut(H2Event),
 ) {
     streams.retain(|_, s| {
@@ -576,7 +588,7 @@ fn sweep_idle(
         if !keep {
             *buffered = buffered.saturating_sub(s.held());
             if s.counts_unparsed() {
-                on(cut_short(s, UnparsedReason::ConnectionClosed));
+                on(cut_short(s, UnparsedReason::ConnectionClosed, decoded));
             }
         }
         keep
@@ -589,12 +601,13 @@ fn drop_stream(
     stream: u32,
     streams: &mut BTreeMap<u32, H2Stream>,
     buffered: &mut usize,
+    decoded: &mut Decoded,
     on: &mut impl FnMut(H2Event),
 ) {
     if let Some(s) = streams.remove(&stream) {
         *buffered = buffered.saturating_sub(s.held());
         if s.counts_unparsed() {
-            on(cut_short(&s, UnparsedReason::ConnectionClosed));
+            on(cut_short(&s, UnparsedReason::ConnectionClosed, decoded));
         }
     }
 }
