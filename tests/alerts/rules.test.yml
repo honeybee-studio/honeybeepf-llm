@@ -27,18 +27,42 @@ tests:
         alertname: LLMSpendOverBudget
         exp_alerts: []
 
-  # team-c goes from $0.01/min to $0.20/min after a day; team-d stays flat.
+  # team-c goes from $0.01/min to $0.20/min after a day; team-d stays flat; team-o makes its first call after a day.
   - interval: 1m
     input_series:
+      - series: 'honeybeepf_active_probes{k8s_node_name="node-1",probe="llm"}'
+        values: '1x1560'
       - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-c",model="m"}'
         values: '0+0.01x1440 14.4+0.2x120'
       - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-d",model="m"}'
         values: '0+0.2x1560'
+      - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-o",model="m"}'
+        values: '_x1440 0+0.2x120'
     alert_rule_test:
       - eval_time: 25h30m
         alertname: LLMSpendSpike
         exp_alerts:
           - exp_labels: {severity: info, target_namespace: team-c}
+          - exp_labels: {severity: info, target_namespace: team-o}
+
+  # The agent and team-p's flat $0.20/min start together, so until hour 25 there is no whole hour to compare with.
+  - interval: 1m
+    input_series:
+      - series: 'honeybeepf_active_probes{k8s_node_name="node-1",probe="llm"}'
+        values: '1x1560'
+      - series: 'honeybeepf_llm_cost_usd_total{target_namespace="team-p",model="m"}'
+        values: '0+0.2x1560'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: LLMSpendSpike
+        exp_alerts: []
+      # Yesterday's hour holds only 18 minutes of spend here.
+      - eval_time: 24h18m
+        alertname: LLMSpendSpike
+        exp_alerts: []
+      - eval_time: 25h30m
+        alertname: LLMSpendSpike
+        exp_alerts: []
 
   # team-e made 60 calls an hour yesterday and stops; team-f made 6 an hour and stops.
   - interval: 1m

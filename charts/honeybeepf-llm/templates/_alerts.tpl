@@ -49,12 +49,18 @@ Spend and call rules group by target_namespace, the calling pod's namespace: `na
     annotations:
       summary: {{`"LLM spend in {{ $labels.target_namespace }} is on pace to pass its daily budget"`}}
       description: {{`"At the last hour's rate {{ $labels.target_namespace }} would spend ${{ $value | printf \"%.2f\" }} on LLM APIs in a day, more than its budget."`}}
+  # A namespace with no cost series yesterday spent $0 then, if an agent was already reporting when that hour began.
   - alert: LLMSpendSpike
     expr: |
       sum by (target_namespace) (increase({{ $cost }}[1h]))
-        > {{ $a.spike.factor }} * sum by (target_namespace) (increase({{ $cost }}[1h] offset 1d))
+        > {{ $a.spike.factor }} * (
+          sum by (target_namespace) (increase({{ $cost }}[1h] offset 1d))
+          or sum by (target_namespace) (increase({{ $cost }}[1h])) * 0
+        )
       and
       sum by (target_namespace) (increase({{ $cost }}[1h])) > {{ $a.spike.minUSD }}
+      and on ()
+      count(honeybeepf_active_probes offset 25h) > 0
     for: 15m
     labels:
       severity: info
