@@ -1,4 +1,4 @@
-<!-- translated from docs/en/metrics.md, git blob 9c2defc64a84 -->
+<!-- translated from docs/en/metrics.md, git blob fdfc3219584d -->
 
 # 메트릭 { #metrics }
 
@@ -99,7 +99,7 @@ Claude Managed Agents 세션은 모델 호출을 Anthropic 쪽에서 실행하�
 | `next_request` | 다음 요청이 시작되었을 때 완전한 HTTP/1.1 응답이 최종 usage를 알려 주지 않은 상태였음. 스트림이 이미 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `connection_closed` | 최종 usage를 찾기 전에 연결이 닫혔거나, 유휴 상태로 남아 에이전트가 정리했거나, 서버가 HTTP/2 스트림을 리셋함. 예를 들어 취소된 요청. 스트림이 이미 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
 | `request_too_large` | 캡처한 요청 바이트(각 쓰기의 처음 4 KB)가 8 MB 버퍼 한도를 넘음 |
-| `response_too_large` | 응답이 16 MB 버퍼 한도를 넘었고, 처음 또는 마지막 64 KB에 usage가 있는(JSON 배열이면 마지막 요소에 있는) 압축되지 않은 JSON 본문도, 압축되지 않은 SSE 스트림도 아님(압축된 응답은 항상 여기에 집계됨), 또는 HTTP/1.1 응답의 처음 64 KB(중간 응답(1xx) 포함) 안에 완전한 최종 헤드가 없었음 |
+| `response_too_large` | 응답이 16 MB 버퍼 한도를 넘었고, 처음 또는 마지막 64 KB에 usage가 있는(JSON 배열이면 마지막 요소에 있는) 압축되지 않은 JSON 본문도, 압축되지 않은 SSE 스트림도 아님(압축된 응답은 항상 여기에 집계됨), 또는 HTTP/1.1 응답의 처음 16 KB(중간 응답(1xx) 포함) 안에 완전한 최종 헤드가 없었음 |
 | `background_unfinished` | `"background": true`로 한 OpenAI Responses 호출이, 노드가 본 어느 폴링에서도 usage가 없었음. 1시간 동안 폴링되지 않았거나, 이런 호출이 4096개 넘게 대기 중이었거나, usage 없이 끝남 |
 | `headers_lost` | 캡처 공백으로 HTTP/2 요청 헤드를 잃어서, 호출을 프로바이더에 매칭할 수 없었음 |
 | `usage_absent` | 완전한 2xx 응답(Content-Length로 길이가 정해진 HTTP/1.1 본문, 끝까지 읽은 HTTP/1.1 SSE 스트림, 끝난 HTTP/2 스트림)에 최종 usage가 없었음. 예를 들어 usage를 반환하지 않는 `gemini-embedding-001` 임베딩, `stream_options.include_usage` 없이 보낸 채팅 스트림. HTTP/2 스트림이 마지막 이벤트 없이 끝났다면 그 전에 알려 준 토큰은 [`attempt="interrupted"`](cost.md#attempt-served-or-declined)로 기록됨 |
