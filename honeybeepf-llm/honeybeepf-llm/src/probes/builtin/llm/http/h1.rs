@@ -13,8 +13,9 @@ use super::sse_stream::SseStream;
 use super::{CutUsage, Detected, ProtocolParser};
 use crate::probes::builtin::llm::processor::MAX_RESPONSE_BUFFER_SIZE;
 
-/// Bytes the response heads, interim ones included, may take together, since each read parses them again.
-pub(crate) const MAX_HEADS_LEN: usize = 64 * 1024;
+/// Bytes the response heads, interim ones included, may take together, since each read parses them again;
+/// Node.js takes as much by default.
+pub(crate) const MAX_HEADS_LEN: usize = 16 * 1024;
 /// Interim (1xx) responses read before the final one; a server may repeat `102 Processing` while it works.
 const MAX_INTERIM: usize = 100;
 

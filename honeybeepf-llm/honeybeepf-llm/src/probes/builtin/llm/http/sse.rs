@@ -1,5 +1,7 @@
 //! Server-sent event bodies: end of stream and usage merged across events.
 
+use std::cell::Cell;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -108,7 +110,9 @@ fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
                 .filter(|b| b.get("type").and_then(Value::as_str) == Some("fallback"))
                 .filter(|b| json::weight(b) <= json::EVENT_LIMIT / MAX_FALLBACK_BLOCKS)
         {
+            cursor.fallbacks_weight += json::weight(block);
             cursor.fallbacks.push(block.clone());
+            cursor.no_usage.set(false);
         }
 
         // A failed Responses or Interactions stream may end without usage; its status still has to
@@ -126,6 +130,7 @@ fn read_lines(cursor: &mut SseCursor, bytes: &[u8]) {
             continue;
         }
         merge_usage_event(&mut cursor.acc, val);
+        cursor.no_usage.set(false);
     }
 }
 
@@ -194,12 +199,16 @@ pub(super) struct SseCursor {
     done: bool,
     /// An error event aborted the stream; the call is not recorded whatever follows.
     aborted: bool,
+    /// What was merged holds no usage, so it is not read again until an event adds to it.
+    no_usage: Cell<bool>,
     /// Usage-bearing events merged in order: Anthropic sends input tokens in
     /// message_start and only output tokens in message_delta.
     acc: MergedUsage,
     /// `fallback` content blocks from content_block_start, attached to the merged body so a
     /// server-side fallback's declined attempts can be matched to their refusal category.
     fallbacks: Vec<Value>,
+    /// `json::weight` of `fallbacks` together.
+    fallbacks_weight: usize,
 }
 
 impl SseCursor {
@@ -228,6 +237,11 @@ impl SseCursor {
         self.partial.len()
     }
 
+    /// All the memory this cursor holds: the unended line, the merged usage and the fallback blocks.
+    pub(super) fn held(&self) -> usize {
+        self.partial.len() + self.acc.weight + self.fallbacks_weight
+    }
+
     /// The stream ended on a provider `event: error` frame, so the call is counted as a stream error
     /// rather than a generic no-usage end.
     /// An end marker or `[DONE]` was read.
@@ -241,7 +255,12 @@ impl SseCursor {
 
     /// The merged usage once an end marker or `[DONE]` has been read.
     pub(super) fn usage(&self) -> Option<UsageInfo> {
-        self.ended.then(|| self.usage_so_far()).flatten()
+        if !self.ended || self.no_usage.get() {
+            return None;
+        }
+        let usage = self.usage_so_far();
+        self.no_usage.set(usage.is_none());
+        usage
     }
 
     /// What a stream that stopped here had reported.

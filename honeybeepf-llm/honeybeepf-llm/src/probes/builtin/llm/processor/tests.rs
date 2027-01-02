@@ -873,7 +873,7 @@ fn test_unparsed_response_after_100_continue_frees_next_request() {
 #[test]
 fn response_heads_past_their_limit_cost_one_call() {
     // Past the byte limit, then past the count alone.
-    for (pad, heads) in [(8000, 9), (1, 101)] {
+    for (pad, heads) in [(8000, 3), (1, 101)] {
         let hint = format!(
             "HTTP/1.1 103 Early Hints\r\nLink: {}\r\n\r\n",
             "x".repeat(pad)

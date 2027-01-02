@@ -337,8 +337,8 @@ impl H2Stream {
         match &self.body {
             Body::Buffered { buf, .. } => buf.len(),
             Body::Ends(ends) => ends.held(),
-            Body::Streaming(cursor) => cursor.partial_len(),
-            Body::Events(cursor) => cursor.partial_len(),
+            Body::Streaming(cursor) => cursor.held(),
+            Body::Events(cursor) => cursor.held(),
             Body::Session(events) => events.partial_len(),
         }
     }
@@ -386,8 +386,8 @@ impl H2Stream {
     }
 
     /// Takes response DATA. `room` is the connection's remaining buffered-byte budget; the returned change
-    /// in held bytes keeps that budget. SSE is read as it streams, so only an unfinished line counts against
-    /// it; plain JSON past the budget or the buffer limit keeps only its ends.
+    /// in held bytes keeps that budget. SSE is read as it streams, so only an unfinished line and the usage
+    /// read so far count against it; plain JSON past the budget or the buffer limit keeps only its ends.
     pub(super) fn data(&mut self, bytes: &[u8], room: usize) -> isize {
         self.last = Instant::now();
         self.got_data = true;
@@ -396,12 +396,12 @@ impl H2Stream {
         }
         match &mut self.body {
             Body::Streaming(cursor) => {
-                let before = cursor.partial_len();
+                let before = cursor.held();
                 cursor.feed(bytes);
                 self.held_after_feed(before, room)
             }
             Body::Events(cursor) => {
-                let before = cursor.partial_len();
+                let before = cursor.held();
                 cursor.feed(bytes);
                 self.held_after_feed(before, room)
             }
@@ -452,8 +452,8 @@ impl H2Stream {
         }
     }
 
-    /// The change in held bytes after a streaming cursor read a DATA frame; an unfinished event that outgrows
-    /// the buffer limit or the connection's budget drops the body.
+    /// The change in held bytes after a streaming cursor read a DATA frame; one that outgrows the buffer limit
+    /// or the connection's budget drops the body.
     fn held_after_feed(&mut self, before: usize, room: usize) -> isize {
         let after = self.response_held();
         if after <= MAX_RESPONSE_BUFFER_SIZE && after.saturating_sub(before) <= room {
@@ -650,7 +650,7 @@ mod tests {
         for frame in body.chunks(7) {
             s.data(frame, usize::MAX);
         }
-        assert_eq!(s.held(), 0);
+        assert!((1..4096).contains(&s.held()), "only the usage is held");
         assert_eq!(
             s.finish(&mut Decoded::default())
                 .0
@@ -686,6 +686,25 @@ mod tests {
         s.response_headers(Some(200), Some(b"text/event-stream"), b"");
         assert_eq!(s.data(b"data: {\"a\":", 4096), 11);
         assert_eq!(s.data(b"1}\n\n", 4096), -11);
+    }
+
+    /// The usage a stream reported is kept until its end, so it counts against the connection's budget as well.
+    #[test]
+    fn the_usage_read_so_far_counts_against_the_connection_budget() {
+        const START: &[u8] = b"data: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-test\",\"usage\":{\"input_tokens\":25,\"output_tokens\":1}}}\n\n";
+        let fed = |room: usize| {
+            let mut s = H2Stream::open(Instant::now(), None);
+            s.response_headers(Some(200), Some(b"text/event-stream"), b"");
+            let change = s.data(START, room);
+            assert_eq!(change, s.held() as isize);
+            let usage = s.cut_usage(&mut Decoded::default());
+            (s.held(), usage.map(|cut| cut.usage.prompt_tokens))
+        };
+        let (held, usage) = fed(usize::MAX);
+        assert!((1..4096).contains(&held), "{held}");
+        assert_eq!(usage, Some(25));
+        assert_eq!(fed(held), (held, Some(25)));
+        assert_eq!(fed(held - 1), (0, None));
     }
 
     #[test]
