@@ -44,8 +44,6 @@ pub struct Settings {
 
 impl Settings {
     pub fn new() -> Result<Self, ConfigError> {
-        dotenvy::dotenv().ok();
-
         for (key, value) in std::env::vars() {
             if key.starts_with("BUILTIN") || key.starts_with("RUST_LOG") {
                 log::debug!("ENV: {key}={value}");
@@ -91,8 +89,6 @@ mod tests {
     #[test]
     #[serial]
     fn test_load_settings() {
-        dotenvy::dotenv().ok();
-
         unsafe {
             std::env::set_var("BUILTIN_PROBES__LLM_EXECUTABLES", "false");
             std::env::set_var(
@@ -115,6 +111,30 @@ mod tests {
             std::env::remove_var("BUILTIN_PROBES__LLM_EXECUTABLES");
             std::env::remove_var("BUILTIN_PROBES__LLM_POD_LABELS");
         }
+    }
+
+    #[test]
+    fn a_file_in_the_working_directory_sets_nothing() -> std::io::Result<()> {
+        const CHILD: &str = "HB_TEST_SETTINGS_FILE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let settings = Settings::new().expect("settings load");
+            assert_eq!(settings.builtin_probes.llm_namespaces, None);
+            return Ok(());
+        }
+        let dir = std::env::temp_dir().join(format!("hb-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join(".env"), "BUILTIN_PROBES__LLM_NAMESPACES=team-a\n")?;
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "settings::tests::a_file_in_the_working_directory_sets_nothing",
+            ])
+            .current_dir(&dir)
+            .env(CHILD, "1")
+            .status()?;
+        std::fs::remove_dir_all(&dir)?;
+        assert!(status.success());
+        Ok(())
     }
 
     #[test]
