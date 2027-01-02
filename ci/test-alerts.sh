@@ -2,7 +2,7 @@
 # Tests the chart's alert rules: promtool checks the rules file the chart renders into its ConfigMap and the
 # annotation templates, runs the unit tests in tests/alerts against it (rendered from tests/alerts/values.yaml),
 # checks that the PrometheusRule carries the same groups, that a value which is not a number fails the render, and
-# that the bundled Prometheus chart mounts the ConfigMap and loads its file.
+# that the bundled Prometheus chart mounts the ConfigMap, loads its file and scrapes its own namespace only.
 # Usage: ci/test-alerts.sh   (needs helm with network access, and yq and promtool or Docker to run them)
 set -euo pipefail
 
@@ -69,10 +69,14 @@ vol=$(run_yq "$deploy | .volumes[] | select(.configMap.name == \"$name\" and .co
 mount=$(run_yq "$deploy | .containers[] | select(.name == \"prometheus-server\") | .volumeMounts[] |
   select(.name == \"$vol\") | .mountPath" < "$work/prometheus.yaml")
 [ -n "$mount" ] || fail "the Prometheus server container does not mount volume $vol"
-watched=$(run_yq "$deploy | .containers[] | select(.args[] == \"--watched-dir=$mount\") |
-  .volumeMounts[] | select(.name == \"$vol\" and .mountPath == \"$mount\") | .name" < "$work/prometheus.yaml")
-[ -n "$watched" ] || fail "no config reloader mounts and watches $mount"
+flags=$(run_yq "$deploy | .containers[] | select(.name == \"prometheus-server\") | .args[]" < "$work/prometheus.yaml")
+grep -qx -- '--config.auto-reload' <<<"$flags" || fail "the bundled Prometheus does not reread changed rules"
+if grep -q -- '--web.enable-lifecycle' <<<"$flags"; then fail "the bundled Prometheus does not need its lifecycle API"; fi
 listed=$(run_yq "select(.kind == \"ConfigMap\") | .data.\"prometheus.yml\" | from_yaml | .rule_files[] |
   select(. == \"$mount/$file\")" < "$work/prometheus.yaml")
 [ -n "$listed" ] || fail "the bundled Prometheus does not list $mount/$file in rule_files"
+other=$(run_yq "select(.kind == \"ConfigMap\") | .data.\"prometheus.yml\" | from_yaml | .scrape_configs[] |
+  select(.kubernetes_sd_configs) | select(.kubernetes_sd_configs[0].namespaces.own_namespace != true) | .job_name" \
+  < "$work/prometheus.yaml")
+[ -z "$other" ] || fail "the bundled Prometheus scrapes other namespaces: ${other//$'\n'/ }"
 echo "alert rules: ok"
