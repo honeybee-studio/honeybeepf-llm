@@ -44,7 +44,8 @@ impl SseStream {
         let decoder = SseDecoder::new_for(coding)?;
         let mut stream = Self::new(framing, Some(decoder), MAX_RESPONSE_BUFFER_SIZE);
         let followed = stream.feed(body);
-        *spent += MAX_RESPONSE_BUFFER_SIZE - stream.room;
+        let undelivered = stream.decoder.as_mut().map_or(0, SseDecoder::undelivered);
+        *spent += MAX_RESPONSE_BUFFER_SIZE - stream.room + undelivered;
         followed.then(|| stream.cut_usage()).flatten()
     }
 
@@ -298,8 +299,11 @@ mod tests {
                 (Framing::Chunked, chunked(&body, 1024)),
                 (Framing::UntilClose, body.clone()),
             ] {
-                let cut = SseStream::cut_usage_of(framing, b"gzip", &body, &mut 0);
+                let mut spent = 0;
+                let cut = SseStream::cut_usage_of(framing, b"gzip", &body, &mut spent);
                 assert_eq!(tokens(cut.map(|c| c.usage)), want, "{over}");
+                let whole = MAX_RESPONSE_BUFFER_SIZE - 64 * 1024..=MAX_RESPONSE_BUFFER_SIZE;
+                assert!(whole.contains(&spent), "{over}: {spent}");
             }
         }
     }
