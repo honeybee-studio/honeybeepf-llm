@@ -214,9 +214,15 @@ mod tests {
 
     /// Many filler events, one usage event, then `[DONE]`: a body past the response cap.
     fn big_sse() -> Vec<u8> {
-        let filler = b"data: {\"choices\":[{\"delta\":{\"content\":\"pad\"}}]}\n\n";
-        let reps = MAX_RESPONSE_BUFFER_SIZE / filler.len() + 64;
-        let mut body = filler.repeat(reps);
+        let mut body = Vec::new();
+        for i in 0.. {
+            if body.len() > MAX_RESPONSE_BUFFER_SIZE {
+                break;
+            }
+            let event =
+                format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"pad {i:08}\"}}}}]}}\n\n");
+            body.extend_from_slice(event.as_bytes());
+        }
         body.extend_from_slice(
             b"data: {\"model\":\"gpt-4o\",\"choices\":[],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":4}}\n\n",
         );

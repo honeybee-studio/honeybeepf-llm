@@ -17,9 +17,10 @@ const ZSTD_MAX_WINDOW: u64 = 8 * 1024 * 1024;
 const ZSTD_HEADER_MAX: usize = 18;
 const ZSTD_BLOCK_MAX: usize = 128 * 1024;
 
-/// Decoded bytes a zstd stream may add per compressed byte, past its first `MAX_RESPONSE_BUFFER_SIZE`.
-/// About the most gzip can reach.
-const ZSTD_MAX_RATIO: usize = 1024;
+/// Decoded bytes a body may give per compressed byte, past its first `FREE_OUTPUT`. About the most gzip can
+/// reach; text compresses far less.
+const MAX_RATIO: usize = 1024;
+const FREE_OUTPUT: usize = 1024 * 1024;
 
 /// Decoded bytes handed to the SSE cursor per step, so a decompression bomb is caught near the cap.
 const STREAM_CHUNK: usize = 16 * 1024;
@@ -52,7 +53,8 @@ pub(super) fn single_coding(headers: &[httparse::Header<'_>]) -> Option<Box<[u8]
     it.next().is_none().then(|| Box::from(first))
 }
 
-/// Undo the content codings last-applied first; None on an unknown coding, corrupt data or output over the response cap.
+/// Undo the content codings last-applied first; None on an unknown coding, corrupt data, or output over the
+/// response cap or over what the body's size allows.
 pub(super) fn decode<'a>(
     body: Cow<'a, [u8]>,
     headers: &[httparse::Header<'_>],
@@ -69,35 +71,36 @@ pub(super) fn decode_counted<'a>(
     if codings(headers).nth(MAX_CODINGS).is_some() {
         return None;
     }
+    let cap = MAX_RESPONSE_BUFFER_SIZE.min(FREE_OUTPUT + body.len().saturating_mul(MAX_RATIO));
     let mut data = body;
     for coding in codings(headers).rev() {
-        data = Cow::Owned(decode_one(&data, coding, spent)?);
+        data = Cow::Owned(decode_one(&data, coding, cap, spent)?);
     }
     Some(data)
 }
 
-fn decode_one(data: &[u8], coding: &[u8], spent: &mut usize) -> Option<Vec<u8>> {
+fn decode_one(data: &[u8], coding: &[u8], cap: usize, spent: &mut usize) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     if coding.eq_ignore_ascii_case(b"gzip") || coding.eq_ignore_ascii_case(b"x-gzip") {
         // A body may be several gzip members, e.g. one per flushed event.
-        read_capped(MultiGzDecoder::new(data), &mut out, spent)?;
+        read_capped(MultiGzDecoder::new(data), &mut out, cap, spent)?;
     } else if coding.eq_ignore_ascii_case(b"deflate") {
         // RFC 9110 deflate is zlib-wrapped, but some servers send raw deflate under the same name.
-        if read_capped(ZlibDecoder::new(data), &mut out, spent).is_none() {
+        if read_capped(ZlibDecoder::new(data), &mut out, cap, spent).is_none() {
             out.clear();
-            read_capped(DeflateDecoder::new(data), &mut out, spent)?;
+            read_capped(DeflateDecoder::new(data), &mut out, cap, spent)?;
         }
     } else if coding.eq_ignore_ascii_case(b"br") {
         let mut decoder = Decompressor::new(data, 4096);
         // On by default; a large-window header alone can demand a 1 GiB window (RUSTSEC-2026-0348).
         decoder.set_parameter(BrotliDecoderParameter::BROTLI_DECODER_PARAM_LARGE_WINDOW, 0);
-        read_capped(decoder, &mut out, spent)?;
+        read_capped(decoder, &mut out, cap, spent)?;
     } else if coding.eq_ignore_ascii_case(b"zstd") {
         let mut rest = data;
         while !rest.is_empty() {
             let decoder =
                 StreamingDecoder::new_with_max_window_size(&mut rest, ZSTD_MAX_WINDOW).ok()?;
-            read_capped(decoder, &mut out, spent)?;
+            read_capped(decoder, &mut out, cap, spent)?;
         }
     } else {
         return None;
@@ -105,21 +108,24 @@ fn decode_one(data: &[u8], coding: &[u8], spent: &mut usize) -> Option<Vec<u8>> 
     Some(out)
 }
 
-/// Append the decoder's output; None on a decode error or once the output passes the response cap.
-fn read_capped(decoder: impl Read, out: &mut Vec<u8>, spent: &mut usize) -> Option<()> {
+/// Append the decoder's output; None on a decode error or once the output passes `cap`.
+fn read_capped(decoder: impl Read, out: &mut Vec<u8>, cap: usize, spent: &mut usize) -> Option<()> {
     let before = out.len();
-    let room = MAX_RESPONSE_BUFFER_SIZE.saturating_sub(before) as u64;
+    let room = cap.saturating_sub(before) as u64;
     let read = decoder.take(room + 1).read_to_end(out);
     *spent += out.len() - before;
     read.ok()?;
-    (out.len() <= MAX_RESPONSE_BUFFER_SIZE).then_some(())
+    (out.len() <= cap).then_some(())
 }
 
 /// A single content coding undone incrementally for an SSE body past the buffer limit, keeping the
-/// decoder state across reads. The window is capped (zstd 8 MB, brotli 16 MB); a decode past the
-/// response cap or a stuck block fails the stream.
+/// decoder state across reads. The window is capped (zstd 8 MB, brotli 16 MB); a read that decodes past
+/// the response cap, output past what the input allows or a stuck block fails the stream.
 pub(super) struct SseDecoder {
     inner: Inner,
+    /// Decoded bytes a zstd or brotli stream may still add. It grows with the compressed bytes read; at most
+    /// `FREE_OUTPUT` of what one read left is kept for the next.
+    room: usize,
     failed: bool,
 }
 
@@ -136,8 +142,6 @@ struct ZstdStream {
     held: Vec<u8>,
     /// Whether a checksum follows the frame's last block.
     checksum: bool,
-    /// Decoded bytes still allowed.
-    room: usize,
 }
 
 impl SseDecoder {
@@ -160,13 +164,13 @@ impl SseDecoder {
                     decoder,
                     held: Vec::new(),
                     checksum: false,
-                    room: MAX_RESPONSE_BUFFER_SIZE,
                 })
             } else {
                 return None;
             };
         Some(Self {
             inner,
+            room: FREE_OUTPUT,
             failed: false,
         })
     }
@@ -176,11 +180,19 @@ impl SseDecoder {
         if self.failed {
             return;
         }
+        let room = &mut self.room;
+        *room = (*room).min(FREE_OUTPUT) + input.len().saturating_mul(MAX_RATIO);
         let ok = match &mut self.inner {
             Inner::Gz(d) => pump_writer(&mut **d, input, out),
             Inner::Zlib(d) => pump_writer(&mut **d, input, out),
-            Inner::Br(d) => pump_writer(&mut **d, input, out),
-            Inner::Zstd(z) => pump_zstd(z, input, out),
+            Inner::Br(d) => {
+                d.sink().cap = MAX_RESPONSE_BUFFER_SIZE.min(*room);
+                pump_writer(&mut **d, input, &mut |decoded| {
+                    *room -= decoded.len();
+                    out(decoded)
+                })
+            }
+            Inner::Zstd(z) => pump_zstd(z, input, room, out),
         };
         self.failed = !ok;
     }
@@ -192,25 +204,36 @@ impl SseDecoder {
     /// Bytes decoded but never handed out, because their write failed.
     pub(super) fn undelivered(&mut self) -> usize {
         match &mut self.inner {
-            Inner::Gz(d) => d.sink().0.len(),
-            Inner::Zlib(d) => d.sink().0.len(),
-            Inner::Br(d) => d.sink().0.len(),
+            Inner::Gz(d) => d.sink().held.len(),
+            Inner::Zlib(d) => d.sink().held.len(),
+            Inner::Br(d) => d.sink().held.len(),
             Inner::Zstd(_) => 0,
         }
     }
 }
 
-/// Collects a write-adapter decoder's output but refuses past the response cap, so a decompression
-/// bomb fails the write instead of growing memory.
-#[derive(Default)]
-struct CappedSink(Vec<u8>);
+/// Collects a write-adapter decoder's output but refuses past `cap`, so a decompression bomb fails the
+/// write instead of growing memory.
+struct CappedSink {
+    held: Vec<u8>,
+    cap: usize,
+}
+
+impl Default for CappedSink {
+    fn default() -> Self {
+        Self {
+            held: Vec::new(),
+            cap: MAX_RESPONSE_BUFFER_SIZE,
+        }
+    }
+}
 
 impl Write for CappedSink {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.0.len() + buf.len() > MAX_RESPONSE_BUFFER_SIZE {
+        if self.held.len() + buf.len() > self.cap {
             return Err(io::ErrorKind::WriteZero.into());
         }
-        self.0.extend_from_slice(buf);
+        self.held.extend_from_slice(buf);
         Ok(buf.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -221,6 +244,10 @@ impl Write for CappedSink {
 /// Get a write-adapter decoder's capped output buffer, to drain after each write.
 trait InnerSink: Write {
     fn sink(&mut self) -> &mut CappedSink;
+    /// Put all that the input so far decodes to into the sink.
+    fn drain(&mut self) -> io::Result<()> {
+        self.flush()
+    }
 }
 impl InnerSink for GzWriter<CappedSink> {
     fn sink(&mut self) -> &mut CappedSink {
@@ -236,6 +263,16 @@ impl InnerSink for DecompressorWriter<CappedSink> {
     fn sink(&mut self) -> &mut CappedSink {
         self.get_mut()
     }
+    /// Its flush does nothing, and a write that used up its input leaves all but one buffer of output inside.
+    fn drain(&mut self) -> io::Result<()> {
+        loop {
+            let before = self.sink().held.len();
+            let _ = self.write(&[])?;
+            if self.sink().held.len() == before {
+                return Ok(());
+            }
+        }
+    }
 }
 
 /// Feed compressed input to a write-adapter decoder and forward its decoded output in capped chunks.
@@ -244,20 +281,21 @@ fn pump_writer(
     input: &[u8],
     out: &mut impl FnMut(&[u8]) -> bool,
 ) -> bool {
-    // flush drains this write's decoded output into the sink; it sits in the decoder's buffer otherwise.
-    if dec.write_all(input).is_err() || dec.flush().is_err() {
+    if dec.write_all(input).is_err() || dec.drain().is_err() {
         return false;
     }
-    let produced = std::mem::take(&mut dec.sink().0);
+    let produced = std::mem::take(&mut dec.sink().held);
     produced.chunks(STREAM_CHUNK).all(out)
 }
 
 /// Decode zstd one block at a time, forwarding each block's output before the next one is read.
-fn pump_zstd(z: &mut ZstdStream, input: &[u8], out: &mut impl FnMut(&[u8]) -> bool) -> bool {
+fn pump_zstd(
+    z: &mut ZstdStream,
+    input: &[u8],
+    room: &mut usize,
+    out: &mut impl FnMut(&[u8]) -> bool,
+) -> bool {
     z.held.extend_from_slice(input);
-    z.room = z
-        .room
-        .saturating_add(input.len().saturating_mul(ZSTD_MAX_RATIO));
     let mut rest = &z.held[..];
     let mut target = [0u8; STREAM_CHUNK];
     let ok = 'blocks: loop {
@@ -285,10 +323,10 @@ fn pump_zstd(z: &mut ZstdStream, input: &[u8], out: &mut impl FnMut(&[u8]) -> bo
             break false;
         }
         while let Ok(read @ 1..) = z.decoder.read(&mut target) {
-            if read > z.room || !out(&target[..read]) {
+            if read > *room || !out(&target[..read]) {
                 break 'blocks false;
             }
-            z.room -= read;
+            *room -= read;
         }
     };
     let used = z.held.len() - rest.len();
@@ -498,10 +536,21 @@ mod tests {
         let at_cap = vec![b'a'; MAX_RESPONSE_BUFFER_SIZE];
         let over_cap = vec![b'a'; MAX_RESPONSE_BUFFER_SIZE + 1];
         for (coding, encode) in CODINGS {
-            let decoded = decode_one(&encode(&at_cap), coding.as_bytes(), &mut 0);
+            let decoded = decode_one(
+                &encode(&at_cap),
+                coding.as_bytes(),
+                MAX_RESPONSE_BUFFER_SIZE,
+                &mut 0,
+            );
             assert_eq!(decoded.map(|d| d.len()), Some(at_cap.len()), "{coding}");
             assert!(
-                decode_one(&encode(&over_cap), coding.as_bytes(), &mut 0).is_none(),
+                decode_one(
+                    &encode(&over_cap),
+                    coding.as_bytes(),
+                    MAX_RESPONSE_BUFFER_SIZE,
+                    &mut 0
+                )
+                .is_none(),
                 "{coding}"
             );
         }
@@ -514,13 +563,19 @@ mod tests {
             let data = encode(SSE.as_bytes());
             let half = &data[..data.len() / 2];
             assert!(
-                decode_one(half, coding.as_bytes(), &mut 0).is_none(),
+                decode_one(half, coding.as_bytes(), MAX_RESPONSE_BUFFER_SIZE, &mut 0).is_none(),
                 "{coding}"
             );
         }
         for coding in ["gzip", "deflate", "zstd"] {
             assert!(
-                decode_one(b"\xff\xff\xff\xff", coding.as_bytes(), &mut 0).is_none(),
+                decode_one(
+                    b"\xff\xff\xff\xff",
+                    coding.as_bytes(),
+                    MAX_RESPONSE_BUFFER_SIZE,
+                    &mut 0
+                )
+                .is_none(),
                 "{coding}"
             );
         }
@@ -585,6 +640,65 @@ mod tests {
         }
     }
 
+    /// 1 MB of blank lines per piece, each flushed: libbrotli 1.1.0, quality 5, window 22.
+    const BR_FIRST: &[u8] = b"\xab\xff\xff\x07\x40\x42\x21\x1e\x0b\x24\xf7\xfe\xc1\x00";
+    const BR_NEXT: &[u8] = b"\xfa\xff\x7f\x00\x24\x00\xe2\xb0\x00\x74\xef\x1f\x0c";
+
+    #[test]
+    fn a_body_may_not_outgrow_its_input() {
+        let small = br(&vec![b'a'; MAX_RESPONSE_BUFFER_SIZE]);
+        let name = "Content-Encoding";
+        for (body, coding) in [(small, "br"), (zstd(&vec![b'a'; 8 << 20]), "zstd")] {
+            let allowed = FREE_OUTPUT + body.len() * MAX_RATIO;
+            let headers = [httparse::Header {
+                name,
+                value: coding.as_bytes(),
+            }];
+            let mut spent = 0;
+            assert!(decode_counted(Cow::Owned(body), &headers, &mut spent).is_none());
+            assert_eq!(spent, allowed + 1, "{coding}");
+        }
+    }
+
+    #[test]
+    fn a_brotli_stream_may_not_outgrow_its_input() {
+        let mut decoder = SseDecoder::new_for(b"br").expect("br");
+        let (mut input, mut decoded) = (0, 0);
+        for piece in std::iter::once(BR_FIRST).chain([BR_NEXT; 9]) {
+            // The first megabyte is free, and is given out whole with the read that decoded it.
+            assert!(input == 0 || decoded == FREE_OUTPUT, "{decoded}");
+            input += piece.len();
+            decoder.push(piece, &mut |out| {
+                decoded += out.len();
+                true
+            });
+        }
+        assert!(!decoder.healthy());
+        assert!(decoded <= FREE_OUTPUT + input * MAX_RATIO, "{decoded}");
+    }
+
+    #[test]
+    fn a_large_read_earns_nothing_for_later_ones() {
+        // A frame with a 128 KB window: raw blocks first, then blocks that each repeat one byte.
+        let block = |kind: u32, len: usize, body: &[u8]| {
+            let header = (len as u32) << 3 | kind << 1;
+            [&header.to_le_bytes()[..3], body].concat()
+        };
+        let raw = block(0, 100_000, &[b'x'; 100_000]).repeat(3);
+        let first = [&[0x28, 0xb5, 0x2f, 0xfd, 0, 7 << 3][..], &raw].concat();
+        let mut decoder = SseDecoder::new_for(b"zstd").expect("zstd");
+        let mut decoded = 0;
+        for piece in [first, block(1, ZSTD_BLOCK_MAX, b"a").repeat(40)] {
+            assert!(decoder.healthy());
+            decoder.push(&piece, &mut |out| {
+                decoded += out.len();
+                true
+            });
+        }
+        assert!(!decoder.healthy());
+        assert!(decoded < 2 * FREE_OUTPUT, "{decoded}");
+    }
+
     #[test]
     fn brotli_large_window_stream_is_rejected() {
         let data = include_bytes!("testdata/json-large-window.br");
@@ -593,6 +707,9 @@ mod tests {
             .read_to_end(&mut default)
             .expect("default decoder accepts large windows");
         assert_eq!(default, JSON.as_bytes());
-        assert_eq!(decode_one(data, b"br", &mut 0), None);
+        assert_eq!(
+            decode_one(data, b"br", MAX_RESPONSE_BUFFER_SIZE, &mut 0),
+            None
+        );
     }
 }
