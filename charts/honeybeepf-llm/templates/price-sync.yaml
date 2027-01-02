@@ -137,7 +137,7 @@ spec:
                 - --certificate-oidc-issuer=https://token.actions.githubusercontent.com
               env:
                 - name: HOME
-                  value: /work
+                  value: /home/sync
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -146,13 +146,16 @@ spec:
               volumeMounts:
                 - name: work
                   mountPath: /work
+                  readOnly: true
+                - name: home
+                  mountPath: /home/sync
           containers:
             - name: write
               image: {{ .images.kubectl | quote }}
               args: ["apply", "--server-side", "--field-manager=honeybeepf-llm-price-sync", "-f", "/work/configmap.json"]
               env:
                 - name: HOME
-                  value: /work
+                  value: /home/sync
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -161,8 +164,15 @@ spec:
               volumeMounts:
                 - name: work
                   mountPath: /work
+                  readOnly: true
+                - name: home
+                  mountPath: /home/sync
           volumes:
             - name: work
+              emptyDir:
+                sizeLimit: 32Mi
+            # HOME of cosign and kubectl, apart from the files pulled.
+            - name: home
               emptyDir:
                 sizeLimit: 32Mi
             # The copy the agent uses now; absent before the first sync.
