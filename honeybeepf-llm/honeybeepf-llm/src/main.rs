@@ -29,7 +29,7 @@ async fn main() -> Result<()> {
     honeybeepf_llm::deny_dumps();
     honeybeepf_llm::audit::startup(env!("CARGO_PKG_VERSION"));
 
-    // Load agent settings from environment variables or a .env file.
+    // Load agent settings from environment variables.
     let settings = honeybeepf_llm::settings::Settings::new().context("Failed to load settings")?;
 
     // Load the eBPF bytecode and initialize the HoneyBee engine.
