@@ -1,5 +1,28 @@
 prometheus:
+  # Scrape only this namespace, where the collector runs: what other pods announce is not read, and Prometheus needs
+  # no cluster-wide role (`view` is built into Kubernetes and bound in this namespace alone).
+  scrapeConfigs:
+    kubernetes-service-endpoints:
+      kubernetes_sd_configs:
+        - role: endpointslice
+          namespaces:
+            own_namespace: true
+    kubernetes-api-servers: {enabled: false}
+    kubernetes-nodes: {enabled: false}
+    kubernetes-nodes-cadvisor: {enabled: false}
+    kubernetes-service-endpoints-slow: {enabled: false}
+    kubernetes-services: {enabled: false}
+    kubernetes-pods: {enabled: false}
+    kubernetes-pods-slow: {enabled: false}
+    prometheus-pushgateway: {enabled: false}
+
   server:
+    releaseNamespace: true
+    useExistingClusterRoleName: view
+    # Prometheus rereads its files itself when they change, as after a helm upgrade of the agent changed the rules, so
+    # it needs neither the subchart's reloader container nor web.enable-lifecycle.
+    extraFlags:
+      - config.auto-reload
     # A calendar month plus the day the alerts look back (offset 1d), on a volume of the default StorageClass.
     # retentionSize drops the oldest blocks before the volume fills, so a full volume does not stop Prometheus.
     persistentVolume:
@@ -28,15 +51,9 @@ prometheus:
         mountPath: /etc/honeybeepf-llm-rules
         readOnly: true
 
-  # Reload Prometheus when a helm upgrade of the agent changes the rules.
   configmapReload:
     prometheus:
-      extraVolumeDirs:
-        - /etc/honeybeepf-llm-rules
-      extraVolumeMounts:
-        - name: honeybeepf-llm-alert-rules
-          mountPath: /etc/honeybeepf-llm-rules
-          readOnly: true
+      enabled: false
 
   alertmanager:
     enabled: false
