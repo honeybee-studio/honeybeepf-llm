@@ -15,6 +15,8 @@ use super::HoneyBeeMetrics;
 
 /// Series an instrument may reach before the provider is rebuilt; the SDK folds everything past 2,000.
 pub(super) const ROTATE_AT: usize = 1_500;
+/// Series kept per instrument: the SDK's limit, so one past it is in `otel.metric.overflow` anyway.
+const SERIES_LIMIT: usize = 2_000;
 /// How often the rotation task ends due holds and checks whether a rebuild is due.
 const CHECK_INTERVAL_SECS: u64 = 10;
 /// Fewest seconds between rebuilds, so a flood of new label values cannot keep the agent rebuilding.
@@ -103,8 +105,11 @@ impl SeriesBudget {
             Total::Hist => Total::Hist,
         };
         let series = seen.entry(instrument).or_default();
-        let len = series.len();
-        let s = series.entry(h.finish()).or_insert_with(|| Series {
+        let (len, key) = (series.len(), h.finish());
+        if len >= SERIES_LIMIT && !series.contains_key(&key) {
+            return add;
+        }
+        let s = series.entry(key).or_insert_with(|| Series {
             attrs: attrs.to_vec(),
             total: zero,
             last: Instant::now(),
