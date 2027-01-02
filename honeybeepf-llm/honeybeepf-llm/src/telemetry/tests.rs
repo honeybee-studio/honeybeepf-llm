@@ -1402,6 +1402,25 @@ fn series_budget_is_spent_by_distinct_sets_only() {
     assert!(budget.due());
 }
 
+/// A series past the SDK's limit goes to its overflow series at once, and nothing is kept of it.
+#[test]
+fn series_past_the_sdk_limit_are_not_kept() {
+    let hold = Duration::from_secs(90);
+    let budget = rotate::SeriesBudget::new(hold);
+    let note = |i: usize| {
+        let attrs = [KeyValue::new("target.pod.name", format!("job-{i}"))];
+        budget.note("llm_requests_total", &attrs, 1u64.into())
+    };
+    for i in 0..2_000 {
+        assert_eq!(note(i), 0u64.into(), "held at 0");
+    }
+    assert_eq!(note(2_000), 1u64.into());
+    assert_eq!(note(0), 0u64.into(), "a kept one goes on");
+    let kept = std::cell::Cell::new(0);
+    budget.release(Instant::now() + hold, |_, _, _| kept.set(kept.get() + 1));
+    assert_eq!(kept.get(), 2_000);
+}
+
 fn manual_provider() -> (SdkMeterProvider, SharedReader) {
     let reader = SharedReader(std::sync::Arc::new(ManualReader::builder().build()));
     let provider = SdkMeterProvider::builder()
